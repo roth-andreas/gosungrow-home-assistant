@@ -3,18 +3,11 @@ package cmd
 import (
 	"bytes"
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/sha256"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"log"
-	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -23,10 +16,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"testing"
-	"time"
 
 	"github.com/gorilla/websocket"
 	"github.com/roth-andreas/gosungrow-home-assistant/iSolarCloud"
@@ -446,14 +437,8 @@ func TestVerifyDashboardCardAssetSeparatesSupervisorAndStaticOrigins(t *testing.
 				return dashboardHTTPResponse(request, http.StatusOK, "text/javascript", body), nil
 			})
 
-			clients := dashboardAssetHTTPClients{standard: client, coreTLS: func(serverName string) dashboardHTTPDoer {
-				if serverName != dashboardCoreHost {
-					t.Fatalf("unexpected TLS name %q", serverName)
-				}
-				return client
-			}}
-			verification, err := verifyDashboardCardAssetWithClients(
-				context.Background(), clients, "ws://supervisor/core/websocket", "supervisor-secret",
+			verification, err := verifyDashboardCardAssetWithClient(
+				context.Background(), client, "ws://supervisor/core/websocket", "supervisor-secret",
 				"/local/gosungrow/gosungrow-dashboard-cards.0123456789ab.js", expectedHash,
 			)
 			if err != nil {
@@ -464,270 +449,6 @@ func TestVerifyDashboardCardAssetSeparatesSupervisorAndStaticOrigins(t *testing.
 			}
 			if verification.Route != dashboardHTTPRouteSupervisorInfo || verification.MetadataOutcome != "ok" || verification.DiscoveredPort != tt.port || verification.DiscoveredTLS != tt.ssl {
 				t.Fatalf("unexpected verification: %#v", verification)
-			}
-		})
-	}
-}
-
-const (
-	dashboardTLSFixtureToken = "fixture-supervisor-token"
-	dashboardTLSFixtureName  = "solar.example.test"
-	dashboardTLSFixturePath  = "/local/gosungrow/gosungrow-dashboard-cards.0123456789ab.js"
-)
-
-type dashboardTLSFixture struct {
-	clients        dashboardAssetHTTPClients
-	mu             sync.Mutex
-	names          []string
-	assetCalls     int
-	configCalls    int
-	checkDeadlines func(*http.Request)
-}
-
-func newDashboardTLSFixture(t *testing.T, certName string, trusted bool, validFrom, validUntil time.Time, usage x509.ExtKeyUsage, static, config http.Handler) *dashboardTLSFixture {
-	t.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1), DNSNames: []string{certName},
-		NotBefore: validFrom, NotAfter: validUntil,
-		KeyUsage:    x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
-		ExtKeyUsage: []x509.ExtKeyUsage{usage},
-		IsCA:        true, BasicConstraintsValid: true,
-	}
-	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cert, err := x509.ParseCertificate(der)
-	if err != nil {
-		t.Fatal(err)
-	}
-	chain := tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
-	roots := x509.NewCertPool()
-	if trusted {
-		roots.AddCert(cert)
-	}
-
-	fixture := &dashboardTLSFixture{}
-	var coreAddress string
-	core := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fixture.mu.Lock()
-		fixture.assetCalls++
-		fixture.mu.Unlock()
-		if r.Method != http.MethodGet || r.Host != coreAddress || r.Header.Get("Authorization") != "" {
-			t.Errorf("unexpected authenticated or misrouted asset request: %s %s", r.Method, r.Host)
-		}
-		static.ServeHTTP(w, r)
-	}))
-	_, port, err := net.SplitHostPort(core.Listener.Addr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	coreAddress = net.JoinHostPort(dashboardCoreHost, port)
-	core.Config.ErrorLog = log.New(io.Discard, "", 0)
-	core.TLS = &tls.Config{
-		Certificates: []tls.Certificate{chain},
-		GetCertificate: func(request *tls.ClientHelloInfo) (*tls.Certificate, error) {
-			fixture.mu.Lock()
-			fixture.names = append(fixture.names, request.ServerName)
-			fixture.mu.Unlock()
-			return &chain, nil
-		},
-	}
-	core.StartTLS()
-	t.Cleanup(core.Close)
-
-	supervisor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer "+dashboardTLSFixtureToken {
-			t.Error("unexpected Supervisor method or authorization")
-		}
-		switch r.URL.Path {
-		case "/core/info":
-			fmt.Fprintf(w, "{\"result\":\"ok\",\"data\":{\"port\":%s,\"ssl\":true}}", port)
-		case "/core/api/config":
-			fixture.mu.Lock()
-			fixture.configCalls++
-			fixture.mu.Unlock()
-			config.ServeHTTP(w, r)
-		default:
-			t.Errorf("unexpected Supervisor endpoint %q", r.URL.Path)
-			w.WriteHeader(http.StatusNotFound)
-		}
-	}))
-	t.Cleanup(supervisor.Close)
-
-	dialer := &net.Dialer{}
-	transport := &http.Transport{
-		DialContext: func(ctx context.Context, network, requested string) (net.Conn, error) {
-			switch requested {
-			case coreAddress:
-				return dialer.DialContext(ctx, network, core.Listener.Addr().String())
-			case "supervisor:80":
-				return dialer.DialContext(ctx, network, supervisor.Listener.Addr().String())
-			default:
-				t.Errorf("unexpected dial destination %q", requested)
-				return nil, errors.New("unmapped fixture destination")
-			}
-		},
-		TLSClientConfig: &tls.Config{RootCAs: roots},
-	}
-	t.Cleanup(transport.CloseIdleConnections)
-	standard := *dashboardAssetHTTPClient
-	standard.Transport = transport
-	fixture.clients = dashboardAssetHTTPClients{
-		standard: &standard,
-		coreConfig: dashboardHTTPClientFunc(func(req *http.Request) (*http.Response, error) {
-			if fixture.checkDeadlines != nil {
-				fixture.checkDeadlines(req)
-			}
-			return standard.Do(req)
-		}),
-		coreTLS: func(name string) dashboardHTTPDoer {
-			client := newDashboardCoreTLSClient(transport, name)
-			return dashboardHTTPClientFunc(func(req *http.Request) (*http.Response, error) {
-				if fixture.checkDeadlines != nil {
-					fixture.checkDeadlines(req)
-				}
-				return client.Do(req)
-			})
-		},
-	}
-	return fixture
-}
-
-func TestVerifyDashboardCardAssetRecoversTLSName(t *testing.T) {
-	const expectedBody = "export const gosungrow = true"
-	now := time.Now()
-	for _, tt := range []struct {
-		name, certName, config, wantNames, outcome                                   string
-		configStatus, assetStatus                                                    int
-		lookups, assetCalls                                                          int
-		untrusted, expired, future, wrongUsage, waitForTimeout, wrongMIME, wrongBody bool
-		wantClass                                                                    iSolarCloud.FailureClass
-	}{
-		{name: "healthy direct HTTPS", certName: "homeassistant", wantNames: "homeassistant", assetCalls: 1},
-		{name: "public hostname", config: `{"external_url":"https://solar.example.test:443"}`, wantNames: "homeassistant solar.example.test", lookups: 1, assetCalls: 1},
-		{name: "internal hostname", config: `{"internal_url":"https://SOLAR.example.test./","external_url":"https://unused.example.test"}`, wantNames: "homeassistant solar.example.test", lookups: 1, assetCalls: 1},
-		{name: "stale internal name", config: `{"internal_url":"https://stale.example.test","external_url":"https://solar.example.test"}`, wantNames: "homeassistant stale.example.test solar.example.test", lookups: 1, assetCalls: 1},
-		{name: "invalid field does not suppress other field", config: `{"internal_url":{"unexpected":"raw-body-marker"},"external_url":"https://solar.example.test"}`, wantNames: "homeassistant solar.example.test", lookups: 1, assetCalls: 1},
-		{name: "duplicate names attempted once", config: `{"internal_url":"https://stale.example.test","external_url":"https://STALE.example.test:443"}`, wantNames: "homeassistant stale.example.test", lookups: 1, outcome: "tls-hostname-mismatch", wantClass: iSolarCloud.FailureClassOperatorActionRequired},
-		{name: "no usable HTTPS DNS name", config: `{"internal_url":"http://solar.example.test","external_url":"https://192.0.2.1"}`, wantNames: "homeassistant", lookups: 1, outcome: "tls-no-configured-name", wantClass: iSolarCloud.FailureClassOperatorActionRequired},
-		{name: "no repeat of initial name", config: `{"internal_url":"https://HOMEASSISTANT","external_url":null}`, wantNames: "homeassistant", lookups: 1, outcome: "tls-no-configured-name", wantClass: iSolarCloud.FailureClassOperatorActionRequired},
-		{name: "configuration denied", configStatus: 403, wantNames: "homeassistant", lookups: 1, outcome: "tls-config-lookup-failed", wantClass: iSolarCloud.FailureClassNonRecoverable},
-		{name: "configuration HTTP 503", configStatus: 503, wantNames: "homeassistant", lookups: 1, outcome: "tls-config-lookup-failed", wantClass: iSolarCloud.FailureClassRecoverableRemote},
-		{name: "configuration redirect", configStatus: 302, wantNames: "homeassistant", lookups: 1, outcome: "tls-config-lookup-failed", wantClass: iSolarCloud.FailureClassNonRecoverable},
-		{name: "invalid configuration document", config: `null`, wantNames: "homeassistant", lookups: 1, outcome: "tls-config-lookup-failed", wantClass: iSolarCloud.FailureClassNonRecoverable},
-		{name: "first mismatch plus unavailable configuration", waitForTimeout: true, wantNames: "homeassistant", lookups: 1, outcome: "tls-config-lookup-failed", wantClass: iSolarCloud.FailureClassRecoverableRemote},
-		{name: "untrusted after hostname recovery", config: `{"external_url":"https://solar.example.test"}`, wantNames: "homeassistant solar.example.test", lookups: 1, untrusted: true, outcome: "tls-untrusted-issuer", wantClass: iSolarCloud.FailureClassOperatorActionRequired},
-		{name: "expired before hostname discovery", expired: true, wantNames: "homeassistant", outcome: "tls-invalid-certificate-dates", wantClass: iSolarCloud.FailureClassOperatorActionRequired},
-		{name: "not yet valid before hostname discovery", future: true, wantNames: "homeassistant", outcome: "tls-invalid-certificate-dates", wantClass: iSolarCloud.FailureClassOperatorActionRequired},
-		{name: "wrong certificate usage stops name recovery", config: `{"internal_url":"https://solar.example.test","external_url":"https://unused.example.test"}`, wantNames: "homeassistant solar.example.test", lookups: 1, wrongUsage: true, outcome: "tls-certificate-invalid", wantClass: iSolarCloud.FailureClassOperatorActionRequired},
-		{name: "asset redirect after TLS", config: `{"external_url":"https://solar.example.test"}`, wantNames: "homeassistant solar.example.test", lookups: 1, assetCalls: 1, assetStatus: 302, wantClass: iSolarCloud.FailureClassNonRecoverable},
-		{name: "wrong MIME after TLS", config: `{"external_url":"https://solar.example.test"}`, wantNames: "homeassistant solar.example.test", lookups: 1, assetCalls: 1, wrongMIME: true, wantClass: iSolarCloud.FailureClassNonRecoverable},
-		{name: "wrong bytes after TLS", config: `{"external_url":"https://solar.example.test"}`, wantNames: "homeassistant solar.example.test", lookups: 1, assetCalls: 1, wrongBody: true, wantClass: iSolarCloud.FailureClassNonRecoverable},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			var certName = tt.certName
-			if certName == "" {
-				certName = dashboardTLSFixtureName
-			}
-			validFrom, validity := now.Add(-time.Hour), now.Add(time.Hour)
-			if tt.future {
-				validFrom = now.Add(time.Minute)
-			}
-			if tt.expired {
-				validity = now.Add(-time.Minute)
-			}
-			usage := x509.ExtKeyUsageServerAuth
-			if tt.wrongUsage {
-				usage = x509.ExtKeyUsageClientAuth
-			}
-			fixture := newDashboardTLSFixture(t, certName, !tt.untrusted, validFrom, validity, usage, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path != dashboardTLSFixturePath {
-					t.Errorf("unexpected asset path %q", r.URL.Path)
-				}
-				mimeType := "text/javascript"
-				if tt.wrongMIME {
-					mimeType = "text/plain"
-				}
-				w.Header().Set("Content-Type", mimeType)
-				if tt.assetStatus != 0 {
-					w.Header().Set("Location", "https://redirect.example.test/new-asset")
-					w.WriteHeader(tt.assetStatus)
-				}
-				if tt.wrongBody {
-					io.WriteString(w, "modified")
-				} else {
-					io.WriteString(w, expectedBody)
-				}
-			}), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if tt.waitForTimeout {
-					<-r.Context().Done()
-					return
-				}
-				if tt.configStatus != 0 {
-					w.Header().Set("Location", "https://redirect.example.test/config")
-					w.WriteHeader(tt.configStatus)
-					io.WriteString(w, "raw-body-marker")
-					return
-				}
-				io.WriteString(w, tt.config)
-			}))
-
-			var deadline time.Time
-			fixture.checkDeadlines = func(req *http.Request) {
-				actual, ok := req.Context().Deadline()
-				if !ok || time.Until(actual) > dashboardAssetRequestTimeout {
-					t.Errorf("unexpected request deadline %v", actual)
-				}
-				if deadline.IsZero() {
-					deadline = actual
-				} else if actual != deadline {
-					t.Errorf("shared deadline changed from %v to %v", deadline, actual)
-				}
-			}
-			ctx := context.Background()
-			if tt.waitForTimeout {
-				var cancel context.CancelFunc
-				ctx, cancel = context.WithTimeout(ctx, time.Second)
-				defer cancel()
-			}
-			verification, err := verifyDashboardCardAssetWithClients(ctx, fixture.clients,
-				"ws://supervisor/core/websocket", dashboardTLSFixtureToken, dashboardTLSFixturePath,
-				fmt.Sprintf("%x", sha256.Sum256([]byte(expectedBody))))
-			fixture.mu.Lock()
-			names, lookups, assets := strings.Join(fixture.names, " "), fixture.configCalls, fixture.assetCalls
-			fixture.mu.Unlock()
-			if names != tt.wantNames || lookups != tt.lookups || assets != tt.assetCalls {
-				t.Fatalf("requests names=%q lookups=%d assets=%d, want %q/%d/%d (error %v)", names, lookups, assets, tt.wantNames, tt.lookups, tt.assetCalls, err)
-			}
-			wantStatus := tt.configStatus
-			if wantStatus == 0 && lookups > 0 && !tt.waitForTimeout {
-				wantStatus = http.StatusOK
-			}
-			wantInitial := ""
-			if lookups > 0 {
-				wantInitial = "tls-hostname-mismatch"
-			}
-			if verification.CoreConfigStatus != wantStatus || verification.InitialFailure != wantInitial ||
-				verification.FailureOutcome != tt.outcome || iSolarCloud.ClassifyFailure(err) != tt.wantClass {
-				t.Fatalf("unexpected verification %+v, error %v and class %s", verification, err, iSolarCloud.ClassifyFailure(err))
-			}
-			if tt.waitForTimeout && !errors.Is(err, context.DeadlineExceeded) {
-				t.Fatalf("timeout cause was lost: %v", err)
-			}
-			if tt.wantClass == iSolarCloud.FailureClassOperatorActionRequired && verification.OperatorAction == "" {
-				t.Fatal("missing corrective action")
-			}
-			if err != nil {
-				for _, private := range []string{dashboardTLSFixtureName, "stale.example.test", "raw-body-marker", dashboardTLSFixtureToken, "https://"} {
-					if strings.Contains(err.Error(), private) || strings.Contains(verification.OperatorAction, private) {
-						t.Errorf("verification leaked %q", private)
-					}
-				}
 			}
 		})
 	}
@@ -770,8 +491,8 @@ func TestVerifyDashboardCardAssetRejectsInvalidSupervisorMetadataWithoutStaticFa
 				}
 				return dashboardHTTPResponse(request, tt.status, "application/json", []byte(tt.body)), nil
 			})
-			verification, err := verifyDashboardCardAssetWithClients(
-				context.Background(), dashboardAssetHTTPClients{standard: client}, "ws://supervisor/core/websocket", "supervisor-secret",
+			verification, err := verifyDashboardCardAssetWithClient(
+				context.Background(), client, "ws://supervisor/core/websocket", "supervisor-secret",
 				"/local/gosungrow/card.js", strings.Repeat("a", 64),
 			)
 			if err == nil || !strings.Contains(err.Error(), tt.wantError) {
@@ -825,8 +546,8 @@ func TestVerifyDashboardCardAssetRediscoversSupervisorPort(t *testing.T) {
 	})
 
 	for range ports {
-		_, err := verifyDashboardCardAssetWithClients(
-			context.Background(), dashboardAssetHTTPClients{standard: client}, "ws://supervisor/core/websocket", "supervisor-secret",
+		_, err := verifyDashboardCardAssetWithClient(
+			context.Background(), client, "ws://supervisor/core/websocket", "supervisor-secret",
 			"/local/gosungrow/card.js", expectedHash,
 		)
 		if err != nil {
@@ -932,15 +653,6 @@ func TestCleanupDashboardAssetFilesRetainsActiveAndPrevious(t *testing.T) {
 }
 
 func TestDashboardStorageActivationSkipsYAMLReload(t *testing.T) {
-	testDashboardAssetActivation(t, false)
-}
-
-func TestDashboardTLSAssetActivationPreservesOrRecoversDashboard(t *testing.T) {
-	testDashboardAssetActivation(t, true)
-}
-
-func testDashboardAssetActivation(t *testing.T, useTLS bool) {
-	t.Helper()
 	assets, root := t.TempDir(), t.TempDir()
 	t.Setenv("GOSUNGROW_CONFIG", filepath.Join(root, "config.json"))
 	template := []byte("views:\n  - cards:\n      - type: markdown\n        content: GoSungrow Test\n")
@@ -1025,7 +737,7 @@ func testDashboardAssetActivation(t *testing.T, useTLS bool) {
 					response["result"] = savedConfig
 				}
 			case "lovelace/config/save":
-				if !resourceReadBack && (!useTLS || resource != nil) {
+				if !resourceReadBack {
 					t.Error("dashboard saved before resource read-back")
 				}
 				savedConfig = request["config"]
@@ -1045,63 +757,12 @@ func testDashboardAssetActivation(t *testing.T, useTLS bool) {
 		SupervisorToken: "fixture-token", Language: "en", DashboardURLPath: defaultDashboardURLPath,
 	}
 	targets := []haDashboardTarget{{PsID: "plant", PsKey: "device", ViewTitle: "Overview", ViewPath: "overview"}}
-	var configured atomic.Bool
-	type activation struct {
-		title        string
-		configured   bool
-		wantFailure  bool
-		wantFallback bool
-	}
-	scenarios := []activation{{title: "Fresh dashboard"}, {title: "Upgraded dashboard"}}
-	if useTLS {
-		now := time.Now()
-		fixture := newDashboardTLSFixture(t, dashboardTLSFixtureName, true, now.Add(-time.Hour), now.Add(time.Hour),
-			x509.ExtKeyUsageServerAuth, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.Header().Set("Content-Type", "text/javascript")
-				static.ServeHTTP(w, r)
-			}), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if configured.Load() {
-					io.WriteString(w, `{"external_url":"https://solar.example.test"}`)
-				} else {
-					io.WriteString(w, `{}`)
-				}
-			}))
-		opts.SupervisorToken = dashboardTLSFixtureToken
-		opts.verifyAsset = func(ctx context.Context, _, token, resourceURL, hash string) (dashboardAssetVerification, error) {
-			return verifyDashboardCardAssetWithClients(ctx, fixture.clients, "ws://supervisor/core/websocket", token, resourceURL, hash)
-		}
-		scenarios = []activation{
-			{title: "Native fallback", wantFallback: true},
-			{title: "Promoted dashboard", configured: true},
-			{title: "Rejected update", wantFailure: true},
-			{title: "Recovered update", configured: true},
-		}
-	}
-
 	previousURL := ""
-	for _, scenario := range scenarios {
-		title := scenario.title
-		configured.Store(scenario.configured)
+	for _, title := range []string{"Fresh dashboard", "Upgraded dashboard"} {
 		opts.DashboardTitle = title
 		bundle := []byte("/* " + title + " */")
 		if err := os.WriteFile(filepath.Join(assets, dashboardCardSourceFile), bundle, 0600); err != nil {
 			t.Fatal(err)
-		}
-		var oldState, oldConfig []byte
-		var oldResource haResourceMetadata
-		if scenario.wantFailure {
-			var readErr error
-			oldState, readErr = os.ReadFile(dashboardStatePath())
-			if readErr != nil {
-				t.Fatal(readErr)
-			}
-			mu.Lock()
-			oldResource = *resource
-			oldConfig, readErr = json.Marshal(savedConfig)
-			mu.Unlock()
-			if readErr != nil {
-				t.Fatal(readErr)
-			}
 		}
 		err := reconcileManagedDashboardWithAssetRoots(context.Background(), targets, opts, []string{root})
 		select {
@@ -1109,52 +770,12 @@ func testDashboardAssetActivation(t *testing.T, useTLS bool) {
 			t.Fatalf("%s: GoSungrow called the advertised YAML reload action in storage mode", title)
 		default:
 		}
-		if scenario.wantFailure {
-			if iSolarCloud.ClassifyFailure(err) != iSolarCloud.FailureClassOperatorActionRequired {
-				t.Fatalf("%s: unexpected error %v", title, err)
-			}
-			currentState, readErr := os.ReadFile(dashboardStatePath())
-			if readErr != nil || !bytes.Equal(currentState, oldState) {
-				t.Fatalf("%s: working state changed: %v", title, readErr)
-			}
-			mu.Lock()
-			resourceIntact := resource != nil && resource.ID == oldResource.ID &&
-				resource.URL == oldResource.URL && resource.ResourceType == oldResource.ResourceType
-			currentConfig, marshalErr := json.Marshal(savedConfig)
-			mu.Unlock()
-			if !resourceIntact || marshalErr != nil || !bytes.Equal(currentConfig, oldConfig) {
-				t.Fatalf("%s: working dashboard or resource changed: %v", title, marshalErr)
-			}
-			activeBytes, readErr := os.ReadFile(filepath.Join(root, "www", strings.TrimPrefix(previousURL, "/local/")))
-			if readErr != nil || string(activeBytes) != "/* Promoted dashboard */" {
-				t.Fatalf("%s: working asset changed: %v", title, readErr)
-			}
-			failedHash := fmt.Sprintf("%x", sha256.Sum256(bundle))
-			if _, statErr := os.Stat(filepath.Join(root, "www", dashboardCardResourceDir, dashboardCardFilePrefix+failedHash[:12]+".js")); !os.IsNotExist(statErr) {
-				t.Fatalf("%s: failed staging file should be removed, got %v", title, statErr)
-			}
-			continue
-		}
 		if err != nil {
 			t.Fatalf("%s: %v", title, err)
 		}
 		state, err := loadDashboardState(dashboardStatePath())
 		if err != nil {
 			t.Fatal(err)
-		}
-		if state == nil || len(state.TargetPsKeys) != 1 || state.TargetPsKeys[0] != targets[0].PsKey {
-			t.Fatalf("%s: unexpected targets: %+v", title, state)
-		}
-		if scenario.wantFallback {
-			mu.Lock()
-			noResource := resource == nil
-			dashboard, _ := savedConfig.(map[string]any)
-			containsCustom := dashboardConfigContainsCustomGoSungrow(dashboard)
-			mu.Unlock()
-			if state.AssetMode != dashboardAssetModeFallback || state.AssetURL != "" || !noResource || dashboard == nil || containsCustom {
-				t.Fatalf("%s: unexpected fallback: %+v", title, state)
-			}
-			continue
 		}
 		hash := fmt.Sprintf("%x", sha256.Sum256(bundle))
 		wantURL := "/local/gosungrow/gosungrow-dashboard-cards." + hash[:12] + ".js"
@@ -1605,29 +1226,27 @@ func TestBundledDashboardTemplateRendersSwedishAndInjectsCardLabels(t *testing.T
 func TestWriteDashboardInstallDiagnosticsIncludesSummaryAndUnresolvedRefs(t *testing.T) {
 	var buf bytes.Buffer
 	writeDashboardInstallDiagnostics(&buf, dashboardInstallDiagnostics{
-		DiagnosticContext:     "Reconciling after MQTT startup (1)",
-		AssetPhase:            "committed",
-		AssetHash:             strings.Repeat("a", 64),
-		AssetURL:              "/local/gosungrow/gosungrow-dashboard-cards.aaaaaaaaaaaa.js",
-		AssetHTTPRoute:        dashboardHTTPRouteSupervisorInfo,
-		AssetMetadataStatus:   http.StatusOK,
-		AssetMetadataOutcome:  "ok",
-		AssetDiscoveredPort:   18443,
-		AssetDiscoveredTLS:    "true",
-		AssetStaticRoute:      "available",
-		AssetCoreConfigStatus: http.StatusOK,
-		AssetInitialFailure:   "tls-hostname-mismatch",
-		AssetFailureClass:     "none",
-		AssetHTTPStatus:       http.StatusOK,
-		AssetMIMEType:         "text/javascript",
-		ResourceAction:        "updated",
-		DashboardMode:         dashboardAssetModeEnhanced,
-		RollbackResult:        "not required",
-		CleanupResult:         "complete",
-		HAStatesLoaded:        1284,
-		GoSungrowStatesFound:  42,
-		DashboardRefsFound:    23,
-		RemappedRefs:          18,
+		DiagnosticContext:    "Reconciling after MQTT startup (1)",
+		AssetPhase:           "committed",
+		AssetHash:            strings.Repeat("a", 64),
+		AssetURL:             "/local/gosungrow/gosungrow-dashboard-cards.aaaaaaaaaaaa.js",
+		AssetHTTPRoute:       dashboardHTTPRouteSupervisorInfo,
+		AssetMetadataStatus:  http.StatusOK,
+		AssetMetadataOutcome: "ok",
+		AssetDiscoveredPort:  18443,
+		AssetDiscoveredTLS:   "true",
+		AssetStaticRoute:     "available",
+		AssetFailureClass:    "none",
+		AssetHTTPStatus:      http.StatusOK,
+		AssetMIMEType:        "text/javascript",
+		ResourceAction:       "updated",
+		DashboardMode:        dashboardAssetModeEnhanced,
+		RollbackResult:       "not required",
+		CleanupResult:        "complete",
+		HAStatesLoaded:       1284,
+		GoSungrowStatesFound: 42,
+		DashboardRefsFound:   23,
+		RemappedRefs:         18,
 		RemappedPreview: []dashboardEntityRemap{
 			{
 				From:   "sensor.gosungrow_virtual_123_pv_power",
@@ -1719,7 +1338,7 @@ func TestWriteDashboardInstallDiagnosticsIncludesSummaryAndUnresolvedRefs(t *tes
 	for _, expected := range []string{
 		"Dashboard diagnostics:",
 		"- context: Reconciling after MQTT startup (1)",
-		"- asset: phase=committed hash=" + strings.Repeat("a", 64) + " url=/local/gosungrow/gosungrow-dashboard-cards.aaaaaaaaaaaa.js http_route=supervisor-core-info metadata_status=200 metadata_outcome=ok core_port=18443 core_tls=true http_status=200 mime=text/javascript static_route=available core_config_status=200 initial_failure=tls-hostname-mismatch failure_outcome=none failure_class=none operator_action=\"\" resource_action=updated dashboard_mode=enhanced rollback=not required cleanup=complete",
+		"- asset: phase=committed hash=" + strings.Repeat("a", 64) + " url=/local/gosungrow/gosungrow-dashboard-cards.aaaaaaaaaaaa.js http_route=supervisor-core-info metadata_status=200 metadata_outcome=ok core_port=18443 core_tls=true http_status=200 mime=text/javascript static_route=available failure_class=none operator_action=\"\" resource_action=updated dashboard_mode=enhanced rollback=not required cleanup=complete",
 		"- HA states loaded: 1284",
 		"- GoSungrow states found: 42",
 		"- dashboard entity refs found: 23",

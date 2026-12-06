@@ -1,8 +1,8 @@
 # Changelog
 
-## 3.3.18
+## 3.3.19
 
-- Restore managed dashboard upgrades when Home Assistant Core serves HTTPS with a certificate for a configured Home Assistant URL (#31).
+- Restore the 3.3.17 behavior in a new version so installations on 3.3.18 can update through the normal add-on upgrade path.
 
 ## 3.3.15
 

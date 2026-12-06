@@ -93,7 +93,7 @@ install_managed_dashboard() {
     failure_class="$(gosungrow_failure_class_from_log "$dashboard_log")"
     rm -f "$dashboard_log"
     if [ "$failure_class" = "operator_action_required" ]; then
-      bashio::log.warning "Managed dashboard ${action} needs the operator action shown above. MQTT startup will continue."
+      bashio::log.warning "Managed dashboard ${action} needs operator action: restart Home Assistant Core once. Restarting the GoSungrow app is insufficient; reconciliation will retry automatically. MQTT startup will continue."
     else
       bashio::log.warning "Managed dashboard ${action} failed; continuing without changing Home Assistant dashboards."
     fi

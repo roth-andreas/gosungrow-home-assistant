@@ -151,10 +151,6 @@ GoSungrow verifies stored dashboard resources by reading back the exact JavaScri
 
 Dashboard lifecycle logs report the asset phase, short canonical URL, verification route, Supervisor metadata outcome and discovered port/TLS setting, response status and MIME type, resource action, dashboard mode, rollback, and cleanup result. `supervisor-core-info` is expected for the Home Assistant app; `websocket-origin` is expected for standalone CLI connections. If the dashboard remains in native fallback mode, check the metadata outcome and confirm that Home Assistant can serve `/local/gosungrow/` JavaScript with status 200 and a JavaScript content type. Do not add a CDN or data-URL resource manually; GoSungrow will retry discovery and activation during reconciliation.
 
-When Core serves HTTPS directly, GoSungrow can use a hostname from Home Assistant's existing HTTPS URLs to verify Core's certificate. If the asset diagnostic shows `tls-no-configured-name` or `tls-hostname-mismatch`, open **Settings → System → Network** and make sure a configured HTTPS URL uses the hostname on Core's certificate. For `tls-config-lookup-failed`, check Home Assistant API availability and access through Supervisor. For `tls-untrusted-issuer`, check the certificate chain and trust. For `tls-invalid-certificate-dates`, check the certificate dates and system time. For `tls-certificate-invalid`, check the certificate served by Core.
-
-If the problem persists, share the GoSungrow, Home Assistant Core, and Supervisor versions and the single `- asset:` diagnostic line.
-
 On a first installation, Home Assistant may have started before its `www` directory existed and may return HTTP 404 even though GoSungrow staged the asset correctly. When diagnostics show `static_route=home-assistant-static-route-unavailable` and failure class `operator_action_required`, restart **Home Assistant Core** once. Restarting only the GoSungrow app is insufficient. GoSungrow keeps MQTT running, preserves the existing dashboard or native fallback, and retries enhanced-card activation automatically.
 
 ## Troubleshooting Startup JSON Errors
