@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.3.18
+
+- Restore managed dashboard upgrades when Home Assistant Core serves HTTPS with a certificate for a configured Home Assistant URL (#31).
+
 ## 3.3.15
 
 - Add a sanitized iSolarCloud HTTP 403 record with the exact request, gateway, operation, and session origin during startup and live sync (#37).

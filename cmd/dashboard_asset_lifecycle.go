@@ -3,6 +3,8 @@ package cmd
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -29,16 +31,27 @@ const (
 	dashboardHTTPRouteSupervisorInfo  = "supervisor-core-info"
 	dashboardHTTPRouteWebsocketOrigin = "websocket-origin"
 	dashboardSupervisorCoreInfoURL    = "http://supervisor/core/info"
+	dashboardSupervisorCoreConfigURL  = "http://supervisor/core/api/config"
+	dashboardCoreHost                 = "homeassistant"
+	dashboardAssetRequestTimeout      = 15 * time.Second
 )
 
 var managedDashboardBundlePattern = regexp.MustCompile(`^gosungrow-dashboard-cards\.([0-9a-f]{12})\.js$`)
 
 var dashboardAssetHTTPClient = &http.Client{
-	Timeout: 15 * time.Second,
+	Timeout: dashboardAssetRequestTimeout,
 	CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 		return http.ErrUseLastResponse
 	},
 }
+
+var dashboardCoreConfigHTTPClient = func() *http.Client {
+	client := *dashboardAssetHTTPClient
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil
+	client.Transport = transport
+	return &client
+}()
 
 type dashboardAssetVerification struct {
 	StatusCode         int
@@ -49,6 +62,9 @@ type dashboardAssetVerification struct {
 	DiscoveredPort     int
 	DiscoveredTLS      bool
 	StaticRouteOutcome string
+	CoreConfigStatus   int
+	InitialFailure     string
+	FailureOutcome     string
 	OperatorAction     string
 }
 
@@ -62,6 +78,35 @@ func (e *dashboardStaticRouteUnavailableError) Error() string {
 
 func (e *dashboardStaticRouteUnavailableError) FailureClass() iSolarCloud.FailureClass {
 	return iSolarCloud.FailureClassOperatorActionRequired
+}
+
+func (*dashboardStaticRouteUnavailableError) OperatorAction() string {
+	return dashboardCoreRestartAction
+}
+
+type dashboardAssetVerificationError struct {
+	detail string
+	action string
+	class  iSolarCloud.FailureClass
+	cause  error
+}
+
+func (e *dashboardAssetVerificationError) Error() string {
+	return e.detail + ". " + e.action
+}
+
+func (e *dashboardAssetVerificationError) Unwrap() error { return e.cause }
+
+func (e *dashboardAssetVerificationError) FailureClass() iSolarCloud.FailureClass { return e.class }
+
+func (e *dashboardAssetVerificationError) OperatorAction() string { return e.action }
+
+func dashboardAssetOperatorAction(err error) string {
+	var actionable interface{ OperatorAction() string }
+	if errors.As(err, &actionable) {
+		return actionable.OperatorAction()
+	}
+	return ""
 }
 
 type dashboardResourceChange struct {
@@ -100,11 +145,39 @@ func dashboardHTTPResourceURL(websocketURL, resourceURL string) (string, string,
 }
 
 func verifyDashboardCardAsset(ctx context.Context, websocketURL, supervisorToken, resourceURL, expectedHash string) (dashboardAssetVerification, error) {
-	return verifyDashboardCardAssetWithClient(ctx, dashboardAssetHTTPClient, websocketURL, supervisorToken, resourceURL, expectedHash)
+	clients := dashboardAssetHTTPClients{
+		standard:   dashboardAssetHTTPClient,
+		coreConfig: dashboardCoreConfigHTTPClient,
+		coreTLS: func(serverName string) dashboardHTTPDoer {
+			return newDashboardCoreTLSClient(http.DefaultTransport.(*http.Transport), serverName)
+		},
+	}
+	return verifyDashboardCardAssetWithClients(ctx, clients, websocketURL, supervisorToken, resourceURL, expectedHash)
 }
 
 type dashboardHTTPDoer interface {
 	Do(*http.Request) (*http.Response, error)
+}
+
+type dashboardAssetHTTPClients struct {
+	standard   dashboardHTTPDoer
+	coreConfig dashboardHTTPDoer
+	coreTLS    func(serverName string) dashboardHTTPDoer
+}
+
+func newDashboardCoreTLSClient(base *http.Transport, serverName string) *http.Client {
+	transport := base.Clone()
+	transport.Proxy = nil
+	transport.DisableKeepAlives = true
+	if transport.TLSClientConfig == nil {
+		transport.TLSClientConfig = &tls.Config{}
+	}
+	transport.TLSClientConfig.ServerName = serverName
+	transport.TLSClientConfig.InsecureSkipVerify = false
+
+	client := *dashboardAssetHTTPClient
+	client.Transport = transport
+	return &client
 }
 
 type dashboardRequestError struct {
@@ -138,18 +211,23 @@ func (e *dashboardRequestError) Unwrap() error {
 	return e.err
 }
 
-func verifyDashboardCardAssetWithClient(ctx context.Context, client dashboardHTTPDoer, websocketURL, supervisorToken, resourceURL, expectedHash string) (dashboardAssetVerification, error) {
-	httpURL, verification, err := resolveDashboardHTTPResourceURL(ctx, client, websocketURL, supervisorToken, resourceURL)
+func verifyDashboardCardAssetWithClients(ctx context.Context, clients dashboardAssetHTTPClients, websocketURL, supervisorToken, resourceURL, expectedHash string) (dashboardAssetVerification, error) {
+	httpURL, verification, err := resolveDashboardHTTPResourceURL(ctx, clients.standard, websocketURL, supervisorToken, resourceURL)
 	if err != nil {
 		return verification, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, httpURL, nil)
-	if err != nil {
-		return verification, err
+
+	var response *http.Response
+	if verification.Route == dashboardHTTPRouteSupervisorInfo && verification.DiscoveredTLS {
+		assetCtx, cancel := context.WithTimeout(ctx, dashboardAssetRequestTimeout)
+		defer cancel()
+		response, err = fetchDashboardCoreTLSAsset(assetCtx, clients, supervisorToken, httpURL, &verification)
+	} else {
+		response, err = fetchDashboardAsset(ctx, clients.standard, httpURL)
 	}
-	response, err := client.Do(req)
 	if err != nil {
-		return verification, &dashboardRequestError{operation: "fetch staged dashboard asset", err: err}
+		verification.OperatorAction = dashboardAssetOperatorAction(err)
+		return verification, err
 	}
 	defer response.Body.Close()
 
@@ -182,6 +260,172 @@ func verifyDashboardCardAssetWithClient(ctx context.Context, client dashboardHTT
 	return verification, nil
 }
 
+func fetchDashboardAsset(ctx context.Context, client dashboardHTTPDoer, httpURL string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, httpURL, nil)
+	if err != nil {
+		return nil, &dashboardRequestError{operation: "create staged dashboard asset request", err: err}
+	}
+	response, err := client.Do(req)
+	if err != nil {
+		return nil, &dashboardRequestError{operation: "fetch staged dashboard asset", err: err}
+	}
+	return response, nil
+}
+
+func fetchDashboardCoreTLSAsset(ctx context.Context, clients dashboardAssetHTTPClients, supervisorToken, httpURL string, verification *dashboardAssetVerification) (*http.Response, error) {
+	response, err := fetchDashboardAsset(ctx, clients.coreTLS(dashboardCoreHost), httpURL)
+	outcome := dashboardTLSFailureOutcome(err)
+	if outcome == "tls-hostname-mismatch" {
+		verification.InitialFailure = outcome
+		names, status, lookupErr := dashboardCoreTLSNames(ctx, clients.coreConfig, supervisorToken)
+		verification.CoreConfigStatus = status
+		if lookupErr != nil {
+			verification.FailureOutcome = "tls-config-lookup-failed"
+			return nil, lookupErr
+		}
+		if len(names) == 0 {
+			outcome = "tls-no-configured-name"
+		}
+		for _, name := range names {
+			response, err = fetchDashboardAsset(ctx, clients.coreTLS(name), httpURL)
+			outcome = dashboardTLSFailureOutcome(err)
+			if outcome != "tls-hostname-mismatch" {
+				break
+			}
+		}
+	}
+	if outcome == "" {
+		return response, err
+	}
+	verification.FailureOutcome = outcome
+	return nil, dashboardTLSOperatorError(outcome, err)
+}
+
+func dashboardTLSFailureOutcome(err error) string {
+	var hostname x509.HostnameError
+	var issuer x509.UnknownAuthorityError
+	var invalid x509.CertificateInvalidError
+	var roots x509.SystemRootsError
+	var constraints x509.ConstraintViolationError
+	var criticalExtension x509.UnhandledCriticalExtension
+	var insecureAlgorithm x509.InsecureAlgorithmError
+	switch {
+	case errors.As(err, &hostname):
+		return "tls-hostname-mismatch"
+	case errors.As(err, &issuer):
+		return "tls-untrusted-issuer"
+	case errors.As(err, &invalid):
+		if invalid.Reason == x509.Expired {
+			return "tls-invalid-certificate-dates"
+		}
+		return "tls-certificate-invalid"
+	case errors.As(err, &roots), errors.As(err, &constraints), errors.As(err, &criticalExtension), errors.As(err, &insecureAlgorithm):
+		return "tls-certificate-invalid"
+	default:
+		return ""
+	}
+}
+
+func dashboardTLSOperatorError(outcome string, cause error) error {
+	action := "check the certificate served by Home Assistant Core"
+	switch outcome {
+	case "tls-no-configured-name", "tls-hostname-mismatch":
+		action = "in Home Assistant Settings > System > Network, check that a configured HTTPS hostname matches Core's certificate"
+	case "tls-untrusted-issuer":
+		action = "check Home Assistant Core's certificate chain and trust"
+	case "tls-invalid-certificate-dates":
+		action = "check Home Assistant Core's certificate validity period and system time"
+	}
+	return &dashboardAssetVerificationError{
+		detail: "verify staged dashboard asset TLS: " + outcome,
+		action: action,
+		class:  iSolarCloud.FailureClassOperatorActionRequired,
+		cause:  cause,
+	}
+}
+
+func dashboardCoreTLSNames(ctx context.Context, client dashboardHTTPDoer, supervisorToken string) ([]string, int, error) {
+	const operation = "read Home Assistant configuration through Supervisor"
+	const action = "check Home Assistant API availability or access through Supervisor"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, dashboardSupervisorCoreConfigURL, nil)
+	if err != nil {
+		return nil, 0, &dashboardAssetVerificationError{
+			detail: operation + ": could not create request", action: action,
+			class: iSolarCloud.FailureClassNonRecoverable, cause: err,
+		}
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Authorization", "Bearer "+supervisorToken)
+	response, err := client.Do(req)
+	if err != nil {
+		safe := &dashboardRequestError{operation: operation, err: err}
+		return nil, 0, &dashboardAssetVerificationError{
+			detail: safe.Error(), action: action, class: iSolarCloud.ClassifyFailure(err), cause: safe,
+		}
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		class := iSolarCloud.FailureClassNonRecoverable
+		if response.StatusCode >= 500 && response.StatusCode <= 599 {
+			class = iSolarCloud.FailureClassRecoverableRemote
+		}
+		return nil, response.StatusCode, &dashboardAssetVerificationError{
+			detail: fmt.Sprintf("%s: HTTP %d", operation, response.StatusCode), action: action, class: class,
+		}
+	}
+
+	const maxConfigBytes = 1 << 20
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxConfigBytes+1))
+	if err != nil {
+		safe := &dashboardRequestError{operation: operation, err: err}
+		return nil, response.StatusCode, &dashboardAssetVerificationError{
+			detail: safe.Error(), action: action, class: iSolarCloud.ClassifyFailure(err), cause: safe,
+		}
+	}
+	var config map[string]json.RawMessage
+	if len(body) <= maxConfigBytes {
+		err = json.Unmarshal(body, &config)
+	}
+	if err != nil || config == nil {
+		return nil, response.StatusCode, &dashboardAssetVerificationError{
+			detail: operation + ": invalid configuration response", action: action,
+			class: iSolarCloud.FailureClassNonRecoverable, cause: err,
+		}
+	}
+
+	names := make([]string, 0, 2)
+	for _, key := range []string{"internal_url", "external_url"} {
+		var value string
+		if json.Unmarshal(config[key], &value) != nil {
+			continue
+		}
+		name := dashboardCoreTLSName(value)
+		if name != "" && name != dashboardCoreHost && (len(names) == 0 || names[0] != name) {
+			names = append(names, name)
+		}
+	}
+	return names, response.StatusCode, nil
+}
+
+var dashboardDNSLabel = regexp.MustCompile("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
+
+func dashboardCoreTLSName(value string) string {
+	parsed, err := url.Parse(strings.TrimSpace(value))
+	if err != nil || !strings.EqualFold(parsed.Scheme, "https") {
+		return ""
+	}
+	name := strings.TrimSuffix(strings.ToLower(parsed.Hostname()), ".")
+	if len(name) > 253 || net.ParseIP(name) != nil {
+		return ""
+	}
+	for _, label := range strings.Split(name, ".") {
+		if !dashboardDNSLabel.MatchString(label) {
+			return ""
+		}
+	}
+	return name
+}
+
 func resolveDashboardHTTPResourceURL(ctx context.Context, client dashboardHTTPDoer, websocketURL, supervisorToken, resourceURL string) (string, dashboardAssetVerification, error) {
 	parsed, err := url.Parse(strings.TrimSpace(websocketURL))
 	if err != nil {
@@ -197,7 +441,7 @@ func resolveDashboardHTTPResourceURL(ctx context.Context, client dashboardHTTPDo
 		Route:           dashboardHTTPRouteSupervisorInfo,
 		MetadataOutcome: "request-failed",
 	}
-	discoveryCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	discoveryCtx, cancel := context.WithTimeout(ctx, dashboardAssetRequestTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(discoveryCtx, http.MethodGet, dashboardSupervisorCoreInfoURL, nil)
 	if err != nil {
@@ -257,7 +501,7 @@ func resolveDashboardHTTPResourceURL(ctx context.Context, client dashboardHTTPDo
 	}
 	resource := &url.URL{
 		Scheme: scheme,
-		Host:   "homeassistant:" + strconv.Itoa(port),
+		Host:   net.JoinHostPort(dashboardCoreHost, strconv.Itoa(port)),
 		Path:   "/" + strings.TrimPrefix(resourceURL, "/"),
 	}
 	return resource.String(), verification, nil

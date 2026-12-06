@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/MickMake/GoUnify/Unify"
+	"github.com/roth-andreas/gosungrow-home-assistant/iSolarCloud"
 	"github.com/spf13/cobra"
 )
 
@@ -113,6 +115,57 @@ func TestDashboardCoordinatorBoundsRetriesAndAcceptsNewTransition(t *testing.T) 
 	deadline := dashboardTestReceive(t, deadlines)
 	if deadline.delay != 5*time.Second {
 		t.Fatalf("new transition did not start a new bounded attempt: %s", deadline.delay)
+	}
+	cancel()
+	dashboardTestReceive(t, done)
+}
+
+func TestDashboardTLSOperatorFailureKeepsScheduledReconciliation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	coordinator := &dashboardCoordinator{changes: make(chan struct{}, 1)}
+	deadlines := make(chan dashboardTestDeadline, 8)
+	after := func(delay time.Duration) dashboardRuntimeTimer {
+		deadline := dashboardTestDeadline{delay, make(chan time.Time, 1)}
+		deadlines <- deadline
+		return dashboardRuntimeTimer{channel: deadline.fire}
+	}
+	runs, failures, done := make(chan bool, 4), make(chan error, 4), make(chan struct{})
+	tlsErr := fmt.Errorf("activate dashboard asset: %w", dashboardTLSOperatorError("tls-hostname-mismatch", errors.New("redacted cause")))
+	go func() {
+		defer close(done)
+		coordinator.run(ctx, []time.Duration{time.Minute}, after, func(available bool) error {
+			runs <- available
+			if available {
+				return tlsErr
+			}
+			return nil
+		}, func(err error) { failures <- err })
+	}()
+	scheduled := dashboardTestReceive(t, deadlines)
+	coordinator.changes <- struct{}{}
+	debounce := dashboardTestReceive(t, deadlines)
+	debounce.fire <- time.Now()
+	if !dashboardTestReceive(t, runs) {
+		t.Fatal("expected an availability-driven attempt")
+	}
+	failure := dashboardTestReceive(t, failures)
+	action := dashboardAssetOperatorAction(failure)
+	if iSolarCloud.ClassifyFailure(failure) != iSolarCloud.FailureClassOperatorActionRequired ||
+		action == "" || action == dashboardCoreRestartAction {
+		t.Fatalf("unexpected TLS operator guidance %q", action)
+	}
+	scheduled.fire <- time.Now()
+	if dashboardTestReceive(t, runs) {
+		t.Fatal("the scheduled attempt was replaced by a transient retry")
+	}
+	select {
+	case retry := <-deadlines:
+		t.Fatalf("TLS operator action scheduled an unexpected retry in %s", retry.delay)
+	default:
+	}
+	if dashboardAssetOperatorAction(fmt.Errorf("activate asset: %w", &dashboardStaticRouteUnavailableError{})) != dashboardCoreRestartAction {
+		t.Fatal("the verified-stage HTTP 404 lost its Core-restart action")
 	}
 	cancel()
 	dashboardTestReceive(t, done)

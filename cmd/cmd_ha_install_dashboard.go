@@ -57,6 +57,7 @@ type haDashboardInstallOptions struct {
 	AvailabilityDriven bool
 	discovery          *dashboardDiscovery
 	onTargetsVerified  func([]haDashboardTarget)
+	verifyAsset        func(context.Context, string, string, string, string) (dashboardAssetVerification, error)
 }
 
 type haDashboardTarget struct {
@@ -150,6 +151,9 @@ type dashboardInstallDiagnostics struct {
 	AssetDiscoveredPort     int
 	AssetDiscoveredTLS      string
 	AssetStaticRoute        string
+	AssetCoreConfigStatus   int
+	AssetInitialFailure     string
+	AssetFailureOutcome     string
 	AssetOperatorAction     string
 	AssetFailureClass       string
 	AssetHTTPStatus         int
@@ -539,7 +543,11 @@ func reconcileManagedDashboardWithAssetRoots(parent context.Context, targets []h
 	diagnostics.AssetURL = resourceURL
 	diagnostics.AssetHash = assetHash
 
-	assetVerification, activationErr := verifyDashboardCardAsset(ctx, opts.HomeAssistantWSURL, opts.SupervisorToken, resourceURL, assetHash)
+	verifyAsset := opts.verifyAsset
+	if verifyAsset == nil {
+		verifyAsset = verifyDashboardCardAsset
+	}
+	assetVerification, activationErr := verifyAsset(ctx, opts.HomeAssistantWSURL, opts.SupervisorToken, resourceURL, assetHash)
 	diagnostics.AssetHTTPRoute = assetVerification.Route
 	diagnostics.AssetMetadataStatus = assetVerification.MetadataStatus
 	diagnostics.AssetMetadataOutcome = assetVerification.MetadataOutcome
@@ -550,6 +558,9 @@ func reconcileManagedDashboardWithAssetRoots(parent context.Context, targets []h
 	diagnostics.AssetHTTPStatus = assetVerification.StatusCode
 	diagnostics.AssetMIMEType = assetVerification.MIMEType
 	diagnostics.AssetStaticRoute = assetVerification.StaticRouteOutcome
+	diagnostics.AssetCoreConfigStatus = assetVerification.CoreConfigStatus
+	diagnostics.AssetInitialFailure = assetVerification.InitialFailure
+	diagnostics.AssetFailureOutcome = assetVerification.FailureOutcome
 	diagnostics.AssetOperatorAction = assetVerification.OperatorAction
 	if activationErr != nil {
 		diagnostics.AssetFailureClass = string(iSolarCloud.ClassifyFailure(activationErr))
@@ -1253,7 +1264,7 @@ func printDashboardInstallDiagnostics(diagnostics dashboardInstallDiagnostics) {
 func writeDashboardInstallDiagnostics(w io.Writer, diagnostics dashboardInstallDiagnostics) {
 	fmt.Fprintln(w, "Dashboard diagnostics:")
 	fmt.Fprintf(w, "- context: %s\n", dashboardDiagnosticContext(diagnostics.DiagnosticContext))
-	fmt.Fprintf(w, "- asset: phase=%s hash=%s url=%s http_route=%s metadata_status=%d metadata_outcome=%s core_port=%d core_tls=%s http_status=%d mime=%s static_route=%s failure_class=%s operator_action=%q resource_action=%s dashboard_mode=%s rollback=%s cleanup=%s\n",
+	fmt.Fprintf(w, "- asset: phase=%s hash=%s url=%s http_route=%s metadata_status=%d metadata_outcome=%s core_port=%d core_tls=%s http_status=%d mime=%s static_route=%s core_config_status=%d initial_failure=%s failure_outcome=%s failure_class=%s operator_action=%q resource_action=%s dashboard_mode=%s rollback=%s cleanup=%s\n",
 		dashboardDiagnosticDefault(diagnostics.AssetPhase, "not-started"),
 		dashboardDiagnosticDefault(diagnostics.AssetHash, "none"),
 		dashboardDiagnosticDefault(diagnostics.AssetURL, "none"),
@@ -1265,6 +1276,9 @@ func writeDashboardInstallDiagnostics(w io.Writer, diagnostics dashboardInstallD
 		diagnostics.AssetHTTPStatus,
 		dashboardDiagnosticDefault(diagnostics.AssetMIMEType, "unknown"),
 		dashboardDiagnosticDefault(diagnostics.AssetStaticRoute, "not-checked"),
+		diagnostics.AssetCoreConfigStatus,
+		dashboardDiagnosticDefault(diagnostics.AssetInitialFailure, "none"),
+		dashboardDiagnosticDefault(diagnostics.AssetFailureOutcome, "none"),
 		dashboardDiagnosticDefault(diagnostics.AssetFailureClass, "none"),
 		diagnostics.AssetOperatorAction,
 		dashboardDiagnosticDefault(diagnostics.ResourceAction, "none"),

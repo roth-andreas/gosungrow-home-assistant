@@ -125,6 +125,16 @@ bashio::log.warning() { printf '%s\n' "$*"; }
 GoSungrow() {
   printf '%s\n' "$*" >> "$startup_case/commands"
   case "$startup_scenario:$1 $2" in
+    'dashboard_tls_failure:ha install-dashboard')
+      printf '%s\n' 'verify staged dashboard asset TLS: tls-hostname-mismatch. Check Home Assistant Settings > System > Network.' \
+        'GoSungrow-Failure-Class: operator_action_required'
+      return 1
+      ;;
+    'dashboard_404:ha install-dashboard')
+      printf '%s\n' 'home assistant static route unavailable: staged dashboard asset returned HTTP 404; restart Home Assistant Core once' \
+        'GoSungrow-Failure-Class: operator_action_required'
+      return 1
+      ;;
     'dashboard_failure:ha install-dashboard'|'cloud_denial:mqtt run')
       printf '%s\n' 'iSolarCloud HTTP denial: status=403' 'GoSungrow-Failure-Class: non_recoverable'
       return 1
@@ -159,7 +169,7 @@ prepare_startup() {
       if [ "$startup_scenario" = custom_offline ]; then port=2884; fi
       ;;
     enabled) dashboard=true; force=true ;;
-    dashboard_failure) dashboard=true ;;
+    dashboard_failure|dashboard_tls_failure|dashboard_404) dashboard=true ;;
     force_only) force=true ;;
   esac
   jq -n --arg user "$user" --arg password "$password" --arg gateway "$gateway" \
@@ -180,7 +190,7 @@ assert_log() {
 }
 
 for scenario in missing_options invalid_options missing_user missing_password invalid_gateway missing_token missing_broker \
-  hanging unauthorized forbidden rejected invalid_response invalid_port supervisor delayed custom custom_offline enabled force_only dashboard_failure; do
+  hanging unauthorized forbidden rejected invalid_response invalid_port supervisor delayed custom custom_offline enabled force_only dashboard_failure dashboard_tls_failure dashboard_404; do
   prepare_startup "$scenario"
   startup_calls="$startup_case/commands"
   token=sentinel-supervisor-token
@@ -233,7 +243,7 @@ for scenario in missing_options invalid_options missing_user missing_password in
         assert_equal '220.00' "$(cat "$startup_case/uptime")" "$startup_scenario consumes only the total budget"
       fi
       ;;
-    supervisor|delayed|custom|custom_offline|enabled|force_only|dashboard_failure)
+    supervisor|delayed|custom|custom_offline|enabled|force_only|dashboard_failure|dashboard_tls_failure|dashboard_404)
       assert_equal 0 "$startup_rc" "$startup_scenario starts successfully"
       expected_broker=supervisor-broker
       expected_port=1883
@@ -266,7 +276,9 @@ for scenario in missing_options invalid_options missing_user missing_password in
       fi
       expected_enabled=false
       expected_force=false
-      if [ "$startup_scenario" = enabled ] || [ "$startup_scenario" = dashboard_failure ]; then expected_enabled=true; fi
+      case "$startup_scenario" in
+        enabled|dashboard_failure|dashboard_tls_failure|dashboard_404) expected_enabled=true ;;
+      esac
       if [ "$startup_scenario" = enabled ] || [ "$startup_scenario" = force_only ]; then expected_force=true; fi
       for command in 'config write' 'mqtt run'; do
         if ! grep -F "$command " "$startup_calls" | grep -Fq -- "--dashboard-enabled=$expected_enabled --dashboard-force-update=$expected_force"; then
@@ -282,6 +294,20 @@ for scenario in missing_options invalid_options missing_user missing_password in
         assert_log 'iSolarCloud HTTP denial: status=403'
         assert_log 'Managed dashboard Installing failed'
       fi
+      case "$startup_scenario" in
+        dashboard_tls_failure)
+          assert_log 'Settings > System > Network'
+          assert_log 'needs the operator action shown above. MQTT startup will continue.'
+          if grep -Fq 'restart Home Assistant Core' "$startup_case/log"; then
+            printf '%s\n' 'TLS failure was given HTTP 404 restart guidance' >&2
+            exit 1
+          fi
+          ;;
+        dashboard_404)
+          assert_equal 1 "$(grep -Fc 'restart Home Assistant Core once' "$startup_case/log")" 'HTTP 404 logs its original Core-restart guidance'
+          assert_log 'needs the operator action shown above. MQTT startup will continue.'
+          ;;
+      esac
       if [ "$expected_enabled" = true ] && ! grep -Fq 'ha install-dashboard' "$startup_calls"; then
         printf '%s\n' "$startup_scenario omitted the initial install before MQTT" >&2
         exit 1

@@ -156,11 +156,12 @@ func (c *CmdMqtt) startDashboardRuntime(ctx context.Context) func() {
 	logFailure := func(stage string, err error) {
 		// Do not log websocket payloads, tokens, or projection templates.
 		class := iSolarCloud.ClassifyFailure(err)
-		action := "automatic dashboard recovery remains independent of MQTT and cloud login"
-		if class == iSolarCloud.FailureClassNonRecoverable {
-			action = "check Home Assistant permissions, dashboard ownership, and local asset configuration"
-		} else if class == iSolarCloud.FailureClassOperatorActionRequired {
-			action = dashboardCoreRestartAction
+		action := dashboardAssetOperatorAction(err)
+		if action == "" {
+			action = "automatic dashboard recovery remains independent of MQTT and cloud login"
+			if class == iSolarCloud.FailureClassNonRecoverable {
+				action = "check Home Assistant permissions, dashboard ownership, and local asset configuration"
+			}
 		}
 		c.log.Info("Managed dashboard %s failed: class=%s action=%s; MQTT will continue.\n", stage, class, action)
 	}
