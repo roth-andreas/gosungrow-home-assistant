@@ -1,0 +1,6 @@
+interface:
+  display_name: "Act Spec Change Implementation"
+  short_description: "Implement approved specification changes"
+  default_prompt: "Use $act-spec-change-implementation to implement approved specification changes."
+policy:
+  allow_implicit_invocation: false

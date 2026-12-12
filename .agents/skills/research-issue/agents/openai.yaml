@@ -1,0 +1,6 @@
+interface:
+  display_name: "Research Issue"
+  short_description: "Investigate a GoSungrow issue on GitHub"
+  default_prompt: "Use $research-issue to investigate a GoSungrow issue on GitHub."
+policy:
+  allow_implicit_invocation: false

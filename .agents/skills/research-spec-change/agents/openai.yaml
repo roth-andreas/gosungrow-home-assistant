@@ -1,0 +1,6 @@
+interface:
+  display_name: "Research Spec Change"
+  short_description: "Assess how a change affects the specifications"
+  default_prompt: "Use $research-spec-change to assess how a change affects the specifications."
+policy:
+  allow_implicit_invocation: false
