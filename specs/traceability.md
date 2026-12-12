@@ -11,6 +11,14 @@ The specification is authoritative; this map helps locate derived artifacts.
 |---|---|
 | REQ-API-036, REQ-MQTT-027, REQ-HA-016, REQ-ACC-089 through REQ-ACC-092 | API and MQTT integration tests for request counts, per-plant publication, recovery after rediscovery, and unrelated failures. |
 
+## Dashboard source priority and provenance
+
+| Requirements | Verification |
+|---|---|
+| REQ-RES-004, REQ-RES-023 | Resolver tests under REQ-ACC-117, 123 and 124 cover plant priority, registry identity and regional parity. |
+| REQ-SRC-031, REQ-SRC-033 | Mapping and reconciliation tests under REQ-ACC-117–118 and 121–122 cover legacy records, manual choices, pinned defaults and recommendation adoption. |
+| REQ-CARD-004–005 | Browser tests under REQ-ACC-118–121 and 124 cover provenance, shared direct bindings, freshness and formula fallback. |
+
 ## Regional compatibility and plant measurements
 
 | Requirements | Verification |

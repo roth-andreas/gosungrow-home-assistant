@@ -117,6 +117,17 @@ Scope: Cross-subsystem executable examples
 - **REQ-ACC-028** — Given a stable recoverable-remote classification whose human-readable diagnostic contains Docker-DNS text, the app wrapper uses normal remote recovery; given a stable Docker-DNS classification whose text does not contain resolver keywords, it uses DNS backoff. Human-readable wording alone never selects recovery.
 - **REQ-ACC-029** — Given a failed multi-candidate login sequence, diagnostics list hosts in attempt order, identify the first failure and terminal stop reason, retain at most two distinct messages per host, and contain no user credentials or session tokens.
 
+## Dashboard source priority and provenance
+
+- **REQ-ACC-117** — For a new automatic selection, provide an exact device match and a verified direct measurement for the same plant. Verify that direct PV and load win over device matches. Add a verified canonical PV total and verify that it wins for PV only. Check the matching `source_kind` in mapping and display records.
+- **REQ-ACC-118** — Load a saved dashboard without `source_kind`. Preserve its bindings and treat provenance as `unknown` until verified. A numeric state alone MUST NOT displace a complete formula. Verify that reconciliation records the verified kind without changing MQTT identities or history.
+- **REQ-ACC-119** — With a selected automatic `plant_direct` house reading of 91 W and a complete 89 W formula, verify 91 W in Live Flow and Power Balance. With an automatic device source, the complete formula retains priority in Live Flow.
+- **REQ-ACC-120** — Make the selected automatic plant reading stale. Live Flow MUST use the complete formula without replacing the saved selection. Restore freshness and verify that plant priority resumes.
+- **REQ-ACC-121** — Select a device manually while a verified plant source and complete formula exist. Preserve the device selection and display its value. When unavailable, do not silently substitute another source.
+- **REQ-ACC-122** — Reconcile with a pinned automatic device default and a better verified plant source. Keep the default and its provenance, offer the plant source as a recommendation and change the binding and provenance together only upon adoption.
+- **REQ-ACC-123** — Supply a foreign plant identity, missing registry evidence and a mismatched registry ID in separate cases. None may obtain verified plant priority through an exact entity name, suffix or plausible value.
+- **REQ-ACC-124** — Repeat the same competing PV and home candidates in every supported region. Verify identical ordering, effective bindings, source kinds and Live Flow precedence.
+
 ## Regional compatibility and plant measurements
 
 - **REQ-ACC-106** — Decode a sanitized type-5 response with PV 89 W, load 91 W, grid 2 W, battery 0 W and charge level 2%. Verify five distinct plant measurements, preserved units and genuine zero. Ignore nested color metadata and identification-only objects.

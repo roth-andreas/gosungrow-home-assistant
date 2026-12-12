@@ -81,6 +81,7 @@ Scope: Mapping-card schema, candidates, validation, persistence, binding, and br
 | Field | Required meaning |
 |---|---|
 | `entity_id` | Effective selected HA entity ID; empty string when no source exists. |
+| `source_kind` | `plant_direct` for a verified direct plant measurement, `plant_canonical` for the verified canonical plant PV total, `device` for a verified device source, or `unknown` when provenance is unverified. |
 | `selection_origin` | `automatic` or `manual`, consistent with the saved default/accepted override under REQ-SRC-028. |
 | `verification` | `verified`, `unverified`, or `incompatible` under REQ-SRC-028. |
 | `display_decision` | `normal`, `warned`, or `withheld` under REQ-SRC-029. |
@@ -95,6 +96,7 @@ source_policy:
     p13199:
       entity_id: <selected entity ID>
       selection_origin: automatic
+      source_kind: unknown
       verification: unverified
       display_decision: withheld
       reason: <explanation>
@@ -110,7 +112,7 @@ source_policy:
   - Source selection, reset, and recommendation adoption MUST rebuild the affected native projection and its final rendered-dashboard binding paths in the same cloned configuration transaction as the selection and policy update. Template-relative paths MUST NOT be confused with absolute rendered-dashboard paths or reused as obsolete positions after filtering changes an array. REQ-SRC-019–021 verification MUST include the retained template and owned paths, resulting native projection, policy records, and regenerated bindings before reporting success. Invalid, missing-pair, stale, mismatched, or unresolved template/path metadata MUST block mutation until refreshed rather than authorize an unsafe reconstruction.
   - This metadata MUST NOT grant source eligibility, alter recorder data, or add helper entities, a custom native card, a state file, or a service. It MUST remain scoped to the one native card and MUST NOT be dumped in diagnostics. Missing projection metadata in older configurations MUST be rebuilt through fresh managed reconciliation before a source transaction depends on it. Ownership comparison MUST retain evidence of the template's non-source structure and unrelated rendered layout edits under REQ-DASH-027.
 
-- **REQ-SRC-033** — Live Flow and Power Balance MUST share the effective direct source for each PV and house total when available under REQ-RES-023 and REQ-SRC-031. Preserve accepted manual selections, mapping IDs and existing presentation restrictions. Changing automatic priority MUST NOT reset a saved choice.
+- **REQ-SRC-033** — Live Flow and Power Balance MUST share the effective direct source for each PV and house total when available under REQ-RES-023 and REQ-SRC-031. Preserve accepted manual selections, mapping IDs and existing presentation restrictions. Changing automatic priority MUST NOT reset a saved choice. Preserve pinned defaults and offer a better eligible source as a recommendation under REQ-SRC-005–007. Determine `source_kind` for the effective selection independently of manual or automatic selection. The canonical PV entity remains `plant_canonical` regardless of its contributors. Older records without `source_kind` MUST remain readable and use `unknown` until provenance is verified. Missing provenance alone MUST NOT change bindings, MQTT identities or history.
 
 ## Prohibited behavior
 
