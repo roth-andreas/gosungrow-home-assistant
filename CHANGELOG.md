@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.4.0
+
+- Restore live synchronization for installations affected by HTTP 403 on the old iSolarCloud plant detail endpoint (#41). Existing MQTT endpoint settings and sensor IDs remain valid.
+- Keep collecting available readings when iSolarCloud denies access to the device tree. The dashboard can recover after login using the verified device list. Some device details and topology-dependent totals may still be unavailable.
+- Add plant readings for solar production, home consumption, grid exchange, battery power and charge level where available. Positive grid power means import. Positive battery power means discharge.
+- Use the same verified direct power readings in Live Flow and Power Balance. Correct automatic mappings that used a one-way flow as total grid or battery power.
+- Automatically upgrade the five live dashboard sources when a higher-priority plant reading is verified. Manual overrides and energy counters keep their selections. Switching sources can change the history shown in a chart. Home Assistant retains the previous sensor's recorded data.
+- Report which dashboard update step failed and keep MQTT running if dashboard setup fails.
+
 ## 3.3.19
 
 - Restore the 3.3.17 behavior in a new version so installations on 3.3.18 can update through the normal add-on upgrade path.
