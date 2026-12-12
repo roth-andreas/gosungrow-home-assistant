@@ -362,7 +362,8 @@ func attachDashboardSourcePolicies(config map[string]any, mappingID string, bind
 			return err
 		}
 		for metric, raw := range bindings {
-			var kept []any
+			// Keep empty bindings as JSON arrays across the Home Assistant round trip.
+			kept := make([]any, 0, len(raw.([]any)))
 			for _, entry := range raw.([]any) {
 				if !strings.HasPrefix(stringValue(entry), cardPath+"/") {
 					kept = append(kept, entry)

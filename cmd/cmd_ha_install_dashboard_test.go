@@ -1369,3 +1369,38 @@ func TestWriteDashboardInstallDiagnosticsIncludesSummaryAndUnresolvedRefs(t *tes
 		}
 	}
 }
+
+func TestFallbackDashboardJSONRoundTrip(t *testing.T) {
+	targets := []haDashboardTarget{{PsID: "100", PsKey: "100_14_1_1", DeviceType: 14, DeviceName: "Fixture ESS", PlantName: "Fixture plant"}}
+	config, err := renderDashboardConfig(filepath.Join("..", "addon", "gosungrow", "assets", dashboardTemplateFile), defaultDashboardTitle, targets, defaultDashboardLocaleBundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	states := []haState{
+		{EntityID: "sensor.gosungrow_virtual_100_14_1_1_load_power", State: "2.75", Attributes: map[string]any{"unit_of_measurement": "kW"}},
+		{EntityID: "sensor.gosungrow_virtual_100_pv_power", State: "9.99", Attributes: map[string]any{"unit_of_measurement": "kW"}},
+	}
+	config, _, report := composeDashboardSources(config, nil, nil, targets, states, defaultDashboardURLPath, defaultDashboardLocaleBundle)
+	if report.SourcePolicyError != nil {
+		t.Fatal(report.SourcePolicyError)
+	}
+	wire, err := json.Marshal(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved map[string]any
+	if err := json.Unmarshal(wire, &saved); err != nil {
+		t.Fatal(err)
+	}
+	before, err := hashCanonicalJSON(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := hashCanonicalJSON(saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before != after {
+		t.Fatalf("dashboard hash changed after JSON round trip: %s to %s", before, after)
+	}
+}
