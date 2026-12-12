@@ -10,6 +10,8 @@ Scope: MQTT discovery payloads, IDs, device hierarchy, metadata, and state paylo
 - **REQ-HA-003** — Entity object ID and unique ID MUST be the same stable ID derived from `GoSungrow` plus the complete normalized endpoint path. Entity identity MUST NOT depend on localized display names.
 - **REQ-HA-004** — Discovery payloads and state payloads MUST be retained at QoS 0. Sensors and binary sensors MUST set force-update true, enabled-by-default true, UTF-8 encoding, and no expiry.
 
+- **REQ-HA-022** — An equivalent plant-detail measurement carried forward under REQ-DATA-027 MUST retain its normalized publication path, object ID, discovery unique ID, and discovery and state topics. A plant-detail response that omits an individual measurement MUST NOT cause deletion of its entity, retained state, or recorder history.
+
 ## Device hierarchy
 
 - **REQ-HA-005** — The service device identifier is `GoSungrow`; software version text MUST identify the binary and source repository; manufacturer is the project maintainer for the service and endpoint devices.

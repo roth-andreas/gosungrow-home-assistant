@@ -42,6 +42,7 @@ All endpoints MUST validate required fields, preserve unknown response fields wh
 | `AppService.getUserList` | `/v1/userService/getUserList` | none | users | normal default |
 | `AppService.getPsList` | `/v1/powerStationService/getPsList` | none | plants | 5 min |
 | `AppService.getPsDetail` | `/v1/powerStationService/getPsDetail` | `ps_id` | plant detail and virtual fields | caller-defined |
+| `AppService.getPsDetailWithPsType` | `/v1/powerStationService/getPsDetailWithPsType` | plant ID and type-aware request profile under REQ-API-038 | plant detail and device measurements | caller-defined |
 | `AppService.getDeviceList` | `/v1/devService/getDeviceList` | `ps_id` | device page list | 24 h |
 | `AppService.queryDeviceList` | `/v1/devService/queryDeviceList` | `ps_id` | devices and point data | sync interval |
 | `queryDeviceRealTimeDataByPsKeys` | routed to `/v1/devService/queryDeviceList` | `ps_key_list` public input | device point data | sync interval |
@@ -52,6 +53,8 @@ All endpoints MUST validate required fields, preserve unknown response fields wh
 - **REQ-API-022** — Plant IDs supplied by the caller MUST be used; otherwise they MUST be discovered from `getPsList`. Plant tree queries occur once per plant.
 - **REQ-API-023** — Device point metadata MUST be fetched for every device in each requested plant tree using its UUID, plant ID, and device type; an optional device-type filter is applied after retrieval.
 - **REQ-API-024** — Plant keys SHOULD come from the plant tree; device-list keys are the fallback when the tree returns none. Keys MUST be unique and non-empty.
+
+- **REQ-API-038** — For each selected plant, `getPsDetailWithPsType` MUST send its opaque `ps_id` as a JSON string and derive the request profile from that plant's `ps_type` in `getPsList`. `version_tag` and `is_get_ps_level_data` MUST both be numeric `1` for types `1`, `3`, `4`, `5`, `6`, `8`, `10`, `11`, `13`, and `14`. Both MUST be numeric `0` for all other types, including missing or unknown types. Each request MUST send numeric `1` for `is_shut_down_flag`, `is_get_hm_info`, and `is_get_household_pv_inverter_data`, and string `1,2,5,6,7,8,9` for `func_code`. It MUST omit the optional `valid_flag`. The cache MUST use the new endpoint's identity and request fingerprint under REQ-API-025. A cached `getPsDetail` response MUST NOT satisfy this request.
 
 ## Cache and endpoint replay
 

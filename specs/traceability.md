@@ -5,6 +5,13 @@ Scope: Current implementation and verification ownership
 
 The specification is authoritative; this map helps locate derived artifacts.
 
+## Plant-detail collection
+
+| Requirements | Required follow-up evidence and ownership |
+|---|---|
+| `REQ-API-038`; `REQ-MQTT-028`; `REQ-ACC-099`, `102` | API request and MQTT sync regression tests covering per-plant request profiles, endpoint attribution, collection failure, and independent topology failure. |
+| `REQ-DATA-027`; `REQ-HA-022`; `REQ-ACC-100`–`101` | API decoding, cache isolation, normalization, filtering, and MQTT publication tests covering existing configuration, stable entity identity, scope, units, invalid values, and retained state. |
+
 ## Source verification and late-availability contract
 
 Status: implemented, with Go, Node, shell, and pinned Home Assistant Core 2026.9.3 browser evidence. Full race validation remains subject to a working CGO compiler environment; no verification against the reporter's live hardware is claimed.

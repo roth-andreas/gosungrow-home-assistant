@@ -85,6 +85,8 @@ All formulas use values in compatible normalized units.
 ## Endpoint publication filter
 
 - **REQ-DATA-018** — Default MQTT data selection MUST be: `queryDeviceList` include `virtual.*` and exclude raw device/device-type collections; realtime include `*`; `getPsList` include `virtual.*`; `getPsDetail` include `virtual.*`.
+
+- **REQ-DATA-027** — Normalize `getPsDetailWithPsType` measurements to an existing `getPsDetail` publication path only when point identity, plant or device scope, meaning, period, and unit agree with the existing measurement contract. Use the requested plant for top-level plant readings. A device reading MUST have a `ps_key` that identifies exactly one known device of that plant. Keep top-level `p83102_map` and `p83119_map` distinct as import and export energy respectively, retaining the existing period and unit requirements for the corresponding points. `load_power_map` MUST NOT supply `p83081_map`. Missing, invalid, ambiguous, or semantically incompatible readings MUST be omitted individually. A genuine numeric zero with the required unit is valid. Preserve the actual source endpoint and point under REQ-DATA-025 even when publishing under an existing path.
 - **REQ-DATA-019** — When an existing endpoint selection file lacks a default endpoint or required include, defaults MUST be merged in without removing user excludes or includes.
 - **REQ-DATA-020** — Only valid points, allowed by endpoint include/exclude patterns, with valid values MAY reach entity publication.
 
