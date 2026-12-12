@@ -16,7 +16,9 @@ The plant detail request can provide five plant sensors under `virtual.<ps_id>` 
 
 For new automatic mappings, Live Flow and Power Balance prefer the canonical plant PV total, then direct plant PV. Home consumption, grid exchange, battery power and charge level prefer their verified plant readings. Positive grid power means import and negative means export. Positive plant battery power means discharge and negative means charging. Individual route sensors only describe one direction.
 
-Matcher 6 preserves manual choices and compatible pinned defaults. When a saved automatic total or charge level is demonstrably incompatible, the dashboard corrects it if a verified replacement is available. Otherwise it keeps the selection for review and hides its value. Check Data Sources for recommendations and adopt a new source there if desired. A stale automatic plant reading can make Live Flow fall back to complete directional flows.
+Matcher 7 automatically upgrades PV, home consumption, grid power, battery power and charge level when a higher-priority plant source is uniquely verified. A temporary outage keeps the saved source. Live Flow can use complete directional flows while it is unavailable. An incompatible automatic total stays hidden for review until a verified replacement is available.
+
+Use **Data Sources** to select a manual override or reset it to the current automatic default. Adopting a recommendation keeps the selection automatic. Energy counters retain their existing defaults. Switching entities can change the history shown in a chart. Home Assistant keeps the previous entity’s recorded data.
 
 If dashboard reconciliation fails, check `stage` and `reason` in the log. For example, `incomplete_discovery` means discovery did not complete, while `access_denied` indicates an explicit Home Assistant denial. MQTT continues independently.
 
