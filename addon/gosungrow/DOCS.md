@@ -4,6 +4,12 @@ GoSungrow connects to Sungrow iSolarCloud, publishes MQTT discovery data for Hom
 
 Exact program behavior is defined by the repository's `specs/` directory; this document is installation and operating guidance.
 
+## Plant readings and HTTP 403
+
+Keep the existing `getPsDetail` entry in `mqtt_endpoints.json`. MQTT now requests `getPsDetailWithPsType` and keeps the existing Home Assistant IDs and topics for equivalent readings. If a reading is missing or cannot be verified, its last retained value may be stale.
+
+If iSolarCloud denies `getPsTreeMenu` during startup or session recovery, collection continues for verified readings. Device-derived PV totals and readings that require unavailable metadata can resume after successful rediscovery. A denial of the plant-detail request itself still fails the sync.
+
 ## Before You Install
 
 This app requires MQTT.

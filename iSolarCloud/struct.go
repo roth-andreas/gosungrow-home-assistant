@@ -10,6 +10,7 @@ import (
 	"github.com/MickMake/GoUnify/Only"
 	"github.com/roth-andreas/gosungrow-home-assistant/iSolarCloud/AppService/getDeviceList"
 	"github.com/roth-andreas/gosungrow-home-assistant/iSolarCloud/AppService/getPsDetail"
+	"github.com/roth-andreas/gosungrow-home-assistant/iSolarCloud/AppService/getPsDetailWithPsType"
 	"github.com/roth-andreas/gosungrow-home-assistant/iSolarCloud/AppService/getPsList"
 	"github.com/roth-andreas/gosungrow-home-assistant/iSolarCloud/AppService/getUserList"
 	"github.com/roth-andreas/gosungrow-home-assistant/iSolarCloud/AppService/login"
@@ -87,6 +88,7 @@ func (sg *SunGrow) Init() error {
 					api.GetName(getUserList.EndPoint{}):                     getUserList.Init(sg.ApiRoot),
 					api.GetName(getPsList.EndPoint{}):                       getPsList.Init(sg.ApiRoot),
 					api.GetName(getPsDetail.EndPoint{}):                     getPsDetail.Init(sg.ApiRoot),
+					api.GetName(getPsDetailWithPsType.EndPoint{}):           getPsDetailWithPsType.Init(sg.ApiRoot),
 					api.GetName(getDeviceList.EndPoint{}):                   getDeviceList.Init(sg.ApiRoot),
 					api.GetName(queryDeviceList.EndPoint{}):                 queryDeviceList.Init(sg.ApiRoot),
 					api.GetName(queryDeviceRealTimeDataByPsKeys.EndPoint{}): queryDeviceRealTimeDataByPsKeys.Init(sg.ApiRoot),
@@ -154,7 +156,7 @@ func (sg *SunGrow) GetEndpoint(ae string) api.EndPoint {
 				SysCode:   "200",
 				Token:     sg.GetToken(),
 				UserId:    sg.GetUserId(),
-				ValidFlag: "1,3",
+				ValidFlag: validFlagFor(ep),
 			}.WithSessionEvidence(sg.sessionOrigin, sg.recovering))
 		}
 	}
@@ -447,4 +449,11 @@ func (sg *SunGrow) HasTokenChanged() bool {
 
 func (sg *SunGrow) SetOutputType(outputType string) {
 	sg.OutputType.Set(outputType)
+}
+
+func validFlagFor(ep api.EndPoint) string {
+	if ep.GetUrl().String() == getPsDetailWithPsType.Url {
+		return ""
+	}
+	return "1,3"
 }
