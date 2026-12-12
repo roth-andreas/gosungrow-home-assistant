@@ -11,6 +11,15 @@ The specification is authoritative; this map helps locate derived artifacts.
 |---|---|
 | REQ-API-036, REQ-MQTT-027, REQ-HA-016, REQ-ACC-089 through REQ-ACC-092 | API and MQTT integration tests for request counts, per-plant publication, recovery after rediscovery, and unrelated failures. |
 
+## Regional compatibility and plant measurements
+
+| Requirements | Verification |
+|---|---|
+| REQ-API-039, REQ-DATA-027–029, REQ-MQTT-029 | API decoding and MQTT tests under REQ-ACC-106–110, 113–114 and 116 cover both inverter formats, source ownership, units, scale, filters and regional parity. |
+| REQ-DATA-022–024, REQ-MQTT-021 | Plant aggregation and publication tests under REQ-ACC-111 cover native precedence, missing topology and attempt isolation. |
+| REQ-RES-023, REQ-SRC-033, REQ-CARD-004–005 | Dashboard resolution and browser tests under REQ-ACC-067, 112–114 and 116 cover direct readings, direction safety, manual selection and fallback. |
+| REQ-DASH-047 | Dashboard runtime tests under REQ-ACC-115 cover sanitized attribution and MQTT continuity. |
+
 ## Plant-detail collection
 
 | Requirements | Required follow-up evidence and ownership |
