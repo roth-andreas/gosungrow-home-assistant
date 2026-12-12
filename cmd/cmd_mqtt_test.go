@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/roth-andreas/gosungrow-home-assistant/iSolarCloud/AppService/getPsDetail"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -106,7 +108,7 @@ func newMQTTRecoveryFixture(t *testing.T) *mqttRecoveryFixture {
 			result = `{"list":[` + strings.Join(tree, ",") + `]}`
 		case strings.HasSuffix(r.URL.Path, "/getDevicePointAttrs"):
 			result = `[]`
-		case strings.HasSuffix(r.URL.Path, "/getPsDetail"):
+		case strings.HasSuffix(r.URL.Path, "/getPsDetailWithPsType"):
 		case strings.HasSuffix(r.URL.Path, "/queryDeviceList"):
 			if f.remoteQueryFailures > 0 {
 				f.remoteQueryFailures--
@@ -1107,6 +1109,11 @@ func TestMQTTTreeDenialPreservesVerifiedPublicationAcrossStartupAndScheduledSync
 	}
 	f.resultData = func(endpoint, result string) string {
 		switch endpoint {
+		case "getPsDetailWithPsType":
+			if scheduled {
+				return `{"p83102_map":{"value":"2.7","unit":"kWh"}}`
+			}
+			return `{"p83102_map":{"value":"2.6","unit":"kWh"}}`
 		case "getPsList":
 			return `{"pageList":[{"ps_id":"100"},{"ps_id":"200"}]}`
 		case "getDeviceList":
@@ -1150,7 +1157,7 @@ func TestMQTTTreeDenialPreservesVerifiedPublicationAcrossStartupAndScheduledSync
 	oldConfigDir := cmds.ConfigDir
 	t.Cleanup(func() { cmds.ConfigDir = oldConfigDir })
 	cmds.ConfigDir = t.TempDir()
-	if err := os.WriteFile(filepath.Join(cmds.ConfigDir, "mqtt_endpoints.json"), []byte(`{"queryDeviceList":{"include":["virtual.*","queryDeviceList.*"]}}`), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(cmds.ConfigDir, "mqtt_endpoints.json"), []byte(`{"queryDeviceList":{"include":["virtual.*","queryDeviceList.*"]},"getPsDetail":{"include":["virtual.*"]}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	c.syncCycle, c.Host, c.Port = 0, "127.0.0.1", "1883"
@@ -1174,6 +1181,7 @@ func TestMQTTTreeDenialPreservesVerifiedPublicationAcrossStartupAndScheduledSync
 		t.Fatal(err)
 	}
 	initial := f.broker.publications[initialStart:]
+	assertMQTTRetainedPoint(t, initial, "virtual-100-p83102", "kWh", "2.6")
 	assertMQTTRetainedPoint(t, initial, "virtual-"+deniedKey+"-p24", "kW", "2")
 	assertMQTTRetainedPoint(t, initial, "queryDeviceList-100-devices-"+deniedKey+"-alarm_count", "", "2")
 	assertMQTTRetainedPoint(t, initial, "virtual-"+deniedKey+"-fallback_retained", "V", "1")
@@ -1196,6 +1204,7 @@ func TestMQTTTreeDenialPreservesVerifiedPublicationAcrossStartupAndScheduledSync
 		t.Fatal(err)
 	}
 	updates := f.broker.publications[start:]
+	assertMQTTRetainedPoint(t, updates, "virtual-100-p83102", "kWh", "2.7")
 	assertMQTTRetainedPoint(t, updates, "virtual-"+deniedKey+"-p24", "kW", "3")
 	assertMQTTRetainedPoint(t, updates, "virtual-"+deniedKey+"-fallback_changed_unit", "A", "1")
 	assertNoMQTTPointMessages(t, updates, "virtual-100-pv_power", deniedKey+"-fallback_retained")
@@ -1305,6 +1314,7 @@ func TestMQTTLive403DistinguishesLookupFromCollection(t *testing.T) {
 		realtime                               bool
 	}{
 		{"plant lookup", "/v1/powerStationService/getPsList", "AppService.getPsList", cloudLivePlantLookup, false},
+		{"plant detail", "/v1/powerStationService/getPsDetailWithPsType", "AppService.getPsDetailWithPsType", cloudLiveCollection, false},
 		{"ordinary telemetry", "/v1/devService/queryDeviceList", "AppService.queryDeviceList", cloudLiveCollection, false},
 		{"realtime telemetry", "/v1/devService/queryDeviceList", "AppService.queryDeviceRealTimeDataByPsKeys", cloudLiveCollection, true},
 	}
@@ -1320,6 +1330,9 @@ func TestMQTTLive403DistinguishesLookupFromCollection(t *testing.T) {
 					}
 					if f.denialOutput.Len() != 0 || f.loginCalls != 1 || len(f.broker.publications) == 0 {
 						t.Fatal("healthy sync did not preserve successful publication and normal login behavior")
+					}
+					if test.name == "plant detail" {
+						f.command.endpoints = MqttEndPoints{"getPsDetail": {}}
 					}
 					if test.realtime {
 						f.command.endpoints = MqttEndPoints{realtimeEndpointName: {}}
@@ -1414,5 +1427,100 @@ func TestDashboardTargetDiscoveryReports403AfterLogin(t *testing.T) {
 	}
 	if strings.Count(line, "iSolarCloud HTTP denial:") != 1 || strings.Contains(line, "private-supervisor-token") {
 		t.Fatalf("unexpected dashboard denial record: %q", line)
+	}
+}
+
+func TestMQTTPlantDetailProfiles(t *testing.T) {
+	f := newMQTTRecoveryFixture(t)
+	f.resultData = func(name, original string) string {
+		if name == "getPsList" {
+			return `{"pageList":[{"ps_id":"001_abc","ps_type":5},{"ps_id":"002","ps_type":2},{"ps_id":"003"},{"ps_id":"004","ps_type":"unknown"}]}`
+		}
+		return original
+	}
+	d := cmds.Api.SunGrow.NewSunGrowData()
+	types, err := d.SetMQTTPlants()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.SetEndpoints("getPsDetail")
+	if err := d.GetMQTTData(types, nil); err != nil {
+		t.Fatal(err)
+	}
+	for id, profile := range map[string]float64{"001_abc": 1, "002": 0, "003": 0, "004": 0} {
+		result, ok := d.Results["getPsDetail/"+id]
+		if !ok {
+			t.Fatalf("missing %s in %v", id, types)
+		}
+		data, err := json.Marshal(result.EndPoint.RequestRef())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var req map[string]any
+		if err := json.Unmarshal(data, &req); err != nil {
+			t.Fatal(err)
+		}
+		for key, want := range map[string]any{"ps_id": id, "version_tag": profile, "is_get_ps_level_data": profile, "is_shut_down_flag": float64(1), "is_get_hm_info": float64(1), "is_get_household_pv_inverter_data": float64(1), "func_code": "1,2,5,6,7,8,9"} {
+			if req[key] != want {
+				t.Errorf("%s %s=%v want %v", id, key, req[key], want)
+			}
+		}
+		// The transport removes empty optional flags before encryption.
+		if req["valid_flag"] != "" && req["valid_flag"] != nil {
+			t.Error("unexpected valid_flag")
+		}
+	}
+}
+
+func TestMQTTPlantDetailCompatibility(t *testing.T) {
+	f := newMQTTRecoveryFixture(t)
+	c := f.command
+	c.endpoints = MqttEndPoints{"getPsDetail": {Include: []string{"virtual.100.p83102", "virtual.100.p83119"}, Exclude: []string{"virtual.100.p83119", "*.p83102_*"}}}
+	const values = `{"p83102_map":{"value":"2.6","unit":"kWh"},"p83119_map":{"value":"0","unit":"kWh"},"today_energy":{"value":5,"unit":"kWh"}}`
+	legacy := getPsDetail.Init(cmds.Api.SunGrow.ApiRoot)
+	legacy.Request.PsId.SetString("100")
+	body := []byte(`{"result_code":"1","result_msg":"success","result_data":` + values + "}")
+	legacy = getPsDetail.Assert(legacy.SetResponse(body))
+	if err := cmds.Api.SunGrow.ApiRoot.WebCacheWrite(legacy, body); err != nil {
+		t.Fatal(err)
+	}
+	c.optionFetchSchedule = time.Minute
+	oldBroker := &pvTestTransport{}
+	old := pvCommand(t, oldBroker)
+	old.endpoints = c.endpoints
+	previous := legacy.GetData()
+	previous.ProcessMap()
+	if err := old.Update("getPsDetail", previous, true); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	f.resultData = func(name, original string) string {
+		if name == "getPsDetailWithPsType" {
+			calls++
+			if calls == 1 {
+				return values
+			}
+			return "{}"
+		}
+		return original
+	}
+	if err := c.Cron(); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 || len(f.broker.publications) == 0 || !reflect.DeepEqual(oldBroker.publications, f.broker.publications) {
+		t.Fatalf("calls=%d legacy=%v new=%v", calls, oldBroker.publications, f.broker.publications)
+	}
+	for _, p := range f.broker.publications {
+		if !strings.Contains(p.topic, "p83102") || !p.retained {
+			t.Errorf("unexpected publication %+v", p)
+		}
+	}
+	c.optionFetchSchedule = -time.Second
+	f.clock = f.clock.Add(5 * time.Minute)
+	if err := c.Cron(); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 || !reflect.DeepEqual(oldBroker.publications, f.broker.publications) {
+		t.Fatalf("missing value changed publication: calls=%d publications=%v", calls, f.broker.publications)
 	}
 }

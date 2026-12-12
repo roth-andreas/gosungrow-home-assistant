@@ -636,15 +636,15 @@ func (c *CmdMqtt) collectAndPublishBatch(batch mqttEndpointBatch, newDay bool, c
 	data.SetCacheTimeout(c.optionFetchSchedule)
 
 	cmds.Api.setCloudOperation(cloudLivePlantLookup, c.syncCycle)
-	data.SetPsIds()
-	if data.Error != nil {
-		return data.Error
+	types, err := data.SetMQTTPlants()
+	if err != nil {
+		return err
 	}
 
 	cmds.Api.setCloudOperation(cloudLiveCollection, c.syncCycle)
 	data.SetArgs(batch.Args...)
 	data.SetEndpoints(batch.Endpoints...)
-	if err := data.GetData(); err != nil {
+	if err := data.GetMQTTData(types, c.Client.SungrowDevices); err != nil {
 		return err
 	}
 
@@ -1467,9 +1467,8 @@ func (c *MqttEndPoints) IsOK(check *api.DataEntry) bool {
 		field := check.Current.GetFieldPath()
 		name := field.First()
 
-		var ep MqttEndPoint
-		if ep, yes = (*c)[name]; !yes {
-			yes = false
+		ep, configured := (*c)[name]
+		if !configured {
 			break
 		}
 

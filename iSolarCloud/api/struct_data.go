@@ -37,8 +37,13 @@ func NewDataMap() DataMap {
 }
 
 func (dm *DataMap) StructToDataMap(endpoint EndPoint, parentDeviceId string, name GoStruct.EndPointPath) DataMap {
+	return dm.StructToDataMapAs(endpoint, parentDeviceId, name, reflection.GetName("", endpoint))
+}
+
+// StructToDataMapAs keeps a stable publication namespace when an API endpoint changes.
+func (dm *DataMap) StructToDataMapAs(endpoint EndPoint, parentDeviceId string, name GoStruct.EndPointPath, namespace string) DataMap {
 	for range Only.Once {
-		epName := GoStruct.NewEndPointPath(reflection.GetName("", endpoint))
+		epName := GoStruct.NewEndPointPath(namespace)
 		epName.Append(name.Strings()...)
 		name = epName.Copy()
 

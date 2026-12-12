@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/roth-andreas/gosungrow-home-assistant/iSolarCloud/AppService/getPsDetail"
+	detail "github.com/roth-andreas/gosungrow-home-assistant/iSolarCloud/AppService/getPsDetailWithPsType"
 	"github.com/roth-andreas/gosungrow-home-assistant/iSolarCloud/AppService/getPsList"
 	"github.com/roth-andreas/gosungrow-home-assistant/iSolarCloud/AppService/login"
 	"github.com/roth-andreas/gosungrow-home-assistant/iSolarCloud/api"
@@ -595,5 +596,32 @@ func TestForbiddenRequestUsesPersistedSessionOrigin(t *testing.T) {
 	}
 	if len(events) != 1 || events[0].SessionOrigin != api.SessionCached {
 		t.Fatalf("unexpected denial for persisted session: %+v", events)
+	}
+}
+
+func TestDetailMapping(t *testing.T) {
+	ep := detail.Init(api.Web{})
+	ep.Request.RequestData = detail.NewRequest("100", 5)
+	ep = detail.Assert(ep.SetResponse([]byte(`{"result_data":{"p83102_map":{"value":"2.6","unit":"kWh"},"p83119_map":{"value":0,"unit":"kWh"},"p83118_map":{"value":"bad","unit":"kWh"},"p83120_map":{"value":1,"unit":"W"},"p83081_map":{"value":225,"unit":"W"},"load_power_map":{"value":184,"unit":"W"},"nested":{"p83102_map":{},"p83119_map":{}},"storage_inverter_data":[{"ps_key":"100_14_1_1","p13141":0.0},{"ps_key":"100_14_1_2","p13141":99},
+ {"ps_key":"100_14_1_3","p13141":10},{"ps_key":"100_14_1_3","p13141":20}]}}`)))
+	if ep.IsError() {
+		t.Fatal(ep.GetError())
+	}
+	dm := ep.PlantData(func(key string) bool { return key == "100_14_1_1" || key == "100_14_1_3" })
+	dm.ProcessMap()
+	want := map[string]float64{"virtual.100.p83102": 2.6, "virtual.100.p83119": 0, "virtual.100_14_1_1.p13141": 0, "getPsDetail.100.p83102": 2.6, "getPsDetail.100.p83119": 0, "getPsDetail.100.storage_inverter_data.100_14_1_1.p13141": 0}
+	if len(dm.Map) != len(want) {
+		t.Errorf("unexpected keys: %v", dm.Sort())
+	}
+	for k, value := range want {
+		entry := dm.Map[k].GetEntry(0)
+		if entry == nil || !entry.Value.Valid || entry.Value.Value() != value {
+			t.Errorf("%s want %v, got %v", k, value, entry)
+			continue
+		}
+		src := entry.Current.Source
+		if src.Endpoint != detail.EndPointName || src.PsID != "100" || (src.PointID == "p13141" && src.PsKey != "100_14_1_1") {
+			t.Errorf("source %+v", src)
+		}
 	}
 }

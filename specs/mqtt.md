@@ -35,6 +35,8 @@ Scope: Broker connection, startup discovery, synchronization, selection, options
 - **REQ-MQTT-017** — Endpoint configuration MUST live at `<config-dir>/mqtt_endpoints.json`; if absent, create it from the defaults in [data-normalization.md](data-normalization.md).
 - **REQ-MQTT-018** — Endpoint names are processed deterministically for display. Include/exclude patterns use anchored glob-like matching where `.` is literal and `*` matches arbitrary text; a matching exclude rejects first, while a later matching include admits the point. An endpoint with no includes admits nothing.
 
+- **REQ-MQTT-028** — In `mqtt run` and `mqtt sync`, the default and persisted `getPsDetail` selections MUST call `AppService.getPsDetailWithPsType` under REQ-API-038. The `getPsDetail` selection key and existing include/exclude rules MUST apply to the compatible normalized paths under REQ-DATA-027. Collection MUST NOT also call the legacy plant-detail path for this selection. A failed request follows REQ-MQTT-012, 014, 016, and 025. For an HTTP 403, the collection diagnostic MUST identify the denied endpoint and actual catalog path without credentials, tokens, or request and response payloads. A successful response with some omitted or invalid measurements MUST publish the other eligible results through REQ-MQTT-013.
+
 ## Runtime select entities
 
 | ID | Label | Allowed values | Default |
