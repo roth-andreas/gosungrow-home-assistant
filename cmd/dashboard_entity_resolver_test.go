@@ -149,7 +149,7 @@ func TestRemapDashboardEntitiesUsesSemanticTokenMatchingForModernPowerNames(t *t
 	if got := flowEntities["pv_power"]; got != "sensor.gosungrow_1610907_sungrow_gosungrow_pv_information_total_active_power" {
 		t.Fatalf("unexpected remapped pv_power entity: %v", got)
 	}
-	if got := flowEntities["grid_power"]; got != "sensor.gosungrow_1610907_sungrow_gosungrow_grid_information_total_active_power" {
+	if got := flowEntities["grid_power"]; got != "sensor.gosungrow_virtual_1610907_22_247_1_grid_power" {
 		t.Fatalf("unexpected remapped grid_power entity: %v", got)
 	}
 }
@@ -295,10 +295,10 @@ func TestRemapDashboardEntitiesMapsLegacyPlantPointAliases(t *testing.T) {
 	if got := flowEntities["load_power"]; got != "sensor.gosungrow_100_sungrow_gosungrow_plant_information_p83106_map" {
 		t.Fatalf("unexpected legacy load_power remap: %v", got)
 	}
-	if got := flowEntities["grid_power"]; got != "sensor.gosungrow_100_sungrow_gosungrow_plant_information_p83549" {
+	if got := flowEntities["grid_power"]; got != "sensor.gosungrow_virtual_100_11_0_0_grid_power" {
 		t.Fatalf("unexpected legacy grid_power remap: %v", got)
 	}
-	if got := flowEntities["battery_power"]; got != "sensor.gosungrow_100_sungrow_gosungrow_plant_information_p83081_map" {
+	if got := flowEntities["battery_power"]; got != "sensor.gosungrow_virtual_100_11_0_0_battery_power" {
 		t.Fatalf("unexpected legacy battery_power remap: %v", got)
 	}
 	if got := cards[1].(map[string]any)["entity"]; got != "sensor.gosungrow_100_sungrow_gosungrow_plant_information_p83022y" {
@@ -386,7 +386,7 @@ func TestRemapDashboardEntitiesDoesNotMapNonInverterP24ForPvPower(t *testing.T) 
 	}
 }
 
-func TestRemapDashboardEntitiesPrefersLegacyMeterActivePowerForGridPower(t *testing.T) {
+func TestRemapDashboardEntitiesRejectsMeterActivePowerWithoutSignEvidence(t *testing.T) {
 	config := map[string]any{
 		"views": []any{
 			map[string]any{
@@ -415,12 +415,12 @@ func TestRemapDashboardEntitiesPrefersLegacyMeterActivePowerForGridPower(t *test
 	cards := views[0].(map[string]any)["cards"].([]any)
 	flowEntities := cards[0].(map[string]any)["entities"].(map[string]any)
 
-	if got := flowEntities["grid_power"]; got != "sensor.gosungrow_100_sungrow_gosungrow_meter1_information_meter_active_power" {
-		t.Fatalf("expected meter active power to win for legacy grid_power, got %v", got)
+	if got := flowEntities["grid_power"]; got != "sensor.gosungrow_virtual_100_11_0_0_grid_power" {
+		t.Fatalf("unexpected automatic meter binding, got %v", got)
 	}
 }
 
-func TestRemapDashboardEntitiesMapsReportedMeterP8018ForGridPower(t *testing.T) {
+func TestRemapDashboardEntitiesRejectsP8018WithoutSignEvidence(t *testing.T) {
 	config := map[string]any{
 		"views": []any{
 			map[string]any{
@@ -449,8 +449,8 @@ func TestRemapDashboardEntitiesMapsReportedMeterP8018ForGridPower(t *testing.T) 
 	cards := views[0].(map[string]any)["cards"].([]any)
 	flowEntities := cards[0].(map[string]any)["entities"].(map[string]any)
 
-	if got := flowEntities["grid_power"]; got != "sensor.gosungrow_virtual_1203332_7_1_1_p8018" {
-		t.Fatalf("expected reported meter p8018 to win for legacy grid_power, got %v", got)
+	if got := flowEntities["grid_power"]; got != "sensor.gosungrow_virtual_1203332_22_247_1_grid_power" {
+		t.Fatalf("unexpected automatic p8018 binding, got %v", got)
 	}
 }
 

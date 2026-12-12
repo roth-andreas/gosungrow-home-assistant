@@ -197,3 +197,54 @@ func TestPlantSourcePriorityAndIdentity(t *testing.T) {
 		}
 	}
 }
+
+func TestPlantLiveDefaultsAndSignedMigration(t *testing.T) {
+	target := haDashboardTarget{PsID: "100", PsKey: "100_14_1_1"}
+	id := dashboardSourceMappingID(target)
+	for metric, field := range map[string]string{"pv_power": "pv_power_map", "load_power": "load_power_map", "grid_power": "power_grid_power_map", "battery_power": "charging_discharging_power_map", "p13141": "battery_level_percent"} {
+		unit := "kW"
+		if metric == "p13141" {
+			unit = "%"
+		}
+		state := dashboardTestState("sensor.renamed", "0", unit)
+		state.RegistryUniqueID = "GoSungrow-virtual-100-" + field
+		states := []haState{state}
+		match := dashboardSemanticRecommendation(target, metric, states, true)
+		if !match.Confident || match.Entity != state.EntityID {
+			t.Fatalf("%s: %+v", metric, match)
+		}
+		if metric == "p13141" {
+			if !dashboardTargetHasBattery(target, states, true) {
+				t.Fatal("renamed SOC not detected")
+			}
+			states[0].State = "101"
+			if dashboardSemanticRecommendation(target, metric, states, true).Confident {
+				t.Fatal("invalid SOC")
+			}
+		}
+	}
+	for point, metric := range map[string]string{"p13149": "grid_power", "p13121": "grid_power", "p13126": "battery_power", "p13150": "battery_power"} {
+		old := dashboardTestState("sensor.gosungrow_100_14_1_1_"+metric+"_"+point, "0", "kW")
+		old.RegistryUniqueID = "GoSungrow-virtual-100_14_1_1-" + point
+		direct := dashboardTestState("sensor.direct", "0.176", "kW")
+		direct.RegistryUniqueID = plantDetailIdentity(target, metric)
+		pinned := map[string]map[string]string{id: {metric: old.EntityID}}
+		resolve := func(states []haState, manual map[string]map[string]string) *dashboardDailyResolution {
+			traces, _ := prepareDashboardSourceTraces([]dashboardMetricTrace{{Metric: metric, TargetPsKey: target.PsKey}}, []haDashboardTarget{target}, states, pinned, manual, manual)
+			return traces[0].Resolution
+		}
+		if r := resolve([]haState{old}, nil); r.Match.Confident || !r.NeedsReview || r.Policy.DisplayDecision != "withheld" || r.Default != old.EntityID {
+			t.Fatalf("%s: %+v", point, r)
+		}
+		if r := resolve([]haState{old, direct}, nil); r.Default != direct.EntityID || r.Policy.SourceKind != "plant_direct" || r.NeedsReview {
+			t.Fatalf("%s: %+v", point, r)
+		}
+		if r := resolve([]haState{old, direct}, pinned); r.Override != old.EntityID || r.Policy.SelectionOrigin != "manual" {
+			t.Fatalf("lost override: %+v", r)
+		}
+		old.RegistryUniqueID = ""
+		if r := resolve([]haState{old, direct}, nil); r.Default != old.EntityID {
+			t.Fatal("missing registry evidence triggered correction")
+		}
+	}
+}

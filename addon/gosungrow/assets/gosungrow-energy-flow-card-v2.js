@@ -72,7 +72,6 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
     const layout = this._layout(compact);
     const flows = this._flowDisplays();
     const nodes = this._nodeDisplays(flows);
-    nodes.batteryStatus = this._batteryDirectionStatus(flows);
 
     const edgeMarkup = Object.entries(layout.edges)
       .map(([key, edge]) => this._renderEdge(key, edge, flows[key]))
@@ -506,6 +505,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
       home: this._manualNodeDisplay("load_power", direct.home, computed.home),
       battery: this._manualNodeDisplay("battery_power", direct.battery, computed.battery),
       batterySoc: direct.batterySoc,
+      batteryStatus: this._batteryDirectionStatus(flows, direct.battery),
     };
   }
 
@@ -520,19 +520,17 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
     const metric = goSungrowFlowMetrics[key];
     const policy = this._config?.source_policy?.metrics?.[metric];
     const plant = (key === "solar_power" && policy?.source_kind === "plant_canonical") ||
-      (["solar_power", "load_power"].includes(key) && policy?.source_kind === "plant_direct");
+      policy?.source_kind === "plant_direct";
     const entity = this._config?.entities?.[key];
-    const eligible = key !== "battery_power" && this._validPowerDisplay(direct) &&
+    const eligible = this._validPowerDisplay(direct) &&
       goSungrowSourceDecision(this._config, metric, entity, true) === "normal";
-    if (plant && eligible) return direct;
+    if (eligible && (plant || key === "grid_power" || key === "battery_power")) return direct;
     if (operands.every((display) => this._validPowerDisplay(display) && display.numericValue >= 0)) {
       const units = { W: 1, kW: 1000, MW: 1000000 };
       const unit = operands[0].unit;
       const value = operands.reduce((sum, display, i) => sum + signs[i] * display.numericValue * units[display.unit] / units[unit], 0);
       return this._displayFromValue(value, unit, null, true);
     }
-    // The legacy battery counter has the opposite sign. Without a declared
-    // compatible direction, a raw direct value cannot replace the flow net.
     if (eligible) return direct;
     return { formatted: "--", numericValue: NaN, available: false, numericValid: false, unit: "" };
   }
@@ -552,7 +550,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
       Number.isFinite(display.numericValue) && ["W", "kW", "MW"].includes(display.unit));
   }
 
-  _batteryDirectionStatus(flows) {
+  _batteryDirectionStatus(flows, battery) {
     const charge = flows.pv_to_battery_power;
     const discharge = flows.battery_to_load_power;
     let status = "unavailable";
@@ -561,6 +559,12 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
       const net = discharge.numericValue - charge.numericValue;
       status = net > 0.01 ? "discharging" : net < -0.01 ? "charging" :
         charge.numericValue <= 0.01 && discharge.numericValue <= 0.01 ? "idle" : "balanced";
+    }
+    if (battery && this._validPowerDisplay(battery) &&
+        goSungrowSourceDecision(this._config, "battery_power", this._config.entities?.battery_power, true) === "normal") {
+      const power = battery.numericValue;
+      const conflict = (power > 0 && status === "charging") || (power < 0 && status === "discharging");
+      status = conflict ? "unavailable" : power > 0 ? "discharging" : power < 0 ? "charging" : "idle";
     }
     return this._label(`battery_status_${status}`, {
       charging: "Battery charging", discharging: "Discharging", idle: "Idle",
@@ -759,7 +763,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
     if (!Number.isFinite(age) || age > 1800000 || age < -300000) return { formatted: "--", numericValue: NaN, numericValid: false, unit, available: false };
 
     const numericValue = goSungrowFiniteNumber(stateObj.state);
-    if (!Number.isFinite(numericValue)) {
+    if (!Number.isFinite(numericValue) || (key === "battery_soc" && (numericValue < 0 || numericValue > 100))) {
       return { formatted: "--", numericValue: NaN, unit, available: false, numericValid: false };
     }
 
@@ -2270,7 +2274,7 @@ class GoSungrowSourceMappingCard extends HTMLElement {
       const card = this._findMappingCard(dashboard, this._config.mapping_id);
       const stale = () => new Error(this._label("source_stale", "Dashboard changed; reload and try again."));
       const validMetric = (entry, mapping) => goSungrowMetricKeys.has(entry.key) && goSungrowValidSourceKind(entry.source_kind) && Number(entry.validation?.schema_version) === 2 && ["automatic", "manual"].includes(entry.selection_origin) && ["verified", "unverified", "incompatible"].includes(entry.verification) && (entry.display_decision === "withheld" || entry.display_decision === "normal" && entry.verification === "verified" || entry.display_decision === "warned" && entry.verification === "unverified" && entry.selection_origin === "manual") && typeof entry.reason === "string" && entry.reason.trim() !== "" && entry.entity_id === (mapping.overrides?.[entry.key] || mapping.defaults?.[entry.key] || "") && entry.selection_origin === (mapping.overrides?.[entry.key] ? "manual" : "automatic");
-      if (!card || Number(card.schema_version) !== 1 || card.matcher_version !== 5 || card.matcher_version !== this._config.matcher_version || !this._sameMap(card.defaults, this._config.defaults) || !this._sameMap(card.pinned_defaults, this._config.pinned_defaults) || !this._sameMap(card.overrides || {}, this._config.overrides || {}) || !this._sameMap(card.recommendations || {}, this._config.recommendations || {}) || !this._sameValue(card.bindings, this._config.bindings) || !this._sameValue(card.metrics, this._config.metrics) || !this._sameValue(card.candidates, this._config.candidates) || !Array.isArray(card.metrics) || !card.metrics.every((entry) => validMetric(entry, card))) throw stale();
+      if (!card || Number(card.schema_version) !== 1 || card.matcher_version !== 6 || card.matcher_version !== this._config.matcher_version || !this._sameMap(card.defaults, this._config.defaults) || !this._sameMap(card.pinned_defaults, this._config.pinned_defaults) || !this._sameMap(card.overrides || {}, this._config.overrides || {}) || !this._sameMap(card.recommendations || {}, this._config.recommendations || {}) || !this._sameValue(card.bindings, this._config.bindings) || !this._sameValue(card.metrics, this._config.metrics) || !this._sameValue(card.candidates, this._config.candidates) || !Array.isArray(card.metrics) || !card.metrics.every((entry) => validMetric(entry, card))) throw stale();
       this._validateDisplayPolicies(dashboard, card);
       if (entityID) {
         const cardMetric = Array.isArray(card.metrics) ? card.metrics.find((entry) => entry.key === metricKey) : null;

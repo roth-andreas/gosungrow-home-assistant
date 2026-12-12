@@ -517,7 +517,7 @@ test("source mapping card exposes warning text and admin-only controls", () => {
 function sourceSaveFixture() {
   const config = {
     schema_version: 1,
-    matcher_version: 5,
+    matcher_version: 6,
     mapping_id: "source-test",
     dashboard_url_path: "gosungrow",
     defaults: { p13112: "sensor.auto" },
@@ -1075,4 +1075,29 @@ test("tooltip rows omit missing bucket values", () => {
     Array.from(rows, (row) => row.label),
     ["Production", "To Grid"],
   );
+});
+
+test("verified plant totals drive signed nodes and battery direction independently of routes", () => {
+  const card = new FlowCard();
+  const metrics = {}, entities = {}, states = {};
+  card._config = { entities, source_policy: { mapping_id: "plant", metrics } };
+  card._hass = { states };
+  const flow = numericValue => ({ numericValue, unit: "W", available: true, numericValid: true });
+  const flows = { pv_to_load_power: flow(0), grid_to_load_power: flow(0), pv_to_grid_power: flow(0),
+    battery_to_load_power: flow(0), pv_to_battery_power: flow(0) };
+  for (const [solar, grid, battery, home, status] of [
+    [89, 2, 0, 91, "Idle"], [0, -2, 176, 174, "Discharging"], [800, -200, -300, 300, "Battery charging"]
+  ]) {
+    for (const [key, value] of Object.entries({solar_power: solar, grid_power: grid, battery_power: battery, load_power: home})) {
+      const entity = entities[key] = "sensor." + key;
+      metrics[key === "solar_power" ? "pv_power" : key] = { entity_id: entity, source_kind: "plant_direct",
+        selection_origin: "automatic", verification: "verified", display_decision: "normal", reason: "verified" };
+      states[entity] = { state: String(value), attributes: { unit_of_measurement: "W" } };
+    }
+    const nodes = card._nodeDisplays(flows);
+    assert.deepEqual([nodes.solar, nodes.grid, nodes.battery, nodes.home].map(n => n.numericValue), [solar, grid, battery, home]);
+    assert.equal(nodes.batteryStatus, status);
+  }
+  flows.battery_to_load_power = flow(100);
+  assert.equal(card._nodeDisplays(flows).batteryStatus, "Direction unavailable");
 });

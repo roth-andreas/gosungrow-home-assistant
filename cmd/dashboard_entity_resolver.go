@@ -235,7 +235,7 @@ func resolveDashboardMetricEntityWithTrace(target haDashboardTarget, metric stri
 		TargetPsKey: target.PsKey,
 		Candidates:  make([]dashboardMetricCandidate, 0),
 	}
-	if dashboardIsCanonicalDailyMetric(metric) || metric == "pv_power" {
+	if dashboardIsCanonicalDailyMetric(metric) || metric == "pv_power" || metric == "grid_power" || metric == "battery_power" {
 		match := dashboardSemanticRecommendation(target, metric, states, singleTarget)
 		trace.Resolution = &dashboardDailyResolution{Match: match}
 		trace.Source = "unavailable"
@@ -263,7 +263,7 @@ func resolveDashboardMetricEntityWithTrace(target haDashboardTarget, metric stri
 		return trace.Resolved, trace
 	}
 
-	if metric == "load_power" {
+	if metric == "load_power" || metric == "p13141" {
 		if match := dashboardSemanticRecommendation(target, metric, states, singleTarget); match.Confident {
 			trace.Resolved, trace.Source, trace.Reason, trace.Candidates = match.Entity, "plant-direct", match.Reason, match.Candidates
 			return trace.Resolved, trace
@@ -276,7 +276,7 @@ func resolveDashboardMetricEntityWithTrace(target haDashboardTarget, metric stri
 
 	for _, candidate := range legacy {
 		state, ok := stateByID[candidate]
-		if ok && dashboardStateMatchesMetricKind(state, profile) && !dashboardPVForbidden(state, metric) {
+		if ok && dashboardSOCValid(metric, state) && !reservedPlantDetail(state) && dashboardStateMatchesMetricKind(state, profile) && !dashboardPVForbidden(state, metric) {
 			trace.Resolved = candidate
 			trace.Source = dashboardMetricSourceCategory(target, metric, candidate)
 			trace.Candidates = appendDashboardMetricCandidate(trace.Candidates, dashboardMetricCandidate{
@@ -397,6 +397,12 @@ func dashboardRejectedMetricCandidate(target haDashboardTarget, metric string, p
 }
 
 func dashboardScoreMetricCandidate(target haDashboardTarget, metric string, profile dashboardMetricProfile, state haState, singleTarget bool) (string, int, string, bool) {
+	if !dashboardSOCValid(metric, state) {
+		return "", 0, "invalid battery percentage", false
+	}
+	if (metric == "grid_power" || metric == "battery_power") && dashboardNetMeaning(target, metric, state) != "verified" {
+		return "", 0, "unverified net power direction", false
+	}
 	if reservedPlantDetail(state) {
 		return "", 0, "plant detail requires registry verification", false
 	}
@@ -870,14 +876,14 @@ func dashboardMetricProfileFor(metric string) dashboardMetricProfile {
 		}
 	case "grid_power":
 		return dashboardMetricProfile{
-			Aliases:         []string{"grid_power", "grid_power_active", "net_grid_power", "p13149", "p13121", "p8018", "p83032", "p83549", "meter_active_power", "meter_ac_power", "grid_active_power", "active_power", "total_active_power", "import_power", "export_power"},
+			Aliases:         []string{"grid_power", "grid_power_active", "net_grid_power", "p8018", "p83032", "p83549", "meter_active_power", "meter_ac_power", "grid_active_power", "active_power", "total_active_power"},
 			TokenGroups:     [][]string{{"grid", "meter", "import", "export", "feed", "purchased"}, {"power"}},
 			ForbiddenTokens: []string{"battery"},
 			Kind:            dashboardMetricKindPower,
 		}
 	case "battery_power":
 		return dashboardMetricProfile{
-			Aliases:     []string{"battery_power", "battery_power_active", "es_power", "p13126", "p13150", "p83081", "p83081_map", "p83128", "p83128_map", "battery_charge_power", "battery_discharge_power", "charge_power", "discharge_power", "total_active_power_of_optical_storage"},
+			Aliases:     []string{"battery_power", "battery_power_active", "es_power", "p83081", "p83081_map", "p83128", "p83128_map", "total_active_power_of_optical_storage"},
 			TokenGroups: [][]string{{"battery", "soc", "es", "storage", "optical"}, {"power"}},
 			Kind:        dashboardMetricKindPower,
 		}

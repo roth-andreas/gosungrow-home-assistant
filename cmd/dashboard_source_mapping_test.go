@@ -51,7 +51,7 @@ func TestDashboardSourceMappingsKeepAutomaticEntityReferences(t *testing.T) {
 	}
 }
 
-func TestDashboardSourceMappingPinsExistingChoiceAndOffersSemanticUpgrade(t *testing.T) {
+func TestDashboardSourceMappingRepairsIncompatiblePhasePin(t *testing.T) {
 	target, states := issue19SemanticFixture()
 	placeholder := "sensor.gosungrow_template_pv_power"
 	oldEntity := states[0].EntityID
@@ -75,22 +75,9 @@ func TestDashboardSourceMappingPinsExistingChoiceAndOffersSemanticUpgrade(t *tes
 	}
 	existingViews := existing["views"].([]any)
 	display := existingViews[0].(map[string]any)["cards"].([]any)[0].(map[string]any)
-	if got, _ := getDashboardJSONPointer(display, "/source_policy/native_template/entity"); got != oldEntity {
-		t.Fatalf("existing automatic choice changed without consent: got %v want %s", got, oldEntity)
-	}
-	if display["type"] != "vertical-stack" {
-		t.Fatal("unverified pinned PV source was rendered without review")
-	}
 	card := findDashboardSourceMappingCard(existing, mappingID)
-	if got := intValue(card["matcher_version"]); got != dashboardSemanticMatcherVersion {
-		t.Fatalf("matcher-v2 card was not migrated in place: %d", got)
-	}
-	if got := anyMapToStringMap(card["recommendations"])["pv_power"]; got != betterEntity {
-		t.Fatalf("semantic upgrade was not offered: got %q want %q", got, betterEntity)
-	}
-	metric := card["metrics"].([]any)[0].(map[string]any)
-	if needsReview, _ := metric["needs_review"].(bool); !needsReview {
-		t.Fatalf("existing questionable source was not marked for review: %#v", metric)
+	if display["entity"] != betterEntity || anyMapToStringMap(card["pinned_defaults"])["pv_power"] != betterEntity || intValue(card["matcher_version"]) != 6 {
+		t.Fatalf("phase pin not corrected: %v %v", display["entity"], card["pinned_defaults"])
 	}
 
 	fresh, _, sourceErr := applyDashboardSourceMappings(makeConfig(), nil, nil, []haDashboardTarget{target}, states, trace, "gosungrow", defaultDashboardLocaleBundle)
@@ -752,5 +739,43 @@ func TestPinnedLoadKeepsDeviceUntilPlantRecommendationAdopted(t *testing.T) {
 	}
 	if got := card["metrics"].([]any)[0].(map[string]any)["source_kind"]; got != "device" {
 		t.Fatal(got)
+	}
+}
+
+func TestMatcherSixRepairsNetPinAcrossBindingsOnce(t *testing.T) {
+	target := haDashboardTarget{PsID: "100", PsKey: "100_14_1_1"}
+	id := dashboardSourceMappingID(target)
+	old := dashboardTestState("sensor.gosungrow_100_grid_to_load_power_p13149", "0", "kW")
+	old.RegistryUniqueID = "GoSungrow-virtual-100_14_1_1-p13149"
+	direct := dashboardTestState("sensor.renamed_grid", "-0.002", "kW")
+	direct.RegistryUniqueID = plantDetailIdentity(target, "grid_power")
+	current := map[string]any{"views": []any{map[string]any{"cards": []any{map[string]any{
+		"type": dashboardSourceMappingCardType, "schema_version": 1, "matcher_version": 5, "mapping_id": id, "pinned_defaults": map[string]any{"grid_power": old.EntityID},
+	}}}}}
+	for pass := 0; pass < 2; pass++ {
+		config := map[string]any{"views": []any{
+			map[string]any{"path": "overview", "cards": []any{
+				map[string]any{"type": "custom:gosungrow-energy-flow-card-v2", "entities": map[string]any{"grid_power": old.EntityID}},
+				map[string]any{"type": "history-graph", "entities": []any{map[string]any{"entity": old.EntityID}}},
+			}},
+			map[string]any{"path": "data-sources", "cards": []any{map[string]any{"type": dashboardSourceMappingCardType, "schema_version": 1, "mapping_id": target.PsKey}}},
+		}}
+		traces := []dashboardMetricTrace{{Metric: "grid_power", TargetPsKey: target.PsKey, Placeholder: old.EntityID}}
+		result, _, err := applyDashboardSourceMappings(config, current, nil, []haDashboardTarget{target}, []haState{old, direct}, traces, "gosungrow", defaultDashboardLocaleBundle)
+		if err != nil {
+			t.Fatal(err)
+		}
+		card := findDashboardSourceMappingCard(result, id)
+		for _, key := range []string{"defaults", "pinned_defaults"} {
+			if anyMapToStringMap(card[key])["grid_power"] != direct.EntityID {
+				t.Fatalf("%s not migrated on pass %d", key, pass)
+			}
+		}
+		for _, path := range []string{"/views/0/cards/0/entities/grid_power", "/views/0/cards/1/entities/0/entity"} {
+			if got, _ := getDashboardJSONPointer(result, path); got != direct.EntityID {
+				t.Fatalf("binding %s=%v", path, got)
+			}
+		}
+		current = result
 	}
 }

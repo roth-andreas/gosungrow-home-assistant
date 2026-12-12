@@ -140,20 +140,6 @@ func applyDashboardSourceMappingsWithTraces(config map[string]any, current map[s
 			} else if match.Confident && match.Entity != "" {
 				defaults[metric] = match.Entity
 			}
-			if _, contracted := dashboardSemanticContractFor(metric); contracted || (metric == "load_power" && match.Confident) {
-				if match.Confident && match.Entity != "" && !strings.EqualFold(match.Entity, defaults[metric]) {
-					recommendations[metric] = match.Entity
-					recommendationReasons[metric] = match.Reason
-					needsReview[metric] = true
-				} else if !match.Confident {
-					existing := strings.TrimSpace(pinned[metric])
-					if existing != "" {
-						if state, ok := dashboardStateByEntityID(states)[strings.ToLower(existing)]; !ok || !dashboardSemanticCandidateAllowed(target, mustDashboardSemanticContract(metric), state) {
-							needsReview[metric] = true
-						}
-					}
-				}
-			}
 			if defaults[metric] == "" {
 				defaults[metric] = generated
 			}
@@ -225,6 +211,7 @@ func applyDashboardSourceMappingsWithTraces(config map[string]any, current map[s
 					candidate["recommended"] = false
 				}
 				if policy.Verification == "incompatible" {
+					candidate["confidence"] = "low"
 					candidate["compatibility"] = "incompatible"
 					candidate["selectable"] = false
 				}
@@ -287,11 +274,6 @@ func copyDashboardSourceMap(values map[string]string) map[string]string {
 		ret[key] = value
 	}
 	return ret
-}
-
-func mustDashboardSemanticContract(metric string) dashboardSemanticContract {
-	contract, _ := dashboardSemanticContractFor(metric)
-	return contract
 }
 
 func extractDashboardSourceDefaults(config map[string]any) map[string]map[string]string {
@@ -750,7 +732,7 @@ func validateDashboardSourceOverridesWithMatches(mappingID string, defaults, req
 					currentlyCompatible = dashboardCanonicalCandidateCompatible(target, metric, state, singleTarget, registryAvailable)
 				}
 			}
-			if _, shared := matches[metric]; !shared {
+			if _, shared := matches[metric]; !shared || dashboardPlantFields[metric] != "" {
 				currentlyCompatible = currentlyCompatible && dashboardSourceStateRecent(state, metric, time.Now())
 			}
 		}

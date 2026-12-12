@@ -226,7 +226,7 @@ func TestDecodedPVPublicationOutcomesAndCounts(t *testing.T) {
 			data := decodedNinePVCommandSnapshot(t, tc.count, true)
 			var err error
 			logs := capturePVCommandLogs(t, func() { err = c.publishPlantPVPower(&data, false) })
-			for _, evidence := range []string{"app_version=", "matcher_version=5", "observed_at=", "unique_id=GoSungrow-virtual-100-pv_power", "discovery_topic=", "state_topic=", "config_publication=", "state_publication=", "ha_observation=not_checked", "dashboard_binding=not_checked"} {
+			for _, evidence := range []string{"app_version=", "matcher_version=6", "observed_at=", "unique_id=GoSungrow-virtual-100-pv_power", "discovery_topic=", "state_topic=", "config_publication=", "state_publication=", "ha_observation=not_checked", "dashboard_binding=not_checked"} {
 				if !strings.Contains(logs, evidence) {
 					t.Fatalf("missing correlation evidence %q: %s", evidence, logs)
 				}
@@ -322,7 +322,7 @@ func TestNormalizedSourceCaptureIsCombinedBoundedAndContainsNoMeasurements(t *te
 		}
 	}
 	logs := capturePVCommandLogs(t, func() { capture.write(c, 2) })
-	for _, required := range []string{"Dashboard source point:", "app_version=", "matcher_version=5", "cycle=17 attempt=2", "endpoint=", "point_id=", "role=", "period=", "source_timestamp=", "provenance=", "filter_reason=", "publication=not_observed", "omitted="} {
+	for _, required := range []string{"Dashboard source point:", "app_version=", "matcher_version=6", "cycle=17 attempt=2", "endpoint=", "point_id=", "role=", "period=", "source_timestamp=", "provenance=", "filter_reason=", "publication=not_observed", "omitted="} {
 		if !strings.Contains(logs, required) {
 			t.Fatalf("missing %q: %s", required, logs)
 		}

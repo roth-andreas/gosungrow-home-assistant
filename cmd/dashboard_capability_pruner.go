@@ -1,6 +1,9 @@
 package cmd
 
-import "strings"
+import (
+	"strings"
+	"time"
+)
 
 func pruneDashboardForUnavailableMetrics(config map[string]any, targets []haDashboardTarget, states []haState) map[string]any {
 	return pruneDashboardForUnavailableMetricsWithPinned(config, targets, states, nil)
@@ -150,9 +153,14 @@ func dashboardUnsupportedMetricsByTargetWithTraces(config map[string]any, target
 }
 
 func dashboardTargetHasBattery(target haDashboardTarget, states []haState, singleTarget bool) bool {
+	for _, metric := range []string{"p13141", "battery_power"} {
+		if dashboardDirectRecommendation(target, metric, states, time.Now()).Confident {
+			return true
+		}
+	}
 	for _, state := range states {
 		candidate := strings.ToLower(strings.TrimSpace(state.EntityID))
-		if !strings.HasPrefix(candidate, "sensor.") || !strings.Contains(candidate, "gosungrow") {
+		if reservedPlantDetail(state) || !strings.HasPrefix(candidate, "sensor.") || !strings.Contains(candidate, "gosungrow") {
 			continue
 		}
 

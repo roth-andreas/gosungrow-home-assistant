@@ -36,7 +36,7 @@ func prepareDashboardSourceTraces(traces []dashboardMetricTrace, targets []haDas
 			if trace.Placeholder == "" {
 				trace.Placeholder = trace.Resolved
 			}
-			if !dashboardIsCanonicalDailyMetric(metric) && metric != "pv_power" {
+			if !dashboardIsCanonicalDailyMetric(metric) && dashboardPlantFields[metric] == "" {
 				if trace.Resolved != "" {
 					defaults[metric] = trace.Resolved
 					if existing := strings.TrimSpace(pinned[mappingID][metric]); existing != "" {
@@ -55,8 +55,17 @@ func prepareDashboardSourceTraces(traces []dashboardMetricTrace, targets []haDas
 			if match.Confident {
 				resolution.Default = match.Entity
 			}
+			if (metric == "load_power" || metric == "p13141") && match.Entity == "" {
+				resolution.Default = trace.Resolved
+			}
 			if existing := strings.TrimSpace(pinned[mappingID][metric]); existing != "" {
-				resolution.Default, resolution.Pinned = existing, true
+				resolution.Pinned = true
+				correct := dashboardPlantFields[metric] != "" && match.Confident && match.Entity != "" &&
+					assessDashboardSource(target, metric, existing, false, states, time.Now()).Verification == "incompatible" &&
+					assessDashboardSource(target, metric, match.Entity, false, states, time.Now()).Verification == "verified"
+				if !correct {
+					resolution.Default = existing
+				}
 			}
 			trace.Resolution = resolution
 			defaults[metric] = resolution.Default // The metric is known even without an automatic entity.

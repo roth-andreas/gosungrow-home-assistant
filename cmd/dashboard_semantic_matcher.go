@@ -5,9 +5,11 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/roth-andreas/gosungrow-home-assistant/cmdHassio"
 )
 
-const dashboardSemanticMatcherVersion = 5
+const dashboardSemanticMatcherVersion = 6
 
 type dashboardSemanticSourceSpec struct {
 	Identifier     string
@@ -118,6 +120,17 @@ func dashboardSemanticRecommendationAt(target haDashboardTarget, metric string, 
 	}
 	if match := dashboardDirectRecommendation(target, metric, states, now); match.Entity != "" {
 		return match
+	}
+	if metric == "grid_power" {
+		for _, key := range []string{target.PsKey, target.PsID} {
+			if key == "" {
+				continue
+			}
+			id := cmdHassio.JoinStringsForId("GoSungrow", "virtual."+key+".grid_power")
+			if match := dashboardVerifiedTotalMatch(target, metric, id, "", "virtual", "Verified net grid power", states, now); match.Entity != "" {
+				return match
+			}
+		}
 	}
 	contract, ok := dashboardSemanticContractFor(metric)
 	if !ok {
@@ -500,6 +513,9 @@ func dashboardIsUnsupportedCalculatedDirectSolar(state haState) bool {
 }
 
 func dashboardManualCandidateCompatible(target haDashboardTarget, metric string, state haState, singleTarget bool) bool {
+	if !dashboardSOCValid(metric, state) {
+		return false
+	}
 	if reservedPlantDetail(state) {
 		return state.RegistryUniqueID != "" && strings.EqualFold(state.RegistryUniqueID, plantDetailIdentity(target, metric)) && dashboardMetricStateRejectionReason(state, dashboardMetricProfileFor(metric)) == ""
 	}

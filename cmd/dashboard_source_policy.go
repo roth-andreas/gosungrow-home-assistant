@@ -3,6 +3,7 @@ package cmd
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -24,18 +25,61 @@ func dashboardPlantPVUniqueID(target haDashboardTarget) string {
 	return cmdHassio.JoinStringsForId("GoSungrow", "virtual."+strings.TrimSpace(target.PsID)+".pv_power")
 }
 
+var dashboardPlantFields = map[string]string{
+	"pv_power":      "pv_power_map",
+	"load_power":    "load_power_map",
+	"grid_power":    "power_grid_power_map",
+	"battery_power": "charging_discharging_power_map",
+	"p13141":        "battery_level_percent",
+}
+
 func plantDetailIdentity(target haDashboardTarget, metric string) string {
-	if target.PsID == "" || (metric != "pv_power" && metric != "load_power") {
+	field := dashboardPlantFields[metric]
+	if target.PsID == "" || field == "" {
 		return ""
 	}
-	return cmdHassio.JoinStringsForId("GoSungrow", "virtual."+target.PsID+"."+metric+"_map")
+	return cmdHassio.JoinStringsForId("GoSungrow", "virtual."+target.PsID+"."+field)
+}
+
+func dashboardSOCValid(metric string, state haState) bool {
+	if metric != "p13141" {
+		return true
+	}
+	value, err := strconv.ParseFloat(strings.TrimSpace(state.State), 64)
+	return err == nil && value >= 0 && value <= 100
+}
+
+// Only the legacy virtual grid total has the documented presentation sign.
+// Its battery counterpart uses the opposite sign (REQ-DATA-014).
+func dashboardNetMeaning(target haDashboardTarget, metric string, state haState) string {
+	id := strings.ToLower(strings.TrimSpace(state.RegistryUniqueID))
+	if !strings.Contains(id, "gosungrow") {
+		return "unverified"
+	}
+	if strings.EqualFold(id, plantDetailIdentity(target, metric)) {
+		return "verified"
+	}
+	for _, key := range []string{target.PsID, target.PsKey} {
+		if key != "" && strings.EqualFold(id, cmdHassio.JoinStringsForId("GoSungrow", "virtual."+key+"."+metric)) {
+			if metric == "grid_power" {
+				return "verified"
+			}
+			return "incompatible"
+		}
+	}
+	for _, route := range []string{"p13126", "p13150", "p13149", "p13121", "pv_to_battery_power", "battery_to_load_power", "grid_to_load_power", "pv_to_grid_power", "battery_charge_power", "battery_discharge_power", "feed_in_power", "import_power", "export_power"} {
+		if strings.HasSuffix(id, "-"+route) || strings.HasSuffix(id, "_"+route) {
+			return "incompatible"
+		}
+	}
+	return "unverified"
 }
 
 // Never promote an unverified detail sensor through a name or token match.
 func reservedPlantDetail(state haState) bool {
 	for _, name := range []string{state.RegistryUniqueID, state.EntityID} {
 		name = strings.ToLower(name)
-		for _, suffix := range []string{"pv_power_map", "load_power_map", "power_grid_power_map", "charging_discharging_power_map"} {
+		for _, suffix := range dashboardPlantFields {
 			if strings.HasSuffix(name, "-"+suffix) || strings.HasSuffix(name, "_"+suffix) {
 				return true
 			}
@@ -49,15 +93,15 @@ func dashboardDirectRecommendation(target haDashboardTarget, metric string, stat
 	if id == "" {
 		return dashboardSemanticMatch{}
 	}
-	return plantTotalMatch(target, metric, id, "", "plant-direct", "Direct plant measurement", states, now)
+	return dashboardVerifiedTotalMatch(target, metric, id, "", "plant-direct", "Direct plant measurement", states, now)
 }
 
 func dashboardPlantPVRecommendation(target haDashboardTarget, states []haState, now time.Time) dashboardSemanticMatch {
 	defaultEntity := "sensor.gosungrow_virtual_" + strings.ToLower(strings.TrimSpace(target.PsID)) + "_pv_power"
-	return plantTotalMatch(target, "pv_power", dashboardPlantPVUniqueID(target), defaultEntity, "plant-aggregate", "Canonical plant PV aggregate", states, now)
+	return dashboardVerifiedTotalMatch(target, "pv_power", dashboardPlantPVUniqueID(target), defaultEntity, "plant-aggregate", "Canonical plant PV aggregate", states, now)
 }
 
-func plantTotalMatch(target haDashboardTarget, metric, expectedID, defaultEntity, source, label string, states []haState, now time.Time) dashboardSemanticMatch {
+func dashboardVerifiedTotalMatch(target haDashboardTarget, metric, expectedID, defaultEntity, source, label string, states []haState, now time.Time) dashboardSemanticMatch {
 	registryAvailable := dashboardRegistryMetadataAvailable(states)
 	var candidates []dashboardMetricCandidate
 	for _, state := range states {
@@ -65,7 +109,7 @@ func plantTotalMatch(target haDashboardTarget, metric, expectedID, defaultEntity
 		if !registryAvailable {
 			canonical = strings.EqualFold(state.EntityID, defaultEntity)
 		}
-		if !canonical || !strings.HasPrefix(strings.ToLower(state.EntityID), "sensor.") ||
+		if !canonical || dashboardStateUnit(state) == "" || !dashboardSOCValid(metric, state) || !strings.HasPrefix(strings.ToLower(state.EntityID), "sensor.") ||
 			dashboardMetricStateRejectionReason(state, dashboardMetricProfileFor(metric)) != "" ||
 			!dashboardSourceStateRecent(state, metric, now) || (!registryAvailable && dashboardPVForbidden(state, metric)) {
 			continue
@@ -129,12 +173,29 @@ func assessDashboardSource(target haDashboardTarget, metric, entity string, manu
 		return policy
 	}
 	verified := false
+	if !dashboardSOCValid(metric, state) {
+		policy.DisplayDecision = "withheld"
+		return policy
+	}
 	if identity != "" && strings.EqualFold(identity, plantDetailIdentity(target, metric)) {
 		verified = true
 		policy.SourceKind = "plant_direct"
 	} else if reservedPlantDetail(state) {
-		policy.Reason = "Source meaning could not be verified"
+		for other := range dashboardPlantFields {
+			if identity != "" && strings.EqualFold(identity, plantDetailIdentity(target, other)) {
+				policy.Verification, policy.DisplayDecision, policy.Reason = "incompatible", "withheld", "Canonical source meaning conflicts with this metric"
+				break
+			}
+		}
 		return policy
+	} else if metric == "grid_power" || metric == "battery_power" {
+		switch dashboardNetMeaning(target, metric, state) {
+		case "verified":
+			verified = true
+		case "incompatible":
+			policy.Verification, policy.DisplayDecision, policy.Reason = "incompatible", "withheld", "Canonical source meaning conflicts with this metric"
+			return policy
+		}
 	} else if dashboardIsCanonicalDailyMetric(metric) {
 		contract, _ := dashboardSemanticContractFor(metric)
 		candidate, ok := dashboardCanonicalMeaningCandidate(target, metric, contract, state, registryAvailable, now)

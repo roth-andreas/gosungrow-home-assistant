@@ -381,7 +381,7 @@ func TestPruneDashboardForUnavailableMetricsPrunesUnsupportedLegacyDirectionalFl
 	}
 }
 
-func TestPruneDashboardForUnavailableMetricsKeepsLegacyBatteryMetricsWhenSocExists(t *testing.T) {
+func TestPruneDashboardForUnavailableMetricsKeepsLegacySocWithoutInferringBatteryPower(t *testing.T) {
 	config := map[string]any{
 		"views": []any{
 			map[string]any{
@@ -421,8 +421,8 @@ func TestPruneDashboardForUnavailableMetricsKeepsLegacyBatteryMetricsWhenSocExis
 	cards := sections[0].(map[string]any)["cards"].([]any)
 	flowEntities := cards[0].(map[string]any)["entities"].(map[string]any)
 
-	if got := flowEntities["battery_power"]; got != "sensor.gosungrow_virtual_100_11_0_0_battery_power" {
-		t.Fatalf("expected legacy battery_power to remain when legacy SOC exists, got %v", got)
+	if got := flowEntities["battery_power"]; got != nil {
+		t.Fatalf("unverified battery alias survived: %v", got)
 	}
 	if got := flowEntities["battery_soc"]; got != "sensor.gosungrow_virtual_100_11_0_0_p13141" {
 		t.Fatalf("expected legacy battery_soc to remain when legacy SOC exists, got %v", got)

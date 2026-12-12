@@ -10,9 +10,13 @@ Keep the existing `getPsDetail` entry in `mqtt_endpoints.json`. MQTT now request
 
 If iSolarCloud denies `getPsTreeMenu` during startup or session recovery, collection continues for verified readings. Device-derived PV totals and readings that require unavailable metadata can resume after successful rediscovery. A denial of the plant-detail request itself still fails the sync.
 
+After session recovery, a denied plant tree can still allow dashboard updates through the verified device list. Incomplete coverage defers dashboard changes while MQTT continues.
+
 The plant detail request can provide five plant sensors under `virtual.<ps_id>` across all regions. The fields are `pv_power_map`, `load_power_map`, `power_grid_power_map`, `charging_discharging_power_map` and `battery_level_percent`. Grid and battery power retain their reported signs. A verified plant PV reading can keep the existing PV total current even when tree discovery fails. Inverter readings without a verified unit and scale are skipped.
 
-For new automatic dashboard mappings, Live Flow and Power Balance prefer verified plant sources for PV and home consumption. Existing pinned defaults stay in place. Check Data Sources for recommendations and adopt a new source there if desired. A stale automatic plant reading can make Live Flow fall back to complete directional flows.
+For new automatic mappings, Live Flow and Power Balance prefer the canonical plant PV total, then direct plant PV. Home consumption, grid exchange, battery power and charge level prefer their verified plant readings. Positive grid power means import and negative means export. Positive plant battery power means discharge and negative means charging. Individual route sensors only describe one direction.
+
+Matcher 6 preserves manual choices and compatible pinned defaults. When a saved automatic total or charge level is demonstrably incompatible, the dashboard corrects it if a verified replacement is available. Otherwise it keeps the selection for review and hides its value. Check Data Sources for recommendations and adopt a new source there if desired. A stale automatic plant reading can make Live Flow fall back to complete directional flows.
 
 If dashboard reconciliation fails, check `stage` and `reason` in the log. For example, `incomplete_discovery` means discovery did not complete, while `access_denied` indicates an explicit Home Assistant denial. MQTT continues independently.
 
@@ -173,6 +177,6 @@ After a sudden power loss, Home Assistant storage can occasionally contain an em
 
 The reading beside the battery icon is captioned **Battery power**. For automatic values calculated from directional flows, positive means net discharge and negative means net charge. The published legacy MQTT `battery_power` sensor uses the opposite sign. A manually selected battery sensor keeps its own value and sign.
 
-The direction text uses the solar-to-battery and battery-to-home flows independently of the selected battery reading. It shows Battery charging, Discharging, Idle, Balanced flows, or Direction unavailable. The German, Swedish, and Spanish charging labels are **Akku wird geladen**, **Batteriet laddas**, and **Cargando la batería**. Matching route values are hidden when the other battery route is available and inactive; distinct active route values remain visible in the wide layout. Compact layouts retain battery information while omitting route labels.
+The direction text follows the verified direct battery reading. Opposing flow evidence shows Direction unavailable. Without a verified direct reading it uses the solar-to-battery and battery-to-home flows. It shows Battery charging, Discharging, Idle, Balanced flows, or Direction unavailable. The German, Swedish, and Spanish charging labels are **Akku wird geladen**, **Batteriet laddas**, and **Cargando la batería**. Matching route values are hidden when the other battery route is available and inactive; distinct active route values remain visible in the wide layout. Compact layouts retain battery information while omitting route labels.
 
 When reporting a battery flow problem, capture the Live Flow display and the Data Sources selections for Battery power, Solar to battery power, and Battery to home power together. Include each selected entity ID, its current value and unit, whether it is automatic or manual, and the displayed battery value and direction. Use Home Assistant entity details to capture live values; avoid sharing credentials or tokens.
