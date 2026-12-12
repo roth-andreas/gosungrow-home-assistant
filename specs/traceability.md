@@ -5,6 +5,12 @@ Scope: Current implementation and verification ownership
 
 The specification is authoritative; this map helps locate derived artifacts.
 
+## MQTT plant tree denial
+
+| Requirements | Required follow-up evidence and ownership |
+|---|---|
+| REQ-API-036, REQ-MQTT-027, REQ-HA-016, REQ-ACC-089 through REQ-ACC-092 | API and MQTT integration tests for request counts, per-plant publication, recovery after rediscovery, and unrelated failures. |
+
 ## Plant-detail collection
 
 | Requirements | Required follow-up evidence and ownership |
