@@ -9,7 +9,7 @@ import (
 	"github.com/roth-andreas/gosungrow-home-assistant/cmdHassio"
 )
 
-const dashboardSemanticMatcherVersion = 6
+const dashboardSemanticMatcherVersion = 7
 
 type dashboardSemanticSourceSpec struct {
 	Identifier     string
@@ -31,6 +31,7 @@ type dashboardSemanticContract struct {
 }
 
 type dashboardSemanticMatch struct {
+	Ambiguous  bool
 	Entity     string
 	Score      int
 	Reason     string

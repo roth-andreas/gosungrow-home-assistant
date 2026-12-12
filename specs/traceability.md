@@ -10,11 +10,14 @@ The specification is authoritative; this map helps locate derived artifacts.
 | Requirements | Verification |
 |---|---|
 | REQ-RES-004, REQ-RES-023 | Resolver tests under REQ-ACC-117, 123 and 124 cover plant priority, registry identity and regional parity. |
-| REQ-SRC-031, REQ-SRC-033 | Mapping and reconciliation tests under REQ-ACC-117–118 and 121–122 cover legacy records, manual choices, pinned defaults and recommendation adoption. |
+| REQ-SRC-031, REQ-SRC-033 | Mapping and reconciliation tests under REQ-ACC-117–118 and 121–122 cover legacy records, manual choices, pinned defaults and automatic upgrades. |
 | REQ-CARD-004–005 | Browser tests under REQ-ACC-118–121 and 124 cover provenance, shared direct bindings, freshness and formula fallback. |
 | REQ-DOM-015, REQ-DATA-029, REQ-RES-023, REQ-CARD-020 | REQ-ACC-125–126 require resolver and browser checks for signed plant totals, SOC, direction conflicts and fallback. |
 | REQ-SRC-005, REQ-SRC-007, REQ-SRC-033 | REQ-ACC-127 requires resolver and reconciliation checks for directional exclusions, automatic correction and manual preservation. |
 | REQ-MQTT-027, REQ-DASH-043–046, REQ-XCUT-024 | REQ-ACC-128 requires MQTT and dashboard recovery checks for inventory handoff and incomplete coverage. |
+| REQ-RES-016, REQ-RES-023, REQ-SRC-005–007, REQ-SRC-026 | REQ-ACC-129–136 and 141 require resolver and mapping tests for tier upgrades, exclusion rules, plant isolation and protected selections. |
+| REQ-DASH-039, REQ-DASH-044, REQ-SRC-030, REQ-SRC-033 | REQ-ACC-137–140 require runtime, save failure and native/enhanced binding checks. |
+| REQ-SRC-001, REQ-SRC-016, REQ-SRC-020, REQ-SRC-028 | REQ-ACC-142–143 require source editor reset, adoption and matcher migration tests. |
 
 ## Regional compatibility and plant measurements
 

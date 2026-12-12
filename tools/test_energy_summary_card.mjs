@@ -517,7 +517,7 @@ test("source mapping card exposes warning text and admin-only controls", () => {
 function sourceSaveFixture() {
   const config = {
     schema_version: 1,
-    matcher_version: 6,
+    matcher_version: 7,
     mapping_id: "source-test",
     dashboard_url_path: "gosungrow",
     defaults: { p13112: "sensor.auto" },
@@ -1100,4 +1100,32 @@ test("verified plant totals drive signed nodes and battery direction independent
   }
   flows.battery_to_load_power = flow(100);
   assert.equal(card._nodeDisplays(flows).batteryStatus, "Direction unavailable");
+});
+
+test("matcher 7 reset uses the upgraded plant default across all live bindings", async () => {
+  const { config, dashboard } = sourceSaveFixture();
+  const key = "load_power";
+  const direct = "sensor.load_power_map";
+  const manual = "sensor.manual";
+  const policy = { entity_id: manual, selection_origin: "manual", verification: "verified", display_decision: "normal", source_kind: "device", reason: "verified" };
+  config.defaults = { [key]: direct };
+  config.pinned_defaults = { ...config.defaults };
+  config.overrides = { [key]: manual };
+  config.candidates = { [key]: [{ entity_id: direct, verification: "verified", source_kind: "plant_direct", confidence: "high", compatibility: "compatible" }] };
+  config.metrics = [{ key, group: "live_power", default: direct, ...policy, validation: { schema_version: 2, rules: [] } }];
+  config.bindings = { [key]: config.bindings.p13112.map(path => path.replace("p13112", key)) };
+  dashboard.views[1].cards[0] = { type: "custom:gosungrow-source-mapping-card-v1", ...structuredClone(config) };
+  for (const display of dashboard.views[0].cards.slice(0, 2)) {
+    display.entity = manual;
+    display.source_policy.metrics = { [key]: { ...policy } };
+  }
+  const card = new SourceCard();
+  card.setConfig(config);
+  let saved;
+  card.hass = { user: { is_admin: true }, states: { [direct]: { state: "0", attributes: { unit_of_measurement: "kW" } } },
+    callWS: transactionalWS(dashboard, value => { saved = value; }) };
+  await card._save(key, null);
+  for (const path of config.bindings[key]) assert.equal(card._getPointer(saved, path), direct);
+  assert.equal(card._config.metrics[0].source_kind, "plant_direct");
+  assert.equal(card._config.metrics[0].selection_origin, "automatic");
 });

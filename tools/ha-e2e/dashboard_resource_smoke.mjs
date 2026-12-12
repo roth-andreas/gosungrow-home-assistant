@@ -268,7 +268,7 @@ async function verifyBrowser() {
       const produced = fields(production, "verified", "normal");
       const editor = document.createElement("gosungrow-source-mapping-card-v1");
       const mapping = {
-        type: "custom:gosungrow-source-mapping-card-v1", schema_version: 1, matcher_version: 6, mapping_id: "ci", dashboard_url_path: "gosungrow-flow",
+        type: "custom:gosungrow-source-mapping-card-v1", schema_version: 1, matcher_version: 7, mapping_id: "ci", dashboard_url_path: "gosungrow-flow",
         defaults: { p13199: oldEntity, p13112: production }, pinned_defaults: { p13199: oldEntity, p13112: production }, overrides: {}, recommendations: { p13199: replacement },
         candidates: { p13199: [{ entity_id: oldEntity, verification: "unverified", compatibility: "unverified", recommended: false, selectable: false }, { entity_id: replacement, verification: "verified", compatibility: "compatible", recommended: true, confidence: "high" }] },
         metrics: [{ key: "p13199", label: "Consumption", group: "energy_summary", default: oldEntity, ...consumption, validation: { schema_version: 2, rules: [] } }, { key: "p13112", label: "Production", group: "today_energy", default: production, ...produced, validation: { schema_version: 2, rules: [] } }],

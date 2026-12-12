@@ -140,7 +140,7 @@ func dashboardVerifiedTotalMatch(target haDashboardTarget, metric, expectedID, d
 	} else if !confident {
 		reason = "Ambiguous plant measurements"
 	}
-	return dashboardSemanticMatch{Entity: candidates[0].Entity, Score: 9999, Reason: reason, Confident: confident, Candidates: candidates}
+	return dashboardSemanticMatch{Entity: candidates[0].Entity, Score: 9999, Reason: reason, Ambiguous: registryAvailable && !confident, Confident: confident, Candidates: candidates}
 }
 
 func assessDashboardSource(target haDashboardTarget, metric, entity string, manual bool, states []haState, now time.Time) dashboardSourcePolicy {

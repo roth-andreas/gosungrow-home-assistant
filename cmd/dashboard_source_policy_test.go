@@ -248,3 +248,57 @@ func TestPlantLiveDefaultsAndSignedMigration(t *testing.T) {
 		}
 	}
 }
+
+func TestAutomaticPlantTierUpgradeAndReset(t *testing.T) {
+	target := haDashboardTarget{PsID: "100", PsKey: "100_14_1_1"}
+	id := dashboardSourceMappingID(target)
+	for _, metric := range []string{"pv_power", "load_power", "grid_power", "p13141"} {
+		unit := "kW"
+		if metric == "p13141" {
+			unit = "%"
+		}
+		old := dashboardTestState("sensor.gosungrow_100_14_1_1_"+metric, "1", unit)
+		old.RegistryUniqueID = "GoSungrow-virtual-100_14_1_1-" + metric
+		direct := dashboardTestState("sensor.direct", "0", unit)
+		direct.RegistryUniqueID = plantDetailIdentity(target, metric)
+		resolve := func(pin string, manual bool, states ...haState) *dashboardDailyResolution {
+			pins := map[string]map[string]string{id: {metric: pin}}
+			var overrides map[string]map[string]string
+			if manual {
+				overrides = map[string]map[string]string{id: {metric: old.EntityID}}
+			}
+			traces, _ := prepareDashboardSourceTraces([]dashboardMetricTrace{{Metric: metric, TargetPsKey: target.PsKey}}, []haDashboardTarget{target}, states, pins, overrides, overrides)
+			return traces[0].Resolution
+		}
+		if r := resolve(old.EntityID, true, old, direct); r.Default != direct.EntityID || r.Override != old.EntityID {
+			t.Fatalf("%s manual: %+v", metric, r)
+		}
+		if r := resolve(direct.EntityID, false, old, direct); r.Policy.SourceKind != "plant_direct" || r.NeedsReview || r.Override != "" {
+			t.Fatalf("%s reset: %+v", metric, r)
+		}
+		if r := resolve(direct.EntityID, false, old); r.Default != direct.EntityID {
+			t.Fatalf("%s downgraded", metric)
+		}
+		conflict := direct
+		conflict.EntityID = "sensor.conflict"
+		if r := resolve(old.EntityID, false, old, direct, conflict); r.Default != old.EntityID || !r.NeedsReview {
+			t.Fatalf("%s ambiguous: %+v", metric, r)
+		}
+		foreign := direct
+		foreign.RegistryUniqueID = plantDetailIdentity(haDashboardTarget{PsID: "200"}, metric)
+		if r := resolve(old.EntityID, false, old, foreign); r.Default != old.EntityID {
+			t.Fatal("foreign upgrade")
+		}
+		if metric == "pv_power" {
+			canonical := dashboardTestState("sensor.aggregate", "0", "kW")
+			canonical.RegistryUniqueID = dashboardPlantPVUniqueID(target)
+			if r := resolve(direct.EntityID, false, direct, canonical); r.Default != canonical.EntityID {
+				t.Fatal("missing canonical upgrade")
+			}
+			canonical.State = "unavailable"
+			if r := resolve(canonical.EntityID, false, direct, canonical); r.Default != canonical.EntityID || r.Match.Confident {
+				t.Fatal("canonical downgrade offered")
+			}
+		}
+	}
+}

@@ -226,7 +226,7 @@ func TestDecodedPVPublicationOutcomesAndCounts(t *testing.T) {
 			data := decodedNinePVCommandSnapshot(t, tc.count, true)
 			var err error
 			logs := capturePVCommandLogs(t, func() { err = c.publishPlantPVPower(&data, false) })
-			for _, evidence := range []string{"app_version=", "matcher_version=6", "observed_at=", "unique_id=GoSungrow-virtual-100-pv_power", "discovery_topic=", "state_topic=", "config_publication=", "state_publication=", "ha_observation=not_checked", "dashboard_binding=not_checked"} {
+			for _, evidence := range []string{"app_version=", "matcher_version=7", "observed_at=", "unique_id=GoSungrow-virtual-100-pv_power", "discovery_topic=", "state_topic=", "config_publication=", "state_publication=", "ha_observation=not_checked", "dashboard_binding=not_checked"} {
 				if !strings.Contains(logs, evidence) {
 					t.Fatalf("missing correlation evidence %q: %s", evidence, logs)
 				}
@@ -322,7 +322,7 @@ func TestNormalizedSourceCaptureIsCombinedBoundedAndContainsNoMeasurements(t *te
 		}
 	}
 	logs := capturePVCommandLogs(t, func() { capture.write(c, 2) })
-	for _, required := range []string{"Dashboard source point:", "app_version=", "matcher_version=6", "cycle=17 attempt=2", "endpoint=", "point_id=", "role=", "period=", "source_timestamp=", "provenance=", "filter_reason=", "publication=not_observed", "omitted="} {
+	for _, required := range []string{"Dashboard source point:", "app_version=", "matcher_version=7", "cycle=17 attempt=2", "endpoint=", "point_id=", "role=", "period=", "source_timestamp=", "provenance=", "filter_reason=", "publication=not_observed", "omitted="} {
 		if !strings.Contains(logs, required) {
 			t.Fatalf("missing %q: %s", required, logs)
 		}
@@ -518,11 +518,12 @@ func TestDecodedPVPlantDashboardComposition(t *testing.T) {
 			if overrides[mappingID]["pv_power"] != oldEntity {
 				t.Fatal("manual PV source was replaced")
 			}
-		} else if anyMapToStringMap(saved["defaults"])["pv_power"] != oldEntity {
-			t.Fatalf("pinned source changed: defaults=%v pins=%v", saved["defaults"], saved["pinned_defaults"])
 		}
-		if anyMapToStringMap(saved["recommendations"])["pv_power"] != states[0].EntityID {
-			t.Fatal("canonical upgrade was not offered")
+		if anyMapToStringMap(saved["defaults"])["pv_power"] != states[0].EntityID {
+			t.Fatalf("automatic PV not upgraded: defaults=%v pins=%v", saved["defaults"], saved["pinned_defaults"])
+		}
+		if anyMapToStringMap(saved["recommendations"])["pv_power"] != "" {
+			t.Fatal("obsolete canonical recommendation")
 		}
 	}
 }

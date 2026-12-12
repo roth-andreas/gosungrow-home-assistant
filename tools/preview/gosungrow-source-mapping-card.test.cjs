@@ -37,7 +37,7 @@ function fixture() {
     { entity_id: "sensor.advanced_production", recommended: false, confidence: "medium", reason: "Compatible advanced result" },
   ];
   const config = {
-    schema_version: 1, matcher_version: 6, mapping_id: "source-100", dashboard_url_path: "gosungrow-flow",
+    schema_version: 1, matcher_version: 7, mapping_id: "source-100", dashboard_url_path: "gosungrow-flow",
     defaults: { p13112: oldEntity }, pinned_defaults: { p13112: oldEntity }, overrides: {}, recommendations: { p13112: newEntity },
     bindings: { p13112: ["/views/0/cards/0/entity", "/views/0/cards/0/source_policy/metrics/p13112/entity_id"] }, metrics: [metric], candidates: { p13112: candidates }, labels: {},
   };

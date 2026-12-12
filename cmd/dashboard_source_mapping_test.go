@@ -76,7 +76,7 @@ func TestDashboardSourceMappingRepairsIncompatiblePhasePin(t *testing.T) {
 	existingViews := existing["views"].([]any)
 	display := existingViews[0].(map[string]any)["cards"].([]any)[0].(map[string]any)
 	card := findDashboardSourceMappingCard(existing, mappingID)
-	if display["entity"] != betterEntity || anyMapToStringMap(card["pinned_defaults"])["pv_power"] != betterEntity || intValue(card["matcher_version"]) != 6 {
+	if display["entity"] != betterEntity || anyMapToStringMap(card["pinned_defaults"])["pv_power"] != betterEntity || intValue(card["matcher_version"]) != 7 {
 		t.Fatalf("phase pin not corrected: %v %v", display["entity"], card["pinned_defaults"])
 	}
 
@@ -90,7 +90,7 @@ func TestDashboardSourceMappingRepairsIncompatiblePhasePin(t *testing.T) {
 	}
 }
 
-func TestDashboardSourceMappingOffersCanonicalPlantPVUpgrade(t *testing.T) {
+func TestDashboardSourceMappingAdoptsCanonicalPlantPVUpgrade(t *testing.T) {
 	target := haDashboardTarget{PsID: "100", PsKey: "100_55_1_1", PlantDevices: []dashboardPlantDevice{
 		{PsKey: "100_55_1_1", DeviceType: 55}, {PsKey: "100_55_1_2", DeviceType: 55},
 	}}
@@ -119,13 +119,9 @@ func TestDashboardSourceMappingOffersCanonicalPlantPVUpgrade(t *testing.T) {
 		t.Fatal(sourceErr)
 	}
 	card := findDashboardSourceMappingCard(existing, mappingID)
-	if got := anyMapToStringMap(card["defaults"])["pv_power"]; got != oldEntity {
-		t.Fatalf("pinned source = %q, want %q", got, oldEntity)
+	if anyMapToStringMap(card["defaults"])["pv_power"] != plantEntity || anyMapToStringMap(card["recommendations"])["pv_power"] != "" {
+		t.Fatal("canonical PV not adopted")
 	}
-	if got := anyMapToStringMap(card["recommendations"])["pv_power"]; got != plantEntity {
-		t.Fatalf("plant recommendation = %q, want %q", got, plantEntity)
-	}
-
 	fresh, _, sourceErr := applyDashboardSourceMappings(makeConfig(), nil, nil, []haDashboardTarget{target}, states, trace, "gosungrow", defaultDashboardLocaleBundle)
 	if sourceErr != nil {
 		t.Fatal(sourceErr)
@@ -714,7 +710,7 @@ func TestDashboardSourceCandidatesExcludeStaleAlternativesButKeepAutomatic(t *te
 	}
 }
 
-func TestPinnedLoadKeepsDeviceUntilPlantRecommendationAdopted(t *testing.T) {
+func TestPinnedLoadAdoptsVerifiedPlantDefault(t *testing.T) {
 	target := haDashboardTarget{PsID: "100", PsKey: "100_14_1"}
 	id := dashboardSourceMappingID(target)
 	old := "sensor.gosungrow_virtual_100_14_1_load_power"
@@ -734,15 +730,15 @@ func TestPinnedLoadKeepsDeviceUntilPlantRecommendationAdopted(t *testing.T) {
 		t.Fatal(err)
 	}
 	card := findDashboardSourceMappingCard(result, id)
-	if anyMapToStringMap(card["defaults"])["load_power"] != old || anyMapToStringMap(card["recommendations"])["load_power"] != direct {
+	if anyMapToStringMap(card["defaults"])["load_power"] != direct || anyMapToStringMap(card["recommendations"])["load_power"] != "" {
 		t.Fatalf("defaults=%v recommendations=%v", card["defaults"], card["recommendations"])
 	}
-	if got := card["metrics"].([]any)[0].(map[string]any)["source_kind"]; got != "device" {
+	if got := card["metrics"].([]any)[0].(map[string]any)["source_kind"]; got != "plant_direct" {
 		t.Fatal(got)
 	}
 }
 
-func TestMatcherSixRepairsNetPinAcrossBindingsOnce(t *testing.T) {
+func TestMatcherSevenRepairsNetPinAcrossBindingsOnce(t *testing.T) {
 	target := haDashboardTarget{PsID: "100", PsKey: "100_14_1_1"}
 	id := dashboardSourceMappingID(target)
 	old := dashboardTestState("sensor.gosungrow_100_grid_to_load_power_p13149", "0", "kW")
@@ -750,7 +746,7 @@ func TestMatcherSixRepairsNetPinAcrossBindingsOnce(t *testing.T) {
 	direct := dashboardTestState("sensor.renamed_grid", "-0.002", "kW")
 	direct.RegistryUniqueID = plantDetailIdentity(target, "grid_power")
 	current := map[string]any{"views": []any{map[string]any{"cards": []any{map[string]any{
-		"type": dashboardSourceMappingCardType, "schema_version": 1, "matcher_version": 5, "mapping_id": id, "pinned_defaults": map[string]any{"grid_power": old.EntityID},
+		"type": dashboardSourceMappingCardType, "schema_version": 1, "matcher_version": 6, "mapping_id": id, "pinned_defaults": map[string]any{"grid_power": old.EntityID},
 	}}}}}
 	for pass := 0; pass < 2; pass++ {
 		config := map[string]any{"views": []any{

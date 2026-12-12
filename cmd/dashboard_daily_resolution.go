@@ -18,6 +18,7 @@ func composeDashboardSources(config, current map[string]any, persisted map[strin
 }
 
 func prepareDashboardSourceTraces(traces []dashboardMetricTrace, targets []haDashboardTarget, states []haState, pinned, requested, persisted map[string]map[string]string) ([]dashboardMetricTrace, map[string]map[string]string) {
+	now := time.Now()
 	ret := append([]dashboardMetricTrace(nil), traces...)
 	accepted := make(map[string]map[string]string)
 	stateByID := dashboardStateByEntityID(states)
@@ -49,7 +50,7 @@ func prepareDashboardSourceTraces(traces []dashboardMetricTrace, targets []haDas
 			if trace.Resolution != nil {
 				match = trace.Resolution.Match
 			} else {
-				match = dashboardSemanticRecommendation(target, metric, states, singleTarget)
+				match = dashboardSemanticRecommendationAt(target, metric, states, singleTarget, now)
 			}
 			resolution := &dashboardDailyResolution{Match: match}
 			if match.Confident {
@@ -60,11 +61,17 @@ func prepareDashboardSourceTraces(traces []dashboardMetricTrace, targets []haDas
 			}
 			if existing := strings.TrimSpace(pinned[mappingID][metric]); existing != "" {
 				resolution.Pinned = true
-				correct := dashboardPlantFields[metric] != "" && match.Confident && match.Entity != "" &&
-					assessDashboardSource(target, metric, existing, false, states, time.Now()).Verification == "incompatible" &&
-					assessDashboardSource(target, metric, match.Entity, false, states, time.Now()).Verification == "verified"
-				if !correct {
+				if !shouldReplaceDashboardPin(target, metric, existing, match, states, stateByID[strings.ToLower(existing)], now) {
 					resolution.Default = existing
+					// A lower fallback can be available while the preferred pin is stale.
+					// Keep it out of the upgrade notice without changing candidate eligibility.
+					if dashboardPlantFields[metric] != "" && match.Confident && !strings.EqualFold(existing, match.Entity) {
+						prior := stateByID[strings.ToLower(existing)]
+						if (metric == "pv_power" && strings.EqualFold(prior.RegistryUniqueID, dashboardPlantPVUniqueID(target))) ||
+							strings.EqualFold(prior.RegistryUniqueID, plantDetailIdentity(target, metric)) {
+							resolution.Match.Confident = false
+						}
+					}
 				}
 			}
 			trace.Resolution = resolution
@@ -89,9 +96,9 @@ func prepareDashboardSourceTraces(traces []dashboardMetricTrace, targets []haDas
 			if resolution.Override != "" {
 				trace.Resolved, trace.Source = resolution.Override, "manual"
 			}
-			resolution.Policy = assessDashboardSource(target, trace.Metric, trace.Resolved, resolution.Override != "", states, time.Now())
-			resolution.NeedsReview = resolution.Policy.Verification != "verified" || (resolution.Match.Confident && !strings.EqualFold(resolution.Match.Entity, resolution.Default))
-			if state, ok := stateByID[strings.ToLower(trace.Resolved)]; !ok || !dashboardStateHasUsableNumericValue(state) || !dashboardSourceStateRecent(state, trace.Metric, time.Now()) {
+			resolution.Policy = assessDashboardSource(target, trace.Metric, trace.Resolved, resolution.Override != "", states, now)
+			resolution.NeedsReview = resolution.Match.Ambiguous || resolution.Policy.Verification != "verified" || (resolution.Match.Confident && !strings.EqualFold(resolution.Match.Entity, resolution.Default))
+			if state, ok := stateByID[strings.ToLower(trace.Resolved)]; !ok || !dashboardStateHasUsableNumericValue(state) || !dashboardSourceStateRecent(state, trace.Metric, now) {
 				resolution.NeedsReview = true
 			}
 			if state, ok := stateByID[strings.ToLower(trace.Resolved)]; ok && trace.Metric == "p13116" && dashboardIsUnsupportedCalculatedDirectSolar(state) {
@@ -107,6 +114,41 @@ func prepareDashboardSourceTraces(traces []dashboardMetricTrace, targets []haDas
 		}
 	}
 	return ret, accepted
+}
+
+// Compare the saved default independently of the active manual override.
+// The resolver already checked freshness, units, ownership and uniqueness.
+func shouldReplaceDashboardPin(target haDashboardTarget, metric, pinned string, match dashboardSemanticMatch, states []haState, prior haState, now time.Time) bool {
+	if dashboardPlantFields[metric] == "" || !match.Confident || match.Entity == "" || strings.EqualFold(match.Entity, pinned) {
+		return false
+	}
+	next := assessDashboardSource(target, metric, match.Entity, false, states, now)
+	if next.Verification != "verified" {
+		return false
+	}
+	current := assessDashboardSource(target, metric, pinned, false, states, now)
+	if current.Verification == "incompatible" {
+		return true
+	}
+	identity := strings.TrimSpace(prior.RegistryUniqueID)
+	if identity == "" || current.SourceKind == "plant_canonical" {
+		return false
+	}
+	if current.SourceKind == "plant_direct" {
+		return next.SourceKind == "plant_canonical"
+	}
+	if next.SourceKind != "plant_direct" && next.SourceKind != "plant_canonical" {
+		return false
+	}
+	// A known inverter is lower priority even when it cannot represent a multi-inverter total.
+	if current.Verification == "verified" {
+		return true
+	}
+	if metric != "pv_power" || reservedPlantDetail(prior) {
+		return false
+	}
+	contract, _ := dashboardSemanticContractFor(metric)
+	return dashboardSemanticCandidateAllowed(target, contract, prior)
 }
 
 func dashboardReportFromTraces(traces []dashboardMetricTrace) dashboardRemapReport {
