@@ -24,14 +24,15 @@ type Web struct {
 	Body      []byte
 	Error     error
 
-	cacheDir     string
-	cacheTimeout time.Duration
-	retry        int
-	timeOffset   time.Duration
-	client       http.Client
-	httpRequest  *http.Request
-	httpResponse *http.Response
-	uncached     bool
+	cacheDir          string
+	cacheTimeout      time.Duration
+	retry             int
+	timeOffset        time.Duration
+	client            http.Client
+	httpRequest       *http.Request
+	httpResponse      *http.Response
+	uncached          bool
+	forbiddenResponse func(ForbiddenResponse)
 }
 
 // WithTransport preserves production defaults while allowing isolated clients.
@@ -209,6 +210,11 @@ func (w *Web) Get(endpoint EndPoint) EndPoint {
 	}
 
 	if w.Error != nil {
+		if errors.Is(w.Error, ErrHTTPForbidden) {
+			if endpoint, ok := endpoint.(interface{ WithTransportError(error) EndPoint }); ok {
+				return endpoint.WithTransportError(w.Error)
+			}
+		}
 		endpoint = endpoint.SetError("%s", w.Error)
 	}
 	return endpoint
@@ -393,6 +399,12 @@ func (w *Web) getApi(endpoint EndPoint) ([]byte, error) {
 		//goland:noinspection GoUnhandledErrorResult,GoDeferInLoop
 		defer w.httpResponse.Body.Close()
 		if w.Error != nil {
+			break
+		}
+
+		if w.httpResponse.StatusCode == http.StatusForbidden {
+			w.reportForbidden(endpoint, httpReq, tokenPlain != "")
+			w.Error = ErrHTTPForbidden
 			break
 		}
 
