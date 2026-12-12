@@ -89,15 +89,16 @@ type CmdMqtt struct {
 	CmdDefault
 
 	// HASSIO MQTT
-	Username             string
-	Password             string
-	Host                 string
-	Port                 string
-	DashboardEnabled     bool
-	DashboardForceUpdate bool
-	dashboardTargets     []haDashboardTarget
-	dashboardRuntime     *dashboardCoordinator
-	runContext           context.Context
+	Username                     string
+	Password                     string
+	Host                         string
+	Port                         string
+	DashboardEnabled             bool
+	DashboardForceUpdate         bool
+	dashboardTargets             []haDashboardTarget
+	dashboardDiscoveryIncomplete bool
+	dashboardRuntime             *dashboardCoordinator
+	runContext                   context.Context
 
 	Client    *cmdHassio.Mqtt
 	endpoints MqttEndPoints
@@ -599,8 +600,9 @@ func (c *CmdMqtt) rediscover() error {
 	c.plantInventories, c.points, c.plantTopologies = staged.plantInventories, staged.points, staged.plantTopologies
 	c.treeDiscovery, c.deniedTreeParents = staged.treeDiscovery, staged.deniedTreeParents
 	c.dashboardTargets = staged.dashboardTargets
+	c.dashboardDiscoveryIncomplete = staged.dashboardDiscoveryIncomplete
 	if c.dashboardRuntime != nil {
-		c.dashboardRuntime.updateTargets(c.dashboardTargets)
+		c.dashboardRuntime.updateTargets(c.dashboardTargets, c.dashboardDiscoveryIncomplete)
 	}
 	c.rediscoveryPending = false
 	return nil
@@ -686,9 +688,12 @@ func (c *CmdMqtt) refreshPlantTopologies(devices getDeviceList.Devices) {
 		cmds.Api.setCloudOperation(cloudTopology, 0)
 	}
 	trees, err := mqttLoadPlantTrees(&c.treeDiscovery)
+	c.dashboardDiscoveryIncomplete = err != nil || c.treeDiscovery.HasDenials()
 	// An incomplete tree discovery must not replace the dashboard's target set.
-	if err == nil && !c.treeDiscovery.HasDenials() {
-		if targets, targetErr := discoverDashboardTargetsFromTrees(trees); targetErr == nil {
+	if !c.dashboardDiscoveryIncomplete {
+		targets, targetErr := discoverDashboardTargetsFromTrees(trees)
+		c.dashboardDiscoveryIncomplete = targetErr != nil && len(trees) > 0
+		if targetErr == nil {
 			c.dashboardTargets = targets
 		}
 	}

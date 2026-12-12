@@ -194,7 +194,7 @@ func TestDashboardEligibilityIgnoresNumericUpdatesAndTracksExpiry(t *testing.T) 
 func TestDashboardTargetSnapshotsDoNotShareMutableInventory(t *testing.T) {
 	c := &dashboardCoordinator{updates: make(chan struct{}, 1)}
 	original := []haDashboardTarget{{PsID: "opaque.plant", PlantDevices: []dashboardPlantDevice{{PsKey: "opaque_device"}}}}
-	c.updateTargets(original)
+	c.updateTargets(original, false)
 	original[0].PlantDevices[0].PsKey = "changed"
 	snapshot := c.snapshotTargets()
 	snapshot[0].PlantDevices[0].PsKey = "also changed"
@@ -348,5 +348,27 @@ func TestMissingDashboardPrerequisitesDoNotBecomeMQTTFailure(t *testing.T) {
 	c.startDashboardRuntime(context.Background())()
 	if c.Error != nil || c.dashboardRuntime != nil {
 		t.Fatal("missing dashboard access changed MQTT's failure state")
+	}
+}
+
+func TestDashboardFailureAttribution(t *testing.T) {
+	private := errors.New("private account or payload")
+	for _, tc := range []struct {
+		err           error
+		stage, reason string
+	}{
+		{private, "unknown", "unknown"},
+		{&dashboardStageError{"discovery", private}, "target_discovery", "incomplete_discovery"},
+		{&dashboardStageError{"save_dashboard", private}, "save_dashboard", "save_failed"},
+		{&dashboardStageError{"update_dashboard", private}, "update_dashboard", "update_failed"},
+		{&dashboardStageError{"connection", errDashboardDenied}, "connection", "access_denied"},
+		{&dashboardStageError{"connection", context.DeadlineExceeded}, "connection", "connection_failed"},
+		{&dashboardStageError{"read_dashboard", &haWSCallError{Code: "unauthorized", Message: "sensitive"}}, "read_dashboard", "access_denied"},
+		{reconcileManagedDashboard(context.Background(), nil, haDashboardInstallOptions{SupervisorToken: "private"}), "target_discovery", "no_verified_targets"},
+	} {
+		stage, reason := dashboardFailureDetail(tc.err)
+		if stage != tc.stage || reason != tc.reason {
+			t.Errorf("want %s %s got %s %s", tc.stage, tc.reason, stage, reason)
+		}
 	}
 }

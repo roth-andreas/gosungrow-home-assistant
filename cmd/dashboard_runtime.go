@@ -2,8 +2,10 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
+	"net"
 	"os"
 	"strconv"
 	"strings"
@@ -13,11 +15,50 @@ import (
 	"github.com/roth-andreas/gosungrow-home-assistant/iSolarCloud"
 )
 
+var errDashboardDenied = errors.New("Home Assistant authentication denied")
+
+type dashboardStageError struct {
+	stage string
+	cause error
+}
+
+func (e *dashboardStageError) Error() string { return e.cause.Error() }
+func (e *dashboardStageError) Unwrap() error { return e.cause }
+
+// Only locally defined codes may cross the runtime log boundary.
+func dashboardFailureDetail(err error) (string, string) {
+	stage := "unknown"
+	var failure *dashboardStageError
+	if errors.As(err, &failure) {
+		stage = failure.stage
+	}
+	var ws *haWSCallError
+	var network net.Error
+	switch {
+	case errors.Is(err, errDashboardDenied) || (errors.As(err, &ws) && (ws.IsCode("unauthorized") || ws.IsCode("forbidden"))):
+		return stage, "access_denied"
+	case errors.As(err, &network):
+		return stage, "connection_failed"
+	}
+	switch stage {
+	case "target_discovery":
+		return stage, "no_verified_targets"
+	case "discovery":
+		return "target_discovery", "incomplete_discovery"
+	case "save_dashboard", "save_state":
+		return stage, "save_failed"
+	case "update_dashboard":
+		return stage, "update_failed"
+	}
+	return stage, "unknown"
+}
+
 type dashboardCoordinator struct {
-	mu      sync.RWMutex
-	targets []haDashboardTarget
-	updates chan struct{}
-	changes chan struct{}
+	incomplete bool
+	mu         sync.RWMutex
+	targets    []haDashboardTarget
+	updates    chan struct{}
+	changes    chan struct{}
 }
 
 type dashboardRuntimeTimer struct {
@@ -45,9 +86,11 @@ func copyDashboardTargets(targets []haDashboardTarget) []haDashboardTarget {
 	return ret
 }
 
-func (c *dashboardCoordinator) updateTargets(targets []haDashboardTarget) {
+func (c *dashboardCoordinator) updateTargets(targets []haDashboardTarget, incomplete bool) {
+
 	c.mu.Lock()
 	c.targets = copyDashboardTargets(targets)
+	c.incomplete = incomplete
 	c.mu.Unlock()
 	select {
 	case c.updates <- struct{}{}:
@@ -109,7 +152,7 @@ func (c *CmdMqtt) startDashboardRuntime(ctx context.Context) func() {
 		c.log.Info("Managed dashboard configuration: %s. MQTT will continue.\n", err)
 		return func() {}
 	}
-	runtime := &dashboardCoordinator{targets: copyDashboardTargets(c.dashboardTargets), updates: make(chan struct{}, 1), changes: make(chan struct{}, 1)}
+	runtime := &dashboardCoordinator{incomplete: c.dashboardDiscoveryIncomplete, targets: copyDashboardTargets(c.dashboardTargets), updates: make(chan struct{}, 1), changes: make(chan struct{}, 1)}
 	c.dashboardRuntime = runtime
 	workerCtx, cancel := context.WithCancel(ctx)
 	var workers sync.WaitGroup
@@ -119,11 +162,12 @@ func (c *CmdMqtt) startDashboardRuntime(ctx context.Context) func() {
 		class := iSolarCloud.ClassifyFailure(err)
 		action := "automatic dashboard recovery remains independent of MQTT and cloud login"
 		if class == iSolarCloud.FailureClassNonRecoverable {
-			action = "check Home Assistant permissions, dashboard ownership, and local asset configuration"
+			action = "check the reported dashboard stage"
 		} else if class == iSolarCloud.FailureClassOperatorActionRequired {
 			action = dashboardCoreRestartAction
 		}
-		c.log.Info("Managed dashboard %s failed: class=%s action=%s; MQTT will continue.\n", stage, class, action)
+		phase, reason := dashboardFailureDetail(err)
+		c.log.Info("Managed dashboard %s failed: class=%s stage=%s reason=%s action=%s; MQTT will continue.\n", stage, class, phase, reason, action)
 	}
 	go func() {
 		defer workers.Done()
@@ -137,7 +181,13 @@ func (c *CmdMqtt) startDashboardRuntime(ctx context.Context) func() {
 			if available {
 				attemptOptions.DiagnosticContext = "availability"
 			}
-			return reconcileManagedDashboard(workerCtx, runtime.snapshotTargets(), attemptOptions)
+			runtime.mu.RLock()
+			targets, incomplete := copyDashboardTargets(runtime.targets), runtime.incomplete
+			runtime.mu.RUnlock()
+			if len(targets) == 0 && incomplete {
+				return &dashboardStageError{"discovery", errors.New("dashboard target discovery incomplete")}
+			}
+			return reconcileManagedDashboard(workerCtx, targets, attemptOptions)
 		}, func(err error) { logFailure("reconciliation", err) })
 	}()
 	return func() {
