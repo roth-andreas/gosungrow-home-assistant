@@ -12,6 +12,9 @@ The specification is authoritative; this map helps locate derived artifacts.
 | REQ-RES-004, REQ-RES-023 | Resolver tests under REQ-ACC-117, 123 and 124 cover plant priority, registry identity and regional parity. |
 | REQ-SRC-031, REQ-SRC-033 | Mapping and reconciliation tests under REQ-ACC-117–118 and 121–122 cover legacy records, manual choices, pinned defaults and recommendation adoption. |
 | REQ-CARD-004–005 | Browser tests under REQ-ACC-118–121 and 124 cover provenance, shared direct bindings, freshness and formula fallback. |
+| REQ-DOM-015, REQ-DATA-029, REQ-RES-023, REQ-CARD-020 | REQ-ACC-125–126 require resolver and browser checks for signed plant totals, SOC, direction conflicts and fallback. |
+| REQ-SRC-005, REQ-SRC-007, REQ-SRC-033 | REQ-ACC-127 requires resolver and reconciliation checks for directional exclusions, automatic correction and manual preservation. |
+| REQ-MQTT-027, REQ-DASH-043–046, REQ-XCUT-024 | REQ-ACC-128 requires MQTT and dashboard recovery checks for inventory handoff and incomplete coverage. |
 
 ## Regional compatibility and plant measurements
 

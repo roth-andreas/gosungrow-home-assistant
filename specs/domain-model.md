@@ -25,7 +25,7 @@ Scope: Identifiers, devices, measurements, periods, and energy meanings
 |---|---|---|---|
 | `pv_power` | total current solar production | power | source |
 | `load_power` | current home/load consumption | power | sink |
-| `grid_power` | net grid exchange | power | import positive, export negative when synthesized |
+| `grid_power` | net grid exchange | power | import positive, export negative for dashboard totals |
 | `battery_power` | net battery flow | power | legacy virtual convention: discharge negative, otherwise charge positive |
 | `pv_to_load_power` | current solar supplied directly to load | power | PV → load |
 | `pv_to_battery_power` | current solar charging battery | power | PV → battery |
@@ -45,7 +45,7 @@ Scope: Identifiers, devices, measurements, periods, and energy meanings
 - **REQ-DOM-012** — Direct solar consumption MUST NOT be inferred from an arbitrary consumption or production sensor.
 - **REQ-DOM-013** — A single inverter value MUST NOT silently represent plant production when multiple inverter-like devices make it incomplete.
 - **REQ-DOM-014** — Physical validation MUST flag direct solar consumption materially above solar production, using relative tolerance `5%` and absolute tolerance `0.1` in the entities' compatible energy unit.
-- **REQ-DOM-015** — The live flow card's displayed battery node uses the presentation convention discharge positive and charge negative, derived from directional flows. The published legacy `battery_power` virtual point retains the opposite sign convention specified in [data-normalization.md](data-normalization.md); consumers MUST NOT silently assume the two conventions are identical.
+- **REQ-DOM-015** — Dashboard battery totals use discharge positive and charge negative. In every region, interpret plant `charging_discharging_power_map` in this convention and `power_grid_power_map` as import positive and export negative. For simultaneous readings in common units the reference balance is home = PV + grid + battery. This balance MUST NOT supply missing measurements or individual routes. The published legacy `battery_power` virtual point retains the opposite sign convention specified in [data-normalization.md](data-normalization.md); consumers MUST NOT silently assume the two conventions are identical.
 - **REQ-DOM-016** — Plant-scoped `pv_power` MUST represent one canonical total for the plant. Its measurement basis is, in order, a native plant total, a complete AC producer-leaf aggregate, or a complete DC producer-leaf aggregate. Contributors MUST use one basis consistently; a device-scoped value MUST NOT represent the plant total when multiple producer devices make it incomplete.
 - **REQ-DOM-017** — Grid-meter, grid-channel, and grid-phase measurements MUST NOT represent plant PV production merely because their units or current values appear compatible. Taking absolute values, reversing signs, or summing grid phases MUST NOT establish PV production.
 
