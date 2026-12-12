@@ -5,6 +5,23 @@ Scope: Current implementation and verification ownership
 
 The specification is authoritative; this map helps locate derived artifacts.
 
+## Dashboard source priority and provenance
+
+| Requirements | Verification |
+|---|---|
+| REQ-RES-004, REQ-RES-023 | Resolver tests under REQ-ACC-117, 123 and 124 cover plant priority, registry identity and regional parity. |
+| REQ-SRC-031, REQ-SRC-033 | Mapping and reconciliation tests under REQ-ACC-117–118 and 121–122 cover legacy records, manual choices, pinned defaults and recommendation adoption. |
+| REQ-CARD-004–005 | Browser tests under REQ-ACC-118–121 and 124 cover provenance, shared direct bindings, freshness and formula fallback. |
+
+## Regional compatibility and plant measurements
+
+| Requirements | Verification |
+|---|---|
+| REQ-API-039, REQ-DATA-027–029, REQ-MQTT-029 | API decoding and MQTT tests under REQ-ACC-106–110, 113–114 and 116 cover both inverter formats, source ownership, units, scale, filters and regional parity. |
+| REQ-DATA-022–024, REQ-MQTT-021 | Plant aggregation and publication tests under REQ-ACC-111 cover native precedence, missing topology and attempt isolation. |
+| REQ-RES-023, REQ-SRC-033, REQ-CARD-004–005 | Dashboard resolution and browser tests under REQ-ACC-067, 112–114 and 116 cover direct readings, direction safety, manual selection and fallback. |
+| REQ-DASH-047 | Dashboard runtime tests under REQ-ACC-115 cover sanitized attribution and MQTT continuity. |
+
 ## Plant-detail collection
 
 | Requirements | Required follow-up evidence and ownership |

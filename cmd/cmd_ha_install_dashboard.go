@@ -337,14 +337,22 @@ func reconcileManagedDashboard(parent context.Context, targets []haDashboardTarg
 	return reconcileManagedDashboardWithAssetRoots(parent, targets, opts, assetRoots)
 }
 
-func reconcileManagedDashboardWithAssetRoots(parent context.Context, targets []haDashboardTarget, opts haDashboardInstallOptions, assetRoots []string) error {
+func reconcileManagedDashboardWithAssetRoots(parent context.Context, targets []haDashboardTarget, opts haDashboardInstallOptions, assetRoots []string) (failure error) {
+	stage := "configuration"
+	defer func() {
+		if failure != nil {
+			failure = &dashboardStageError{stage, failure}
+		}
+	}()
 	if strings.TrimSpace(opts.SupervisorToken) == "" {
 		return fmt.Errorf("SUPERVISOR_TOKEN is not set; configure Home Assistant access for managed dashboards")
 	}
+	stage = "target_discovery"
 	if len(targets) == 0 && opts.discovery == nil {
 		return fmt.Errorf("no discovered dashboard targets are available yet")
 	}
 
+	stage = "load_state"
 	statePath := dashboardStatePath()
 	state, err := loadDashboardState(statePath)
 	if err != nil {
@@ -364,6 +372,7 @@ func reconcileManagedDashboardWithAssetRoots(parent context.Context, targets []h
 		managedState = state
 	}
 	if opts.discovery != nil {
+		stage = "discovery"
 		selection = opts.discovery.selectTargets(managedState)
 		awaitingSavedViews = selection.keepViews
 		defer func() {
@@ -375,6 +384,7 @@ func reconcileManagedDashboardWithAssetRoots(parent context.Context, targets []h
 		if selection.reason == dashboardCoverageIncomplete {
 			return fmt.Errorf("%s", selection.reason)
 		}
+		stage = "target_discovery"
 		targets = selection.targets
 		if len(targets) == 0 {
 			return fmt.Errorf("no Sungrow devices with a valid ps_key were discovered")
@@ -388,12 +398,14 @@ func reconcileManagedDashboardWithAssetRoots(parent context.Context, targets []h
 	ctx, cancel := context.WithTimeout(parent, 45*time.Second)
 	defer cancel()
 
+	stage = "connection"
 	client, err := newHAWSClient(ctx, opts.HomeAssistantWSURL, opts.SupervisorToken)
 	if err != nil {
 		return err
 	}
 	defer client.Close()
 
+	stage = "localization"
 	preferredLanguage := strings.TrimSpace(opts.Language)
 	if preferredLanguage == "" || strings.EqualFold(preferredLanguage, "auto") {
 		preferredLanguage = client.GetPreferredLanguage(ctx)
@@ -403,6 +415,7 @@ func reconcileManagedDashboardWithAssetRoots(parent context.Context, targets []h
 		return err
 	}
 
+	stage = "read_dashboard"
 	currentConfig, err := client.GetConfig(ctx, opts.DashboardURLPath)
 	if err != nil {
 		wsErr, ok := err.(*haWSCallError)
@@ -412,6 +425,7 @@ func reconcileManagedDashboardWithAssetRoots(parent context.Context, targets []h
 		currentConfig = nil
 	}
 
+	stage = "render"
 	templatePath := filepath.Join(opts.AssetDir, dashboardTemplateFile)
 	config, err := renderDashboardConfig(templatePath, opts.DashboardTitle, targets, localeBundle)
 	if err != nil {
@@ -452,7 +466,7 @@ func reconcileManagedDashboardWithAssetRoots(parent context.Context, targets []h
 			states = enrichDashboardStatesWithRegistry(states, registry)
 			diagnostics.SourceRegistryAvailable = true
 		} else {
-			fmt.Printf("Managed dashboard could not load the Home Assistant entity registry; canonical matching will use conservative fallbacks: %s\n", registryErr)
+			fmt.Printf("Managed dashboard could not load the Home Assistant entity registry; canonical matching will use conservative fallbacks\n")
 		}
 		diagnostics.HAStatesLoaded = len(states)
 		diagnostics.GoSungrowStatesFound = countDashboardGoSungrowStates(states)
@@ -466,6 +480,7 @@ func reconcileManagedDashboardWithAssetRoots(parent context.Context, targets []h
 	if state != nil {
 		persistedOverrides = state.SourceOverrides
 	}
+	stage = "source_mapping"
 	config, sourceOverrides, remapReport := composeDashboardSources(config, currentConfig, persistedOverrides, targets, states, opts.DashboardURLPath, localeBundle)
 	if remapReport.SourcePolicyError != nil {
 		return fmt.Errorf("compose dashboard source policies: %w", remapReport.SourcePolicyError)
@@ -476,11 +491,13 @@ func reconcileManagedDashboardWithAssetRoots(parent context.Context, targets []h
 	diagnostics.UnresolvedRefs = remapReport.Unresolved
 	diagnostics.MetricTraces = remapReport.Traces
 
+	stage = "dashboard_metadata"
 	metadata, err := client.ListDashboards(ctx)
 	if err != nil {
 		return err
 	}
 
+	stage = "ownership"
 	var existing *haDashboardMetadata
 	for _, entry := range metadata {
 		if entry.URLPath == opts.DashboardURLPath {
@@ -516,6 +533,7 @@ func reconcileManagedDashboardWithAssetRoots(parent context.Context, targets []h
 
 	// Ownership and the complete desired dashboard are established before any
 	// filesystem, resource-registry, or dashboard mutation.
+	stage = "asset_install"
 	resourceURL, assetHash, err := installDashboardCardAsset(opts.AssetDir, assetRoots)
 	if err != nil {
 		fmt.Printf("Dashboard asset lifecycle: phase=stage-failed hash=none url=none http_route=unknown http_status=0 mime=unknown resource_action=none dashboard_mode=unknown rollback=not-required cleanup=not-run error=%q\n", err.Error())
@@ -539,6 +557,7 @@ func reconcileManagedDashboardWithAssetRoots(parent context.Context, targets []h
 	diagnostics.AssetURL = resourceURL
 	diagnostics.AssetHash = assetHash
 
+	stage = "asset_activation"
 	assetVerification, activationErr := verifyDashboardCardAsset(ctx, opts.HomeAssistantWSURL, opts.SupervisorToken, resourceURL, assetHash)
 	diagnostics.AssetHTTPRoute = assetVerification.Route
 	diagnostics.AssetMetadataStatus = assetVerification.MetadataStatus
@@ -592,11 +611,12 @@ func reconcileManagedDashboardWithAssetRoots(parent context.Context, targets []h
 		config = fallbackConfig
 		diagnostics.DashboardMode = dashboardAssetModeFallback
 		diagnostics.AssetPhase = "native-fallback"
-		fmt.Printf("Managed dashboard asset activation failed; installing the native fallback: %v\n", activationErr)
+		fmt.Printf("Managed dashboard asset activation failed; installing the native fallback\n")
 	} else {
 		diagnostics.DashboardMode = dashboardAssetModeEnhanced
 	}
 
+	stage = "update_dashboard"
 	dashboardCreated := false
 	if exists {
 		if err := client.UpdateDashboard(ctx, existing.ID, opts); err != nil {
@@ -614,6 +634,7 @@ func reconcileManagedDashboardWithAssetRoots(parent context.Context, targets []h
 		dashboardCreated = true
 	}
 
+	stage = "prepare_save"
 	desiredHash, err := hashCanonicalJSON(config)
 	if err != nil {
 		return rollbackDashboardInstall(ctx, client, opts.DashboardURLPath, dashboardCreated, currentConfig, resourceChange, err, &diagnostics)
@@ -628,6 +649,7 @@ func reconcileManagedDashboardWithAssetRoots(parent context.Context, targets []h
 	diagnostics.DashboardSaveReason = dashboardSaveReason(shouldSaveConfig, currentConfig == nil, currentHash != desiredHash, opts.ForceUpdate)
 	if shouldSaveConfig {
 		if currentConfig != nil {
+			stage = "check_saved_dashboard"
 			if err := verifyDashboardConfigSnapshot(ctx, client, opts.DashboardURLPath, currentConfig); err != nil {
 				// No config was written by this attempt. Restoring our older
 				// snapshot here would overwrite the concurrent user's choice.
@@ -637,10 +659,12 @@ func reconcileManagedDashboardWithAssetRoots(parent context.Context, targets []h
 				return err
 			}
 		}
+		stage = "save_dashboard"
 		if err := client.SaveConfig(ctx, opts.DashboardURLPath, config); err != nil {
 			return rollbackDashboardInstall(ctx, client, opts.DashboardURLPath, dashboardCreated, currentConfig, resourceChange, fmt.Errorf("save managed dashboard: %w", err), &diagnostics)
 		}
 	}
+	stage = "verify_dashboard"
 	verifiedConfig, err := client.GetConfig(ctx, opts.DashboardURLPath)
 	if err != nil {
 		return rollbackDashboardInstall(ctx, client, opts.DashboardURLPath, dashboardCreated, currentConfig, resourceChange, fmt.Errorf("re-read managed dashboard: %w", err), &diagnostics)
@@ -654,6 +678,7 @@ func reconcileManagedDashboardWithAssetRoots(parent context.Context, targets []h
 	}
 
 	if resourceChange != nil && diagnostics.DashboardMode == dashboardAssetModeEnhanced {
+		stage = "resource_cleanup"
 		if err := client.RemoveDuplicateManagedResources(ctx, resourceChange.Canonical.ID); err != nil {
 			return rollbackDashboardInstall(ctx, client, opts.DashboardURLPath, dashboardCreated, currentConfig, resourceChange, fmt.Errorf("clean duplicate managed resources: %w", err), &diagnostics)
 		}
@@ -665,6 +690,7 @@ func reconcileManagedDashboardWithAssetRoots(parent context.Context, targets []h
 		activeURL, activeHash = "", ""
 	}
 
+	stage = "save_state"
 	if err := saveDashboardState(statePath, &haDashboardState{
 		DashboardURLPath:       opts.DashboardURLPath,
 		DashboardHash:          desiredHash,
@@ -683,6 +709,7 @@ func reconcileManagedDashboardWithAssetRoots(parent context.Context, targets []h
 	}
 	diagnostics.AssetPhase = "committed"
 	diagnostics.RollbackResult = dashboardDiagnosticDefault(diagnostics.RollbackResult, "not required")
+	stage = "asset_cleanup"
 	if err := cleanupDashboardAssetFiles(assetRoots, activeHash, previousAssetHash); err != nil {
 		diagnostics.CleanupResult = "failed: " + err.Error()
 		return err
@@ -1693,8 +1720,11 @@ func (c *haWSClient) authenticate(token string) error {
 	if err := c.readJSON(&authResponse); err != nil {
 		return err
 	}
+	if authResponse.Type == "auth_invalid" {
+		return errDashboardDenied
+	}
 	if authResponse.Type != "auth_ok" {
-		return fmt.Errorf("home assistant websocket authentication failed: %s", authResponse.Message)
+		return fmt.Errorf("unexpected Home Assistant authentication response")
 	}
 	return nil
 }

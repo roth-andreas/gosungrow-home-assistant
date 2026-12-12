@@ -658,9 +658,20 @@ func (c *CmdMqtt) collectAndPublishBatch(batch mqttEndpointBatch, newDay bool, c
 		if c.log.IsDebug() {
 			capture.add(c, result.Response.Data)
 		}
-		if result.EndPointName.String() == "queryDeviceList" {
-			if err := c.publishPlantPVPower(&result.Response.Data, newDay); err != nil {
+		switch result.EndPointName.String() {
+		case "queryDeviceList":
+			id := queryDeviceList.Assert(result.Response.Data.EndPoint).Request.PsId.String()
+			details := data.Results["getPsDetail/"+id].Response.Data
+			if err := c.publishPlantSnapshot(&result.Response.Data, id, details, newDay); err != nil {
 				return err
+			}
+		case "getPsDetail":
+			id := strings.TrimPrefix(key, "getPsDetail/")
+			if _, hasQuery := data.Results["queryDeviceList/"+id]; !hasQuery {
+				empty := api.NewDataMap()
+				if err := c.publishPlantSnapshot(&empty, id, result.Response.Data, newDay); err != nil {
+					return err
+				}
 			}
 		}
 		if err := c.Update(result.EndPointName.String(), result.Response.Data, newDay); err != nil {
@@ -690,7 +701,9 @@ func (c *CmdMqtt) refreshPlantTopologies(devices getDeviceList.Devices) {
 	}
 	// An incomplete tree discovery must not replace the dashboard's target set.
 	if err == nil && !c.treeDiscovery.HasDenials() {
-		if targets, targetErr := discoverDashboardTargetsFromTrees(trees); targetErr == nil {
+		targets, targetErr := discoverDashboardTargetsFromTrees(trees)
+
+		if targetErr == nil {
 			c.dashboardTargets = targets
 		}
 	}
@@ -803,13 +816,16 @@ func (c *CmdMqtt) publishPlantPVPower(data *api.DataMap, newDay bool) error {
 		return nil
 	}
 	endpoint := queryDeviceList.Assert(data.EndPoint)
-	psID := endpoint.Request.PsId.String()
+	return c.publishPlantSnapshot(data, endpoint.Request.PsId.String(), api.DataMap{}, newDay)
+}
+func (c *CmdMqtt) publishPlantSnapshot(data *api.DataMap, psID string, details api.DataMap, newDay bool) error {
 	topology := c.plantTopologies[psID]
 	topology.PsID = psID
 	if inventory, ok := c.plantInventories[psID]; ok {
 		topology.Inventory = inventory
 	}
-	result := iSolarCloud.AddCanonicalPlantPVPower(data, topology)
+	detail := details.Map["virtual."+psID+".pv_power_map"].GetEntry(api.LastEntry)
+	result := iSolarCloud.AddPlantPVWithDetail(data, topology, detail)
 	outcome, reason := "suppressed", result.Reason
 	receipt := c.Client.SensorPublicationReceipt(cmdHassio.EntityConfig{FullId: "virtual." + psID + ".pv_power"})
 	var err error

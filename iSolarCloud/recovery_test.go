@@ -609,7 +609,7 @@ func TestDetailMapping(t *testing.T) {
 	}
 	dm := ep.PlantData(func(key string) bool { return key == "100_14_1_1" || key == "100_14_1_3" })
 	dm.ProcessMap()
-	want := map[string]float64{"virtual.100.p83102": 2.6, "virtual.100.p83119": 0, "virtual.100_14_1_1.p13141": 0, "getPsDetail.100.p83102": 2.6, "getPsDetail.100.p83119": 0, "getPsDetail.100.storage_inverter_data.100_14_1_1.p13141": 0}
+	want := map[string]float64{"virtual.100.load_power_map": 0.184, "virtual.100.p83102": 2.6, "virtual.100.p83119": 0, "virtual.100_14_1_1.p13141": 0, "getPsDetail.100.p83102": 2.6, "getPsDetail.100.p83119": 0, "getPsDetail.100.storage_inverter_data.100_14_1_1.p13141": 0}
 	if len(dm.Map) != len(want) {
 		t.Errorf("unexpected keys: %v", dm.Sort())
 	}
@@ -623,5 +623,47 @@ func TestDetailMapping(t *testing.T) {
 		if src.Endpoint != detail.EndPointName || src.PsID != "100" || (src.PointID == "p13141" && src.PsKey != "100_14_1_1") {
 			t.Errorf("source %+v", src)
 		}
+	}
+}
+
+func TestRegionalDetailMeasurements(t *testing.T) {
+	const payload = `{"result_data":{
+ "pv_power_map":{"unit":"W","value":"89"},"load_power_map":{"unit":"W","value":"91"},
+ "power_grid_power_map":{"unit":"W","value":"2"},"charging_discharging_power_map":{"unit":"W","value":"0"},
+ "battery_level_percent":"2","p83081_map":{"value":84,"unit":"W"},"p83128_map":{"value":2,"unit":"W"},
+ "storage_inverter_base_data":[{"ps_key":"site_x_14_1","p13141":0.022,"p13119":50,"p13119_unit":"W","p13126":0,"p13126_unit":"W","p13121":1,"p13121_unit":"W"}],
+ "storage_inverter_data":[{"ps_key":"site_x_14_1","p13119_map":{"value":0.05,"unit":"kW"},"p13121_map":{"value":2,"unit":"W"}}]}}`
+	for _, gateway := range []string{"gateway.isolarcloud.eu", "augateway.isolarcloud.com", "gateway.isolarcloud.com", "gateway.isolarcloud.com.hk", "gateway.isolarcloud.com.cn", "gateway.isolarcloud.in"} {
+		var web api.Web
+		web.SetUrl("https://" + gateway)
+		ep := detail.Init(web)
+		ep.Request.RequestData = detail.NewRequest("site_x", 5)
+		ep = detail.Assert(ep.SetResponse([]byte(payload)))
+		dm := ep.PlantData(func(key string) bool { return key == "site_x_14_1" })
+		dm.ProcessMap()
+		for path, want := range map[string]float64{"site_x.pv_power_map": .089, "site_x.load_power_map": .091, "site_x.power_grid_power_map": .002, "site_x.charging_discharging_power_map": 0, "site_x.battery_level_percent": 2, "site_x_14_1.p13119": .05, "site_x_14_1.p13126": 0} {
+			e := dm.Map["virtual."+path].GetEntry(0)
+			if e == nil || !e.Value.Valid || e.Value.Value() != want {
+				t.Fatalf("%s %s want %v got %v keys %v", gateway, path, want, e, dm.Sort())
+			}
+		}
+		if len(dm.Map) != 9 {
+			t.Fatal(dm.Sort())
+		}
+	}
+}
+
+func TestDetailDevicePrecedence(t *testing.T) {
+	ep := detail.Init(api.Web{})
+	ep.Request.RequestData = detail.NewRequest("100", 5)
+	ep = detail.Assert(ep.SetResponse([]byte(`{"result_data":{"storage_inverter_data":[{"ps_key":"100_14_1","p13119_map":{"value":15,"unit":"W"}}]}}`)))
+	dm := ep.PlantData(func(string) bool { return true })
+	dm.ProcessMap()
+	query := api.NewDataMap()
+	key := "virtual.100_14_1.p13119"
+	query.Map[key] = dm.Map[key]
+	preferDeviceReadings(dm, query)
+	if len(dm.Map) != 0 || query.Map[key] == nil {
+		t.Fatalf("duplicates %v", dm.Sort())
 	}
 }

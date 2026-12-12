@@ -333,6 +333,11 @@ func usableMeasurements(entries []*api.DataEntry) ([]*api.DataEntry, map[string]
 
 // AddCanonicalPlantPVPower evaluates one plant-scoped collection snapshot.
 func AddCanonicalPlantPVPower(data *api.DataMap, topology PlantTopology) PlantPVPowerResult {
+	return AddPlantPVWithDetail(data, topology, nil)
+}
+
+// AddPlantPVWithDetail keeps the native detail fallback separate from device contributors.
+func AddPlantPVWithDetail(data *api.DataMap, topology PlantTopology, detail *api.DataEntry) PlantPVPowerResult {
 	result := PlantPVPowerResult{Source: "none", Reason: "inventory_unavailable"}
 	if data == nil || topology.PsID == "" {
 		return result
@@ -395,6 +400,14 @@ func AddCanonicalPlantPVPower(data *api.DataMap, topology PlantTopology) PlantPV
 	if len(result.Records) > 100 {
 		result.OmittedRecords = len(result.Records) - 100
 		result.Records = result.Records[:100]
+	}
+	if native == nil && detail != nil && detail.Current != nil {
+		src := detail.Current.Source
+		if src.Endpoint == "AppService.getPsDetailWithPsType" && src.PsID == topology.PsID && src.PsKey == "" && src.PointID == "pv_power_map" && !src.Derived {
+			if kw, valid := plantPowerKilowatts(detail); valid {
+				native = &plantPowerCandidate{entry: detail, value: kw, valid: true}
+			}
+		}
 	}
 	if native != nil {
 		addPlantPVPowerEntry(data, topology.PsID, native.entry, native.value)

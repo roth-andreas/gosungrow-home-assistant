@@ -263,13 +263,17 @@ func resolveDashboardMetricEntityWithTrace(target haDashboardTarget, metric stri
 		return trace.Resolved, trace
 	}
 
+	if metric == "load_power" {
+		if match := dashboardSemanticRecommendation(target, metric, states, singleTarget); match.Confident {
+			trace.Resolved, trace.Source, trace.Reason, trace.Candidates = match.Entity, "plant-direct", match.Reason, match.Candidates
+			return trace.Resolved, trace
+		}
+	}
 	legacy := []string{
 		"sensor.gosungrow_virtual_" + psKey + "_" + metric,
 		"sensor.gosungrow_virtual_" + psID + "_" + metric,
 	}
-	if metric == "pv_power" {
-		legacy[0], legacy[1] = legacy[1], legacy[0]
-	}
+
 	for _, candidate := range legacy {
 		state, ok := stateByID[candidate]
 		if ok && dashboardStateMatchesMetricKind(state, profile) && !dashboardPVForbidden(state, metric) {
@@ -393,6 +397,9 @@ func dashboardRejectedMetricCandidate(target haDashboardTarget, metric string, p
 }
 
 func dashboardScoreMetricCandidate(target haDashboardTarget, metric string, profile dashboardMetricProfile, state haState, singleTarget bool) (string, int, string, bool) {
+	if reservedPlantDetail(state) {
+		return "", 0, "plant detail requires registry verification", false
+	}
 	if dashboardPVForbidden(state, metric) {
 		return state.EntityID, 0, "grid or phase power is not PV", false
 	}

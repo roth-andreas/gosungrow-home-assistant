@@ -193,6 +193,33 @@ test("source changes discard stale recorder responses and capture the requested 
   assert.equal(JSON.stringify(card._statsCache).includes("999"), false);
 });
 
+test("plant totals precede complete automatic formulas only while eligible", () => {
+  const card = new FlowCard();
+  const entity = "sensor.renamed";
+  const policy = { entity_id: entity, selection_origin: "automatic", verification: "verified", display_decision: "normal", reason: "verified" };
+  const state = { state: "91", last_updated: new Date().toISOString(), attributes: { unit_of_measurement: "W" } };
+  card._config = { entities: { load_power: entity }, source_policy: { mapping_id: "site", metrics: { load_power: policy } } };
+  card._hass = { states: { [entity]: state } };
+  const route = (numericValue) => ({ numericValue, unit: "W", available: true });
+  const flows = { pv_to_load_power: route(89), grid_to_load_power: route(0), battery_to_load_power: route(0) };
+  const home = () => card._nodeDisplays(flows).home.numericValue;
+  assert.equal(home(), 89);
+  policy.source_kind = "plant_direct";
+  assert.equal(home(), 91);
+  state.state = "0";
+  assert.equal(home(), 0);
+  state.last_updated = new Date(Date.now() - 3600000).toISOString();
+  assert.equal(home(), 89);
+  state.last_updated = new Date().toISOString();
+  assert.equal(home(), 0);
+  policy.source_kind = "device";
+  assert.equal(home(), 89);
+  policy.selection_origin = "manual";
+  assert.equal(home(), 0);
+  state.state = "unavailable";
+  assert.equal(card._nodeDisplays(flows).home.available, false);
+});
+
 test("partial directional flows use only a verified direct fallback, including genuine zero", () => {
   const card = new FlowCard();
   card._config = { entities: { solar_power: "sensor.plant_pv", pv_to_load_power: "sensor.one_flow" }, source_policy: { mapping_id: "source-test", metrics: { pv_power: { entity_id: "sensor.plant_pv", selection_origin: "automatic", verification: "verified", display_decision: "normal", reason: "Source meaning verified" } } } };

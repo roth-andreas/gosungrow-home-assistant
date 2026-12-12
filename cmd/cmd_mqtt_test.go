@@ -1098,7 +1098,7 @@ func TestMQTTTreeDenialPreservesVerifiedPublicationAcrossStartupAndScheduledSync
 	c := f.command
 	const deniedKey, healthyKey = "100_55_1_1", "200_55_1_1"
 	const healthyRow = `{"ps_id":"200","ps_key":"200_55_1_1","device_type":55,"uuid":2,"point_data":[{"point_id":"p24","point_name":"Active Power","value":0.2,"unit":"kW"},{"point_id":"fallback_missing","value":3}]}`
-	var treeCalls, deviceCalls, attrsCalls int
+	var treeCalls, deviceCalls, attrsCalls, detailCalls int
 	var scheduled bool
 	f.denyRequest = func(r *http.Request) bool {
 		if filepath.Base(r.URL.Path) == "getPsTreeMenu" {
@@ -1110,10 +1110,14 @@ func TestMQTTTreeDenialPreservesVerifiedPublicationAcrossStartupAndScheduledSync
 	f.resultData = func(endpoint, result string) string {
 		switch endpoint {
 		case "getPsDetailWithPsType":
-			if scheduled {
-				return `{"p83102_map":{"value":"2.7","unit":"kWh"}}`
+			detailCalls++
+			if detailCalls%2 == 0 {
+				return "{}"
 			}
-			return `{"p83102_map":{"value":"2.6","unit":"kWh"}}`
+			if scheduled {
+				return `{"pv_power_map":{"unit":"W","value":"89"},"p83102_map":{"value":"2.7","unit":"kWh"}}`
+			}
+			return `{"pv_power_map":{"unit":"W","value":"89"},"p83102_map":{"value":"2.6","unit":"kWh"}}`
 		case "getPsList":
 			return `{"pageList":[{"ps_id":"100"},{"ps_id":"200"}]}`
 		case "getDeviceList":
@@ -1207,7 +1211,8 @@ func TestMQTTTreeDenialPreservesVerifiedPublicationAcrossStartupAndScheduledSync
 	assertMQTTRetainedPoint(t, updates, "virtual-100-p83102", "kWh", "2.7")
 	assertMQTTRetainedPoint(t, updates, "virtual-"+deniedKey+"-p24", "kW", "3")
 	assertMQTTRetainedPoint(t, updates, "virtual-"+deniedKey+"-fallback_changed_unit", "A", "1")
-	assertNoMQTTPointMessages(t, updates, "virtual-100-pv_power", deniedKey+"-fallback_retained")
+	assertMQTTRetainedPoint(t, updates, "virtual-100-pv_power", "kW", "0.089")
+	assertNoMQTTPointMessages(t, updates, deniedKey+"-fallback_retained")
 	if !c.Client.LastRefresh.Equal(f.clock) || f.loginCalls != 1 || treeCalls != 2 || attrsCalls != 1 || f.collectionCalls != 4 {
 		t.Fatalf("scheduled sync did not maintain fallback: refresh=%s login=%d tree=%d attrs=%d telemetry=%d", c.Client.LastRefresh, f.loginCalls, treeCalls, attrsCalls, f.collectionCalls)
 	}

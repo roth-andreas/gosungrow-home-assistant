@@ -1,9 +1,12 @@
 package iSolarCloud
 
 import (
+	"math"
+
 	"github.com/roth-andreas/gosungrow-home-assistant/iSolarCloud/AppService/getDeviceList"
 	detail "github.com/roth-andreas/gosungrow-home-assistant/iSolarCloud/AppService/getPsDetailWithPsType"
 	"github.com/roth-andreas/gosungrow-home-assistant/iSolarCloud/AppService/getPsList"
+	"github.com/roth-andreas/gosungrow-home-assistant/iSolarCloud/api"
 	"github.com/roth-andreas/gosungrow-home-assistant/iSolarCloud/api/GoStruct/valueTypes"
 )
 
@@ -24,6 +27,15 @@ func (d *SunGrowData) SetMQTTPlants() (map[string]int64, error) {
 }
 
 func (d *SunGrowData) GetMQTTData(types map[string]int64, devices getDeviceList.Devices) error {
+	owners := make(map[string]string)
+	for _, device := range devices {
+		key := device.PsKey.Value()
+		if _, exists := owners[key]; exists {
+			owners[key] = ""
+			continue
+		}
+		owners[key] = device.PsId.String()
+	}
 	for _, name := range d.endPoints {
 		if name != "getPsDetail" {
 			if err := d.GetDataSingle(name); err != nil {
@@ -37,19 +49,52 @@ func (d *SunGrowData) GetMQTTData(types map[string]int64, devices getDeviceList.
 			if d.sunGrow.Error != nil {
 				return d.sunGrow.Error
 			}
-			counts := make(map[string]int)
-			for _, device := range devices {
-				if device.PsId.String() == id {
-					counts[device.PsKey.Value()]++
-				}
-			}
 			result := SunGrowDataResult{EndPointArea: ep.GetArea(), EndPointName: "getPsDetail", EndPoint: ep}
-			result.Response.Data = detail.Assert(ep).PlantData(func(key string) bool { return key != "" && counts[key] == 1 })
+			result.Response.Data = detail.Assert(ep).PlantData(func(key string) bool { return key != "" && owners[key] == id })
 			d.Results[name+"/"+id] = result
 		}
 		if err := d.Process(); err != nil {
 			return err
 		}
 	}
+	for _, plant := range d.Request.GetPSIDs() {
+		id := plant.String()
+		details, ok := d.Results["getPsDetail/"+id]
+		if !ok {
+			continue
+		}
+		query := d.Results["queryDeviceList/"+id]
+		preferDeviceReadings(details.Response.Data, query.Response.Data)
+	}
 	return nil
+}
+
+// Resolve duplicate device points before filtering, independently of endpoint order.
+func preferDeviceReadings(details, query api.DataMap) {
+	for path, entries := range details.Map {
+		e := entries.GetEntry(api.LastEntry)
+		if e == nil || e.Current == nil || e.Current.Source.PsKey == "" {
+			continue
+		}
+		src := e.Current.Source
+		virtual := "virtual." + src.PsKey + "." + src.PointID
+		other := query.Map[virtual].GetEntry(api.LastEntry)
+		if other == nil || other.Current == nil {
+			continue
+		}
+		q := other.Current.Source
+		if q.PsID != src.PsID || q.PsKey != src.PsKey || q.Derived {
+			continue
+		}
+		_, valid := plantPowerKilowatts(other)
+		if e.Value.Unit() == "%" {
+			n := other.Value.ValueFloat()
+			valid = q.NumericValid && other.Value.Valid && other.Value.Unit() == "%" && !math.IsNaN(n) && n >= 0 && n <= 100
+		}
+		if valid {
+			delete(details.Map, path)
+		} else {
+			delete(query.Map, virtual)
+		}
+	}
 }

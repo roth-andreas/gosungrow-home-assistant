@@ -10,6 +10,12 @@ Keep the existing `getPsDetail` entry in `mqtt_endpoints.json`. MQTT now request
 
 If iSolarCloud denies `getPsTreeMenu` during startup or session recovery, collection continues for verified readings. Device-derived PV totals and readings that require unavailable metadata can resume after successful rediscovery. A denial of the plant-detail request itself still fails the sync.
 
+The plant detail request can provide five plant sensors under `virtual.<ps_id>` across all regions. The fields are `pv_power_map`, `load_power_map`, `power_grid_power_map`, `charging_discharging_power_map` and `battery_level_percent`. Grid and battery power retain their reported signs. A verified plant PV reading can keep the existing PV total current even when tree discovery fails. Inverter readings without a verified unit and scale are skipped.
+
+For new automatic dashboard mappings, Live Flow and Power Balance prefer verified plant sources for PV and home consumption. Existing pinned defaults stay in place. Check Data Sources for recommendations and adopt a new source there if desired. A stale automatic plant reading can make Live Flow fall back to complete directional flows.
+
+If dashboard reconciliation fails, check `stage` and `reason` in the log. For example, `incomplete_discovery` means discovery did not complete, while `access_denied` indicates an explicit Home Assistant denial. MQTT continues independently.
+
 ## Before You Install
 
 This app requires MQTT.

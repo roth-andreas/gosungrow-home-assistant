@@ -726,3 +726,31 @@ func TestDashboardSourceCandidatesExcludeStaleAlternativesButKeepAutomatic(t *te
 		t.Fatalf("accepted stale override not preserved: %#v", preserved)
 	}
 }
+
+func TestPinnedLoadKeepsDeviceUntilPlantRecommendationAdopted(t *testing.T) {
+	target := haDashboardTarget{PsID: "100", PsKey: "100_14_1"}
+	id := dashboardSourceMappingID(target)
+	old := "sensor.gosungrow_virtual_100_14_1_load_power"
+	direct := "sensor.renamed_load"
+	states := []haState{
+		{EntityID: old, RegistryUniqueID: "GoSungrow-virtual-100_14_1-load_power", State: "89", Attributes: map[string]any{"unit_of_measurement": "W"}},
+		{EntityID: direct, RegistryUniqueID: plantDetailIdentity(target, "load_power"), State: "91", Attributes: map[string]any{"unit_of_measurement": "W"}},
+	}
+	config := map[string]any{"views": []any{
+		map[string]any{"path": "overview", "cards": []any{map[string]any{"type": "tile", "entity": old}}},
+		map[string]any{"path": "data-sources", "cards": []any{map[string]any{"type": dashboardSourceMappingCardType, "schema_version": 1, "mapping_id": target.PsKey}}},
+	}}
+	current := map[string]any{"views": []any{map[string]any{"cards": []any{map[string]any{"type": dashboardSourceMappingCardType, "schema_version": 1, "mapping_id": id, "pinned_defaults": map[string]any{"load_power": old}}}}}}
+	traces := []dashboardMetricTrace{{Metric: "load_power", TargetPsKey: target.PsKey, Placeholder: old, Resolved: direct}}
+	result, _, err := applyDashboardSourceMappings(config, current, nil, []haDashboardTarget{target}, states, traces, "gosungrow", defaultDashboardLocaleBundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	card := findDashboardSourceMappingCard(result, id)
+	if anyMapToStringMap(card["defaults"])["load_power"] != old || anyMapToStringMap(card["recommendations"])["load_power"] != direct {
+		t.Fatalf("defaults=%v recommendations=%v", card["defaults"], card["recommendations"])
+	}
+	if got := card["metrics"].([]any)[0].(map[string]any)["source_kind"]; got != "device" {
+		t.Fatal(got)
+	}
+}

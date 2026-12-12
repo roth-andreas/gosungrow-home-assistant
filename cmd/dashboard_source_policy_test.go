@@ -158,3 +158,42 @@ func TestSourcePolicyCompositionHasDeterministicNativeBindings(t *testing.T) {
 		baseline = hash
 	}
 }
+
+func TestPlantSourcePriorityAndIdentity(t *testing.T) {
+	target := haDashboardTarget{PsID: "100", PsKey: "100_14_1"}
+	now := time.Now()
+	state := func(entity, id string) haState {
+		return haState{EntityID: entity, RegistryUniqueID: id, RegistryObserved: true, State: "91", LastUpdated: now.Format(time.RFC3339), Attributes: map[string]any{"unit_of_measurement": "W"}}
+	}
+	for _, metric := range []string{"pv_power", "load_power"} {
+		device := state("sensor.gosungrow_virtual_100_14_1_"+metric, "GoSungrow-virtual-100_14_1-"+metric)
+		plant := state("sensor.renamed_2", "GoSungrow-virtual-100-"+metric+"_map")
+		states := []haState{device, plant}
+		if got := resolveDashboardMetricEntity(target, metric, states, nil, true); got != plant.EntityID {
+			t.Errorf("%s chose %q", metric, got)
+		}
+		if p := assessDashboardSource(target, metric, plant.EntityID, false, states, now); p.SourceKind != "plant_direct" || p.Verification != "verified" {
+			t.Errorf("direct %+v", p)
+		}
+		if metric == "pv_power" {
+			canonical := state("sensor.canonical", dashboardPlantPVUniqueID(target))
+			states = append(states, canonical)
+			if got := resolveDashboardMetricEntity(target, metric, states, nil, true); got != canonical.EntityID {
+				t.Error(got)
+			}
+			if p := assessDashboardSource(target, metric, canonical.EntityID, false, states, now); p.SourceKind != "plant_canonical" {
+				t.Error(p)
+			}
+		} else {
+			if p := assessDashboardSource(target, metric, device.EntityID, true, states, now); p.SourceKind != "device" || p.SelectionOrigin != "manual" {
+				t.Error(p)
+			}
+		}
+		for _, id := range []string{"", "GoSungrow-virtual-200-" + metric + "_map"} {
+			wrong := state("sensor.gosungrow_virtual_100_"+metric+"_map", id)
+			if got := resolveDashboardMetricEntity(target, metric, []haState{wrong}, nil, true); got != "" {
+				t.Errorf("unverified source %s", got)
+			}
+		}
+	}
+}
