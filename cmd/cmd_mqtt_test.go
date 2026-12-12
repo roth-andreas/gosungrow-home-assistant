@@ -1529,3 +1529,49 @@ func TestMQTTPlantDetailCompatibility(t *testing.T) {
 		t.Fatalf("missing value changed publication: calls=%d publications=%v", calls, f.broker.publications)
 	}
 }
+
+func TestDashboardRecoversDiscoveryAfterMetadataLogin(t *testing.T) {
+	f := newMQTTRecoveryFixture(t)
+	c := f.command
+	c.DashboardEnabled = true
+	devices, err := cmds.Api.SunGrow.GetDeviceList("100")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Client.SungrowDevices = devices
+	c.plantTopologies = make(map[string]iSolarCloud.PlantTopology)
+	oldTrees, oldPoints := mqttLoadPlantTrees, mqttLoadDevicePoints
+	t.Cleanup(func() { mqttLoadPlantTrees, mqttLoadDevicePoints = oldTrees, oldPoints })
+	mqttLoadPlantTrees = func(*iSolarCloud.PlantTreeDiscovery) (iSolarCloud.PsTrees, error) {
+		return nil, errors.New("need to login again")
+	}
+	c.refreshPlantTopologies(c.Client.SungrowDevices)
+	if c.dashboardDiscovery != nil {
+		t.Fatal("failed topology produced targets")
+	}
+	attempts, denials := 0, 0
+	f.denyRequest = func(r *http.Request) bool {
+		if filepath.Base(r.URL.Path) == "getPsTreeMenu" {
+			denials++
+			return true
+		}
+		return false
+	}
+	mqttLoadDevicePoints = func(d *iSolarCloud.PlantTreeDiscovery) (map[string]getDevicePointAttrs.Points, error) {
+		attempts++
+		if attempts == 1 {
+			return nil, errors.New("need to login again 'er_token_login_invalid'")
+		}
+		return oldPoints(d)
+	}
+	before := f.loginCalls
+	if err := c.retryStartupRecoverable("device point discovery", c.refreshPlantInventories); err != nil {
+		t.Fatal(err)
+	}
+	if c.dashboardDiscovery == nil || denials != 1 || f.loginCalls != before+1 {
+		t.Fatalf("missing discovery or excess requests: attempts=%d denials=%d logins=%d", attempts, denials, f.loginCalls-before)
+	}
+	if result := c.dashboardDiscovery.selectTargets(nil); result.reason != "" || len(result.targets) == 0 {
+		t.Fatalf("inventory fallback failed: %+v", result)
+	}
+}

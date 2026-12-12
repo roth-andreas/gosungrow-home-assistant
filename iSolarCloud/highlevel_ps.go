@@ -98,9 +98,13 @@ type PsTrees map[string]PsTree
 // PlantTreeDiscovery shares plant-specific denials across one MQTT discovery attempt.
 // Its zero value starts a new attempt.
 type PlantTreeDiscovery struct {
-	denied map[string]bool
-	plants getPsList.ResultData
+	completedTrees PsTrees
+	denied         map[string]bool
+	plants         getPsList.ResultData
 }
+
+// CompletedTrees returns the last successful full discovery snapshot, including partial coverage after denials.
+func (d PlantTreeDiscovery) CompletedTrees() PsTrees { return d.completedTrees }
 
 // Plants returns the plant list used to scope the tree requests.
 func (d PlantTreeDiscovery) Plants() getPsList.ResultData { return d.plants }
@@ -142,7 +146,11 @@ func (sg *SunGrow) psTreeMenu(discovery *PlantTreeDiscovery, psIDs ...string) (P
 	} else {
 		pids = sg.SetPsIds(psIDs...)
 	}
-	return sg.loadPlantTrees(discovery, pids)
+	trees, err := sg.loadPlantTrees(discovery, pids)
+	if err == nil && discovery != nil && len(psIDs) == 0 {
+		discovery.completedTrees = trees
+	}
+	return trees, err
 }
 
 func (sg *SunGrow) loadPlantTrees(discovery *PlantTreeDiscovery, pids valueTypes.PsIds) (PsTrees, error) {

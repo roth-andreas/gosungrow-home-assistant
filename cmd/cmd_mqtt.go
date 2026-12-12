@@ -683,11 +683,7 @@ func (c *CmdMqtt) collectAndPublishBatch(batch mqttEndpointBatch, newDay bool, c
 	return nil
 }
 
-func (c *CmdMqtt) refreshPlantTopologies(devices getDeviceList.Devices) {
-	if c.syncCycle == 0 {
-		cmds.Api.setCloudOperation(cloudTopology, 0)
-	}
-	trees, err := mqttLoadPlantTrees(&c.treeDiscovery)
+func (c *CmdMqtt) captureDashboardDiscovery(devices getDeviceList.Devices, trees iSolarCloud.PsTrees) {
 	if c.DashboardEnabled {
 		names := dashboardPlantNames(c.treeDiscovery.Plants())
 		ids := make([]string, 0, len(names))
@@ -695,9 +691,18 @@ func (c *CmdMqtt) refreshPlantTopologies(devices getDeviceList.Devices) {
 			ids = append(ids, id)
 		}
 		sort.Strings(ids)
-		if err == nil || c.treeDiscovery.HasDenials() {
-			c.dashboardDiscovery = collectDashboardDiscovery(ids, names, trees, c.treeDiscovery, devices)
-		}
+
+		c.dashboardDiscovery = collectDashboardDiscovery(ids, names, trees, c.treeDiscovery, devices)
+	}
+}
+
+func (c *CmdMqtt) refreshPlantTopologies(devices getDeviceList.Devices) {
+	if c.syncCycle == 0 {
+		cmds.Api.setCloudOperation(cloudTopology, 0)
+	}
+	trees, err := mqttLoadPlantTrees(&c.treeDiscovery)
+	if err == nil {
+		c.captureDashboardDiscovery(devices, trees)
 	}
 	// An incomplete tree discovery must not replace the dashboard's target set.
 	if err == nil && !c.treeDiscovery.HasDenials() {
@@ -746,6 +751,13 @@ func (c *CmdMqtt) refreshPlantInventories() error {
 		return err
 	}
 	c.setPlantInventories(c.Client.SungrowDevices, byDevice)
+	// Point discovery may be the first completed tree lookup after session recovery.
+	if trees := c.treeDiscovery.CompletedTrees(); trees != nil && (c.dashboardDiscovery == nil || c.treeDiscovery.HasDenials()) {
+		c.captureDashboardDiscovery(c.Client.SungrowDevices, trees)
+		if c.dashboardRuntime != nil {
+			c.dashboardRuntime.updateDiscovery(c.dashboardDiscovery)
+		}
+	}
 	if c.treeDiscovery.HasDenials() {
 		for _, psID := range mqttPlantIDs(c.Client.SungrowDevices) {
 			if !c.treeDiscovery.Denied(psID) {
