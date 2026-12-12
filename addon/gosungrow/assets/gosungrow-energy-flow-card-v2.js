@@ -2,11 +2,12 @@ const goSungrowFlowMetrics = { solar_power: "pv_power", load_power: "load_power"
 const goSungrowSummaryMetrics = { production: "p13112", consumption: "p13199", to_grid: "p13173", from_grid: "p13147", to_battery: "p13174", from_battery: "p13029" };
 const goSungrowMetricKeys = new Set([...Object.values(goSungrowFlowMetrics), ...Object.values(goSungrowSummaryMetrics), "p13116"]);
 const goSungrowFiniteNumber = (value) => /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(String(value ?? "").trim()) && Number.isFinite(Number(value)) ? Number(value) : NaN;
+const goSungrowValidSourceKind = (kind) => kind === undefined || ["plant_direct", "plant_canonical", "device", "unknown"].includes(kind);
 function goSungrowSourceDecision(config, metric, entity, required = false) {
   const source = config?.source_policy;
   const policy = source?.metrics?.[metric];
   if (!source && !required) return "normal";
-  if (!goSungrowMetricKeys.has(metric) || typeof source?.mapping_id !== "string" || !source.mapping_id.trim() || !policy || policy.entity_id !== entity || typeof policy.entity_id !== "string" || !["automatic", "manual"].includes(policy.selection_origin) || typeof policy.reason !== "string" || !policy.reason.trim()) return "withheld";
+  if (!goSungrowMetricKeys.has(metric) || typeof source?.mapping_id !== "string" || !source.mapping_id.trim() || !policy || !goSungrowValidSourceKind(policy.source_kind) || policy.entity_id !== entity || typeof policy.entity_id !== "string" || !["automatic", "manual"].includes(policy.selection_origin) || typeof policy.reason !== "string" || !policy.reason.trim()) return "withheld";
   if (policy.verification === "verified" && policy.display_decision === "normal") return "normal";
   if (policy.verification === "unverified" && policy.selection_origin === "manual" && policy.display_decision === "warned") return "warned";
   return "withheld";
@@ -516,16 +517,23 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
   }
 
   _computedPower(key, operands, signs, direct) {
+    const metric = goSungrowFlowMetrics[key];
+    const policy = this._config?.source_policy?.metrics?.[metric];
+    const plant = (key === "solar_power" && policy?.source_kind === "plant_canonical") ||
+      (["solar_power", "load_power"].includes(key) && policy?.source_kind === "plant_direct");
+    const entity = this._config?.entities?.[key];
+    const eligible = key !== "battery_power" && this._validPowerDisplay(direct) &&
+      goSungrowSourceDecision(this._config, metric, entity, true) === "normal";
+    if (plant && eligible) return direct;
     if (operands.every((display) => this._validPowerDisplay(display) && display.numericValue >= 0)) {
       const units = { W: 1, kW: 1000, MW: 1000000 };
       const unit = operands[0].unit;
       const value = operands.reduce((sum, display, i) => sum + signs[i] * display.numericValue * units[display.unit] / units[unit], 0);
       return this._displayFromValue(value, unit, null, true);
     }
-    const entity = this._config?.entities?.[key];
     // The legacy battery counter has the opposite sign. Without a declared
     // compatible direction, a raw direct value cannot replace the flow net.
-    if (key !== "battery_power" && goSungrowSourceDecision(this._config, goSungrowFlowMetrics[key], entity, true) === "normal" && this._validPowerDisplay(direct)) return direct;
+    if (eligible) return direct;
     return { formatted: "--", numericValue: NaN, available: false, numericValid: false, unit: "" };
   }
 
@@ -2261,7 +2269,7 @@ class GoSungrowSourceMappingCard extends HTMLElement {
       const dashboard = await this._hass.callWS({ type: "lovelace/config", url_path: this._config.dashboard_url_path, force: true });
       const card = this._findMappingCard(dashboard, this._config.mapping_id);
       const stale = () => new Error(this._label("source_stale", "Dashboard changed; reload and try again."));
-      const validMetric = (entry, mapping) => goSungrowMetricKeys.has(entry.key) && Number(entry.validation?.schema_version) === 2 && ["automatic", "manual"].includes(entry.selection_origin) && ["verified", "unverified", "incompatible"].includes(entry.verification) && (entry.display_decision === "withheld" || entry.display_decision === "normal" && entry.verification === "verified" || entry.display_decision === "warned" && entry.verification === "unverified" && entry.selection_origin === "manual") && typeof entry.reason === "string" && entry.reason.trim() !== "" && entry.entity_id === (mapping.overrides?.[entry.key] || mapping.defaults?.[entry.key] || "") && entry.selection_origin === (mapping.overrides?.[entry.key] ? "manual" : "automatic");
+      const validMetric = (entry, mapping) => goSungrowMetricKeys.has(entry.key) && goSungrowValidSourceKind(entry.source_kind) && Number(entry.validation?.schema_version) === 2 && ["automatic", "manual"].includes(entry.selection_origin) && ["verified", "unverified", "incompatible"].includes(entry.verification) && (entry.display_decision === "withheld" || entry.display_decision === "normal" && entry.verification === "verified" || entry.display_decision === "warned" && entry.verification === "unverified" && entry.selection_origin === "manual") && typeof entry.reason === "string" && entry.reason.trim() !== "" && entry.entity_id === (mapping.overrides?.[entry.key] || mapping.defaults?.[entry.key] || "") && entry.selection_origin === (mapping.overrides?.[entry.key] ? "manual" : "automatic");
       if (!card || Number(card.schema_version) !== 1 || card.matcher_version !== 5 || card.matcher_version !== this._config.matcher_version || !this._sameMap(card.defaults, this._config.defaults) || !this._sameMap(card.pinned_defaults, this._config.pinned_defaults) || !this._sameMap(card.overrides || {}, this._config.overrides || {}) || !this._sameMap(card.recommendations || {}, this._config.recommendations || {}) || !this._sameValue(card.bindings, this._config.bindings) || !this._sameValue(card.metrics, this._config.metrics) || !this._sameValue(card.candidates, this._config.candidates) || !Array.isArray(card.metrics) || !card.metrics.every((entry) => validMetric(entry, card))) throw stale();
       this._validateDisplayPolicies(dashboard, card);
       if (entityID) {
@@ -2319,6 +2327,8 @@ class GoSungrowSourceMappingCard extends HTMLElement {
       const verification = nextCandidate?.verification || "unverified";
       const decision = verification === "verified" ? "normal" : verification === "unverified" && origin === "manual" ? "warned" : "withheld";
       const policyReason = decision === "normal" ? this._label("source_meaning_verified", "Source meaning verified") : this._label(decision === "warned" ? "source_manual_unverified" : "source_withheld", decision === "warned" ? "Unverified manual source. Review Data Sources." : "Source withheld. Review Data Sources.");
+      if (!goSungrowValidSourceKind(nextCandidate?.source_kind)) throw stale();
+      nextMetric.source_kind = nextCandidate?.source_kind ?? "unknown";
       Object.assign(nextMetric, { entity_id: nextEntity || "", selection_origin: origin, verification, display_decision: decision, reason: policyReason, selected: nextEntity, confidence: nextCandidate?.confidence });
       for (const { card: display, path: cardPath } of this._displayCards(nextDashboard, nextCard.mapping_id)) {
         const source = display.source_policy;
@@ -2485,7 +2495,9 @@ class GoSungrowSourceMappingCard extends HTMLElement {
   }
 
   _policyFields(metric) {
-    return Object.fromEntries(["entity_id", "selection_origin", "verification", "display_decision", "reason"].map((key) => [key, metric[key]]));
+    const keys = ["entity_id", "selection_origin", "verification", "display_decision", "reason"];
+    if (metric.source_kind !== undefined) keys.push("source_kind");
+    return Object.fromEntries(keys.map((key) => [key, metric[key]]));
   }
 
   _pointerParts(path) { return String(path).split("/").slice(1).map((part) => part.replaceAll("~1", "/").replaceAll("~0", "~")); }

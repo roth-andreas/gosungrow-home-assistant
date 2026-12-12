@@ -33,7 +33,7 @@ function fixture() {
   const metric = { key: "p13112", group: "today_energy", label: "Solar production today", default: oldEntity, confidence: "low", ...policy, validation: { schema_version: 2, rules: [] }, needs_review: true, recommendation: newEntity };
   const candidates = [
     { entity_id: oldEntity, recommended: true, confidence: "low", reason: "Current automatic match" },
-    { entity_id: newEntity, recommended: true, confidence: "high", reason: "Canonical Sungrow point", canonical_point: "p13112", provenance: "native", compatibility: "compatible", verification: "verified" },
+    { entity_id: newEntity, source_kind: "device", recommended: true, confidence: "high", reason: "Canonical Sungrow point", canonical_point: "p13112", provenance: "native", compatibility: "compatible", verification: "verified" },
     { entity_id: "sensor.advanced_production", recommended: false, confidence: "medium", reason: "Compatible advanced result" },
   ];
   const config = {
@@ -230,6 +230,7 @@ test("native tile and graph adoption restore only the owned metric and regenerat
     } else assert.equal(native.entity, newEntity);
     for (const path of card._config.bindings.p13112) assert.equal(card._getPointer(stored, path), newEntity, path);
     assert.equal(native.source_policy.metrics.p13112.verification, "verified");
+    assert.equal(native.source_policy.metrics.p13112.source_kind, "device");
     assert.equal(native.source_policy.metrics.p13112.selection_origin, "automatic");
     assert.equal(native.source_policy.metrics.p13112.display_decision, "normal");
     assert.equal(JSON.stringify(stored).includes('"type":"conditional"'), false);

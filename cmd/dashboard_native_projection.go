@@ -176,6 +176,13 @@ func renderDashboardNativeProjection(source map[string]any) (map[string]any, map
 		decision := stringValue(policy["display_decision"])
 		verification := stringValue(policy["verification"])
 		origin := stringValue(policy["selection_origin"])
+		if kind, exists := policy["source_kind"]; exists {
+			switch kind {
+			case "unknown", "plant_direct", "plant_canonical", "device":
+			default:
+				return nil, nil, fmt.Errorf("invalid native source kind")
+			}
+		}
 		if (origin != "automatic" && origin != "manual") || (verification != "verified" && verification != "unverified" && verification != "incompatible") {
 			return nil, nil, fmt.Errorf("invalid native source policy; refresh the dashboard")
 		}

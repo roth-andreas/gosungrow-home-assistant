@@ -140,7 +140,7 @@ func applyDashboardSourceMappingsWithTraces(config map[string]any, current map[s
 			} else if match.Confident && match.Entity != "" {
 				defaults[metric] = match.Entity
 			}
-			if _, contracted := dashboardSemanticContractFor(metric); contracted {
+			if _, contracted := dashboardSemanticContractFor(metric); contracted || (metric == "load_power" && match.Confident) {
 				if match.Confident && match.Entity != "" && !strings.EqualFold(match.Entity, defaults[metric]) {
 					recommendations[metric] = match.Entity
 					recommendationReasons[metric] = match.Reason
@@ -215,6 +215,7 @@ func applyDashboardSourceMappingsWithTraces(config map[string]any, current map[s
 				candidate := raw.(map[string]any)
 				policy := assessDashboardSource(target, metric, stringValue(candidate["entity_id"]), false, states, time.Now())
 				candidate["verification"] = policy.Verification
+				candidate["source_kind"] = policy.SourceKind
 				if policy.Verification == "verified" && stringValue(candidate["compatibility"]) == "" {
 					candidate["compatibility"] = "compatible"
 				} else if policy.Verification == "unverified" && stringValue(candidate["compatibility"]) != "unsupported" {
@@ -947,7 +948,7 @@ func normalizeDashboardStructure(config map[string]any) (map[string]any, error) 
 				if metrics, ok := typed["metrics"].([]any); ok {
 					for _, rawMetric := range metrics {
 						if metric, ok := rawMetric.(map[string]any); ok {
-							for _, key := range []string{"entity_id", "selection_origin", "verification", "display_decision", "validation_schema", "default", "candidates", "selected", "status", "warning", "value", "unit", "live_status", "confidence", "reason", "recommendation", "recommendation_reason", "needs_review", "unsupported_calculated", "native_unavailable"} {
+							for _, key := range []string{"entity_id", "selection_origin", "source_kind", "verification", "display_decision", "validation_schema", "default", "candidates", "selected", "status", "warning", "value", "unit", "live_status", "confidence", "reason", "recommendation", "recommendation_reason", "needs_review", "unsupported_calculated", "native_unavailable"} {
 								delete(metric, key)
 							}
 						}

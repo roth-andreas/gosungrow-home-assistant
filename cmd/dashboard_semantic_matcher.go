@@ -111,14 +111,17 @@ func dashboardSemanticRecommendation(target haDashboardTarget, metric string, st
 }
 
 func dashboardSemanticRecommendationAt(target haDashboardTarget, metric string, states []haState, singleTarget bool, now time.Time) dashboardSemanticMatch {
-	contract, ok := dashboardSemanticContractFor(metric)
-	if !ok {
-		return dashboardSemanticMatch{}
-	}
 	if strings.EqualFold(metric, "pv_power") {
 		if match := dashboardPlantPVRecommendation(target, states, now); match.Entity != "" {
 			return match
 		}
+	}
+	if match := dashboardDirectRecommendation(target, metric, states, now); match.Entity != "" {
+		return match
+	}
+	contract, ok := dashboardSemanticContractFor(metric)
+	if !ok {
+		return dashboardSemanticMatch{}
 	}
 	if len(contract.sources) > 0 {
 		return dashboardCanonicalRecommendationAt(target, metric, contract, states, singleTarget, now)
@@ -279,6 +282,9 @@ func dashboardLegacySemanticRecommendation(target haDashboardTarget, metric stri
 	profile := dashboardSemanticProfile(metric, contract)
 	values := make([]dashboardMetricCandidate, 0)
 	for _, state := range states {
+		if reservedPlantDetail(state) {
+			continue
+		}
 		if metric == "pv_power" && strings.EqualFold(state.EntityID, "sensor.gosungrow_virtual_"+target.PsID+"_pv_power") {
 			// A missing/mismatched canonical registry identity must not regain
 			// confident plant-total status through legacy name scoring.
@@ -494,6 +500,9 @@ func dashboardIsUnsupportedCalculatedDirectSolar(state haState) bool {
 }
 
 func dashboardManualCandidateCompatible(target haDashboardTarget, metric string, state haState, singleTarget bool) bool {
+	if reservedPlantDetail(state) {
+		return state.RegistryUniqueID != "" && strings.EqualFold(state.RegistryUniqueID, plantDetailIdentity(target, metric)) && dashboardMetricStateRejectionReason(state, dashboardMetricProfileFor(metric)) == ""
+	}
 	if metric == "p13116" && dashboardIsUnsupportedCalculatedDirectSolar(state) {
 		return false
 	}

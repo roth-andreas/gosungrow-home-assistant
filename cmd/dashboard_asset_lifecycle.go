@@ -527,7 +527,10 @@ func convertDashboardCardsToNative(value any, locale dashboardLocaleBundle) (any
 						continue
 					}
 					policy := make(map[string]any)
-					for _, key := range []string{"key", "entity_id", "selection_origin", "verification", "display_decision", "reason"} {
+					for _, key := range []string{"key", "entity_id", "selection_origin", "source_kind", "verification", "display_decision", "reason"} {
+						if key == "source_kind" && metric[key] == nil {
+							continue
+						}
 						policy[key] = metric[key]
 					}
 					metrics = append(metrics, policy)

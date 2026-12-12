@@ -12,6 +12,7 @@ import (
 // Source meaning and current availability are independent: a missing reading
 // does not turn a known daily counter into an unknown or lifetime counter.
 type dashboardSourcePolicy struct {
+	SourceKind      string `json:"source_kind"`
 	EntityID        string `json:"entity_id"`
 	SelectionOrigin string `json:"selection_origin"`
 	Verification    string `json:"verification"`
@@ -23,10 +24,41 @@ func dashboardPlantPVUniqueID(target haDashboardTarget) string {
 	return cmdHassio.JoinStringsForId("GoSungrow", "virtual."+strings.TrimSpace(target.PsID)+".pv_power")
 }
 
+func plantDetailIdentity(target haDashboardTarget, metric string) string {
+	if target.PsID == "" || (metric != "pv_power" && metric != "load_power") {
+		return ""
+	}
+	return cmdHassio.JoinStringsForId("GoSungrow", "virtual."+target.PsID+"."+metric+"_map")
+}
+
+// Never promote an unverified detail sensor through a name or token match.
+func reservedPlantDetail(state haState) bool {
+	for _, name := range []string{state.RegistryUniqueID, state.EntityID} {
+		name = strings.ToLower(name)
+		for _, suffix := range []string{"pv_power_map", "load_power_map", "power_grid_power_map", "charging_discharging_power_map"} {
+			if strings.HasSuffix(name, "-"+suffix) || strings.HasSuffix(name, "_"+suffix) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func dashboardDirectRecommendation(target haDashboardTarget, metric string, states []haState, now time.Time) dashboardSemanticMatch {
+	id := plantDetailIdentity(target, metric)
+	if id == "" {
+		return dashboardSemanticMatch{}
+	}
+	return plantTotalMatch(target, metric, id, "", "plant-direct", "Direct plant measurement", states, now)
+}
+
 func dashboardPlantPVRecommendation(target haDashboardTarget, states []haState, now time.Time) dashboardSemanticMatch {
-	registryAvailable := dashboardRegistryMetadataAvailable(states)
-	expectedID := dashboardPlantPVUniqueID(target)
 	defaultEntity := "sensor.gosungrow_virtual_" + strings.ToLower(strings.TrimSpace(target.PsID)) + "_pv_power"
+	return plantTotalMatch(target, "pv_power", dashboardPlantPVUniqueID(target), defaultEntity, "plant-aggregate", "Canonical plant PV aggregate", states, now)
+}
+
+func plantTotalMatch(target haDashboardTarget, metric, expectedID, defaultEntity, source, label string, states []haState, now time.Time) dashboardSemanticMatch {
+	registryAvailable := dashboardRegistryMetadataAvailable(states)
 	var candidates []dashboardMetricCandidate
 	for _, state := range states {
 		canonical := strings.EqualFold(state.RegistryUniqueID, expectedID)
@@ -34,8 +66,8 @@ func dashboardPlantPVRecommendation(target haDashboardTarget, states []haState, 
 			canonical = strings.EqualFold(state.EntityID, defaultEntity)
 		}
 		if !canonical || !strings.HasPrefix(strings.ToLower(state.EntityID), "sensor.") ||
-			dashboardMetricStateRejectionReason(state, dashboardMetricProfileFor("pv_power")) != "" ||
-			!dashboardSourceStateRecent(state, "pv_power", now) || (!registryAvailable && dashboardPVForbidden(state, "pv_power")) {
+			dashboardMetricStateRejectionReason(state, dashboardMetricProfileFor(metric)) != "" ||
+			!dashboardSourceStateRecent(state, metric, now) || (!registryAvailable && dashboardPVForbidden(state, metric)) {
 			continue
 		}
 		compatibility := "compatible"
@@ -43,9 +75,9 @@ func dashboardPlantPVRecommendation(target haDashboardTarget, states []haState, 
 			compatibility = "unverified"
 		}
 		candidates = append(candidates, dashboardMetricCandidate{
-			Entity: state.EntityID, Metric: "pv_power", Score: 9999, State: state.State,
-			Unit: dashboardStateUnit(state), Source: "plant-aggregate", Scope: "plant",
-			Compatibility: compatibility, Reason: "Canonical plant PV aggregate",
+			Entity: state.EntityID, Metric: metric, Score: 9999, State: state.State,
+			Unit: dashboardStateUnit(state), Source: source, Scope: "plant",
+			Compatibility: compatibility, Reason: label,
 		})
 	}
 	dashboardSortSemanticCandidates(candidates)
@@ -58,17 +90,17 @@ func dashboardPlantPVRecommendation(target haDashboardTarget, states []haState, 
 			confident = false
 		}
 	}
-	reason := "Canonical plant PV aggregate"
+	reason := label
 	if !registryAvailable {
 		reason = "Canonical registry verification unavailable"
 	} else if !confident {
-		reason = "Ambiguous canonical plant PV entities"
+		reason = "Ambiguous plant measurements"
 	}
 	return dashboardSemanticMatch{Entity: candidates[0].Entity, Score: 9999, Reason: reason, Confident: confident, Candidates: candidates}
 }
 
 func assessDashboardSource(target haDashboardTarget, metric, entity string, manual bool, states []haState, now time.Time) dashboardSourcePolicy {
-	policy := dashboardSourcePolicy{EntityID: entity, SelectionOrigin: "automatic", Verification: "unverified", DisplayDecision: "withheld", Reason: "Source meaning could not be verified"}
+	policy := dashboardSourcePolicy{SourceKind: "unknown", EntityID: entity, SelectionOrigin: "automatic", Verification: "unverified", DisplayDecision: "withheld", Reason: "Source meaning could not be verified"}
 	if manual {
 		policy.SelectionOrigin, policy.DisplayDecision = "manual", "warned"
 	}
@@ -97,7 +129,13 @@ func assessDashboardSource(target haDashboardTarget, metric, entity string, manu
 		return policy
 	}
 	verified := false
-	if dashboardIsCanonicalDailyMetric(metric) {
+	if identity != "" && strings.EqualFold(identity, plantDetailIdentity(target, metric)) {
+		verified = true
+		policy.SourceKind = "plant_direct"
+	} else if reservedPlantDetail(state) {
+		policy.Reason = "Source meaning could not be verified"
+		return policy
+	} else if dashboardIsCanonicalDailyMetric(metric) {
 		contract, _ := dashboardSemanticContractFor(metric)
 		candidate, ok := dashboardCanonicalMeaningCandidate(target, metric, contract, state, registryAvailable, now)
 		if ok && registryAvailable && metric == "p13112" && candidate.Scope == "inverter" && dashboardTargetInverterCount(target) != 1 {
@@ -122,6 +160,9 @@ func assessDashboardSource(target haDashboardTarget, metric, entity string, manu
 		}
 	} else if metric == "pv_power" {
 		verified = registryAvailable && strings.EqualFold(identity, dashboardPlantPVUniqueID(target))
+		if verified {
+			policy.SourceKind = "plant_canonical"
+		}
 		if !verified && identity != "" {
 			identityState := state
 			identityState.EntityID, identityState.Attributes = "sensor."+identity, nil
@@ -144,13 +185,19 @@ func assessDashboardSource(target haDashboardTarget, metric, entity string, manu
 		verified = strings.HasPrefix(name, "sensor.") && strings.Contains(name, "gosungrow") && affine && (suffix || tokens)
 	}
 	if verified {
+		if policy.SourceKind == "unknown" && identity != "" && target.PsKey != "" && dashboardCanonicalIdentityContains(strings.ToLower(identity), target.PsKey) {
+			policy.SourceKind = "device"
+		}
 		policy.Verification, policy.DisplayDecision, policy.Reason = "verified", "normal", "Source meaning verified"
 	}
 	return policy
 }
 
 func (p dashboardSourcePolicy) fields() map[string]any {
-	return map[string]any{"entity_id": p.EntityID, "selection_origin": p.SelectionOrigin, "verification": p.Verification, "display_decision": p.DisplayDecision, "reason": p.Reason}
+	if p.SourceKind == "" {
+		p.SourceKind = "unknown"
+	}
+	return map[string]any{"source_kind": p.SourceKind, "entity_id": p.EntityID, "selection_origin": p.SelectionOrigin, "verification": p.Verification, "display_decision": p.DisplayDecision, "reason": p.Reason}
 }
 
 func localizeDashboardSourcePolicy(policy dashboardSourcePolicy, locale dashboardLocaleBundle) dashboardSourcePolicy {
