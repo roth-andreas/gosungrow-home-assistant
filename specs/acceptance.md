@@ -212,19 +212,23 @@ Acceptance behavior MUST NOT log JavaScript bundle contents, store custom-card r
 
 ## Development builds and stable promotion
 
-- **REQ-ACC-144** — Push a fresh, aligned version to `develop`. Verify parallel checks, dashboard and MQTT suites and both builds. Only after all succeed, verify both version and `develop` tags for each architecture.
+- **REQ-ACC-144** — Push a fresh, aligned version to `develop`. Verify parallel checks, dashboard and MQTT suites and both builds. Only after all succeed, publish both version images concurrently. Verify both before updating either `develop` tag. Update the two `develop` tags concurrently and verify each digest matches its version image.
 - **REQ-ACC-145** — Push a package version without the binary version prefix. Verify failure without publication.
 - **REQ-ACC-146** — Fail a specification, Go, JavaScript, shell or integration check in turn. Verify no image is published.
 - **REQ-ACC-147** — Fail either architecture build. Verify neither image is published.
 - **REQ-ACC-148** — Complete development publication. Verify both previous `latest` digests remain unchanged.
-- **REQ-ACC-149** — Fast-forward `main` to the tested commit. Verify promotion without compilation, image builds or repeated integration tests.
+- **REQ-ACC-149** — Fast-forward `main` to the tested commit. Verify concurrent promotion of both architectures without compilation, image builds, release evidence downloads or repeated integration tests.
 - **REQ-ACC-150** — Push a commit without a successful development run to `main`. Verify neither stable tag changes.
-- **REQ-ACC-151** — Supply a missing version image, mismatched revision or changed digest for either architecture. Verify promotion fails before either stable tag changes.
+- **REQ-ACC-151** — For either architecture, supply a missing version image, an invalid digest or a mismatch in commit revision, package version, operating system or target architecture. Verify promotion fails before either stable tag changes.
 - **REQ-ACC-152** — Push a different commit with a published version. Verify rejection and preservation of existing tags.
 - **REQ-ACC-153** — Repeat publication for the same commit. Verify both version digests remain unchanged.
 - **REQ-ACC-154** — Push again during development validation. Verify superseded validation stops. A publication already in progress can finish.
 - **REQ-ACC-155** — Verify other branches, pull requests, Git tags and manual dispatch cannot trigger the workflow.
-- **REQ-ACC-156** — Compare each promoted `latest` digest with the corresponding digest recorded by the successful development run. Both pairs MUST match.
+- **REQ-ACC-156** — Compare each resulting `latest` digest with the corresponding GHCR version image digest resolved immediately before promotion. Both pairs MUST match.
 - **REQ-ACC-157** — Advance `develop` to another version before promoting the tested commit. Verify promotion selects the tested version on both architectures.
-- **REQ-ACC-158** — Interrupt publication after one version image is published. Retry the same commit and verify completion without replacing the existing image. A different commit cannot claim the partial version.
+- **REQ-ACC-158** — Interrupt concurrent publication after one version image is published. Retry the same commit and verify completion without replacing the existing image. A different commit cannot claim the partial version.
 - **REQ-ACC-159** — Complete a release cycle. Verify unchanged version files, no generated suffixes, Git tags or SHA tags, and GHCR write access confined to publication and promotion.
+- **REQ-ACC-160** — Remove or expire all workflow artifacts after a successful development run. With matching published images, verify promotion still succeeds.
+- **REQ-ACC-161** — Make GitHub Actions and registry verification unavailable in turn. Verify the workflow fails explicitly and neither stable tag changes.
+- **REQ-ACC-162** — Let one architecture promotion succeed and the other fail. Verify the workflow reports failure. Retry the same promotion and verify both stable tags converge on their verified version digests without rebuilding or modifying version images.
+- **REQ-ACC-163** — After resolving both verified version images, change a movable tag. Verify promotion uses the previously resolved digests and never substitutes the changed tag targets.

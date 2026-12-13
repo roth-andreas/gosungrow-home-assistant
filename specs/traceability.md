@@ -223,5 +223,6 @@ The issue #15 battery layout review exercised 48 combinations: wide/compact layo
 | source/configuration inventory checks in `scripts/check_specs.py` | `REQ-COMP-005`–`009`, `REQ-CFG-004`, `REQ-ACC-027` |
 | Approved change review on `develop` and drift checks | `REQ-GOV-004`, `011`–`012` and `REQ-ACC-026` |
 | Development workflow checks (planned) | `REQ-REL-005`–`009`, `011`–`013`, `017`–`018`, `023` and `REQ-ACC-144`–`148`, `154`–`155`, `159` |
-| Publication retry and stable promotion checks (planned) | `REQ-REL-007`, `010`, `016`–`023` and `REQ-ACC-149`–`153`, `156`–`159` |
+| Concurrent publication, partial retry and stable promotion checks (planned) | `REQ-REL-007`, `010`, `016`–`023` and `REQ-ACC-144`, `149`–`153`, `156`–`159`, `162` |
+| GitHub run and GHCR metadata verification without retained artifacts, service failures and promotion by resolved digest (planned) | `REQ-REL-010`, `017`, `019`–`020` and `REQ-ACC-150`–`151`, `156`, `160`–`161`, `163` |
 | reviewed implementation diff | requirements without a narrower automated artifact; `REQ-COMP-001`–`004`, `007`–`010` |

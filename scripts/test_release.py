@@ -1,6 +1,7 @@
 import json
 import subprocess
 import unittest
+from threading import Barrier
 from unittest.mock import patch
 
 import release
@@ -10,7 +11,6 @@ class ReleaseTests(unittest.TestCase):
     def setUp(self):
         self.target = release.Release("owner", "1.2.3", "tested")
         self.images = {"amd64": "digest-a", "aarch64": "digest-b"}
-        self.proof = self.target.record(self.images)
 
     def test_manual_versions(self):
         for version in ("1.2.3", "1.2.3-1", "1.2.4"):
@@ -32,79 +32,125 @@ class ReleaseTests(unittest.TestCase):
             self.assertRaises(RuntimeError, release.digest, "ref")
 
     @patch("release.run")
-    @patch("release.digest", return_value="existing")
-    def test_conflicting_second_architecture_blocks_all_writes(self, digest, run):
-        def config(tool, command, ref):
-            self.assertEqual(command, "config")
-            amd = "amd64" in ref
-            labels = {"org.opencontainers.image.revision": "tested" if amd else "other",
-                      "org.opencontainers.image.version": "1.2.3"}
-            return json.dumps({"architecture": "amd64" if amd else "arm64",
-                               "os": "linux", "config": {"Labels": labels}})
-        run.side_effect = config
-        self.assertRaises(ValueError, self.target.publish)
-        self.assertEqual(run.call_count, 2)
-
-    @patch("release.run")
-    def test_publish_and_partial_retry(self, run):
-        for count in range(3):
-            run.reset_mock()
-            prior = {a: d if i < count else None
-                     for i, (a, d) in enumerate(self.images.items())}
-            with patch.object(self.target, "inspect_all", side_effect=[prior, self.images]), \
-                    patch.object(self.target, "inspect", return_value=None), \
-                    patch.object(self.target, "tag") as tag:
-                self.assertEqual(self.target.publish(), self.proof)
-                tag.assert_called_once_with(self.images, "develop")
-                self.assertEqual(run.call_count, 2 - count)
-                for call in run.call_args_list:
-                    self.assertTrue(call.args[-1].endswith(":1.2.3"))
-
-    @patch("release.run", return_value='{"workflow_runs":[]}')
-    def test_no_successful_run(self, run):
-        self.assertRaises(ValueError, self.target.promote)
-
-    @patch("release.run")
-    def test_evidence_from_exact_successful_attempt(self, run):
+    def test_matching_run_needs_no_artifacts(self, run):
         candidate = dict(head_sha="tested", head_branch="develop", event="push",
-                         conclusion="success", id=42, run_attempt=3)
-
-        def gh(*args):
-            if args[1] == "api":
-                self.assertIn("head_sha=tested", args[2])
-                return json.dumps({"workflow_runs": [
-                    dict(candidate, conclusion="failure", id=40),
-                    dict(candidate, head_sha="newer", id=41), candidate]})
-            self.assertEqual(args[:-1], ("gh", "run", "download", "42",
-                                        "--name", "release-3", "--dir"))
-            (release.Path(args[-1]) / "release.json").write_text(json.dumps(self.proof))
-
-        run.side_effect = gh
-        self.assertEqual(release.evidence("tested"), self.proof)
-
-    @patch("release.evidence")
-    @patch("release.run")
-    def test_bad_evidence_never_tags(self, run, evidence):
-        with patch.object(self.target, "inspect_all", return_value=self.images):
-            for change in ({"commit": "other"}, {"version": "2"}, {"images": {}},
-                           {"images": dict(self.images, aarch64="changed")}):
-                evidence.return_value = dict(self.proof, **change)
-                self.assertRaises(ValueError, self.target.promote)
-        run.assert_not_called()
-
-    @patch("release.evidence")
-    @patch("release.run")
-    def test_promote_by_digest_and_verify_both_tags(self, run, evidence):
-        evidence.return_value = self.proof
-        with patch.object(self.target, "inspect_all", return_value=self.images), \
-                patch("release.digest", side_effect=self.images.values()) as digest:
-            self.target.promote()
-            for arch, value in self.images.items():
-                repo = self.target.repos[arch]
-                run.assert_any_call("crane", "tag", f"{repo}@{value}", "latest")
-                digest.assert_any_call(f"{repo}:latest")
-            digest.side_effect = ["digest-a", "wrong"]
+                         conclusion="success")
+        for change in ({"head_sha": "other"}, {"head_branch": "main"},
+                       {"event": "pull_request"}, {"conclusion": "failure"}):
+            run.return_value = json.dumps({"workflow_runs": [dict(candidate, **change)]})
             self.assertRaises(ValueError, self.target.promote)
+        run.reset_mock()
+        run.return_value = json.dumps({"workflow_runs": [candidate]})
+        release.verify_development_run("tested")
+        run.assert_called_once()
+        self.assertIn("homeassistant-app.yml/runs", run.call_args.args[2])
+
+    @patch("release.run")
+    def test_unavailable_verification_blocks_writes(self, run):
+        run.side_effect = OSError("GitHub unavailable")
+        self.assertRaises(OSError, self.target.promote)
+        run.assert_called_once()
+        with patch("release.verify_development_run"), patch("release.digest", side_effect=OSError):
+            self.assertRaises(RuntimeError, self.target.promote)
+        run.assert_called_once()
+
+    @patch("release.verify_development_run")
+    @patch("release.digest", return_value="existing")
+    @patch("release.run")
+    def test_invalid_second_image_blocks_all_writes(self, run, digest, verify):
+        for field in ("revision", "version", "architecture", "os", "missing"):
+            def config(tool, command, ref):
+                amd = "amd64" in ref
+                labels = {"org.opencontainers.image.revision": "tested",
+                          "org.opencontainers.image.version": "1.2.3"}
+                data = {"architecture": "amd64" if amd else "arm64", "os": "linux",
+                        "config": {"Labels": labels}}
+                if not amd:
+                    if field == "missing":
+                        labels.clear()
+                    elif field in data:
+                        data[field] = "wrong"
+                    else:
+                        labels["org.opencontainers.image." + field] = "other"
+                return json.dumps(data)
+
+            run.side_effect = config
+            for operation in (self.target.publish, self.target.promote):
+                with self.assertRaisesRegex(RuntimeError, "aarch64"):
+                    operation()
+            self.assertTrue(all(call.args[1] == "config" for call in run.call_args_list))
+
+    @patch("release.subprocess.run")
+    def test_invalid_digest(self, command):
+        command.return_value = subprocess.CompletedProcess([], 0, "sha256:bad", "")
+        self.assertRaises(ValueError, release.digest, "image", True)
+
+    def test_partial_publication_and_retry(self):
+        published = {}
+        verified = set()
+        both = Barrier(2, timeout=5)
+        first = True
+
+        def inspect(arch, optional=False):
+            if not optional:
+                self.assertEqual(published, self.images)
+                verified.add(arch)
+            return published.get(arch)
+
+        def crane(tool, action, archive, ref):
+            if action == "push":
+                arch = archive[6:-4]
+                if first:
+                    both.wait()
+                    if arch == "aarch64":
+                        raise OSError("interrupted")
+                self.assertNotIn(arch, published)
+                published[arch] = self.images[arch]
+            else:
+                self.assertEqual(verified, set(release.ARCHES))
+                self.assertEqual(ref, "develop")
+                both.wait()
+
+        with patch.object(self.target, "inspect", side_effect=inspect), \
+                patch("release.run", side_effect=crane), \
+                patch("release.digest", side_effect=self.tag_digest):
+            with self.assertRaisesRegex(RuntimeError, "interrupted"):
+                self.target.publish()
+            self.assertEqual(published, {"amd64": "digest-a"})
+            first = False
+            self.target.publish()
+            self.target.publish()
+
+    def tag_digest(self, ref):
+        return self.images["amd64" if "amd64" in ref else "aarch64"]
+
+    @patch("release.verify_development_run")
+    def test_promotion_uses_resolved_digests_and_recovers(self, verify):
+        latest = {}
+        both = Barrier(2, timeout=5)
+        first = True
+
+        def update(tool, action, source, tag):
+            self.assertEqual((tool, action, tag), ("crane", "tag", "latest"))
+            repo, value = source.split("@")
+            self.assertEqual(value, self.tag_digest(repo))
+            both.wait()
+            if first and "aarch64" in repo:
+                raise OSError("tag failed")
+            latest[repo + ":latest"] = value
+
+        with patch.object(self.target, "inspect_all", return_value=self.images.copy()), \
+                patch("release.run", side_effect=update), \
+                patch("release.digest", side_effect=lambda ref: latest.get(ref, "moved")) as digest:
+            with self.assertRaisesRegex(RuntimeError, "tag failed"):
+                self.target.promote()
+            self.assertEqual(len(latest), 1)
+            first = False
+            self.target.promote()
+            self.assertEqual(len(latest), 2)
+            digest.side_effect = lambda ref: "wrong"
+            with self.assertRaisesRegex(RuntimeError, "Digest mismatch"):
+                self.target.promote()
 
     def test_workflow_boundaries(self):
         workflow = (release.ROOT / ".github/workflows" / release.WORKFLOW).read_text()
@@ -117,5 +163,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(validation.count("cancel-in-progress: true"), 4)
         self.assertIn("needs: [checks, dashboard, mqtt, build]", publish)
         self.assertIn("refs/heads/main", promote)
+        self.assertNotIn("release.json", workflow)
+        self.assertNotIn("download-artifact", promote)
         self.assertNotIn("build-push-action", writes)
         self.assertNotIn("cancel-in-progress: true", writes)

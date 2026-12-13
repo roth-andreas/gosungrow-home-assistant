@@ -4,7 +4,7 @@ import json
 import os
 import re
 import subprocess
-import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,19 +39,27 @@ def digest(ref, optional=False):
     return value
 
 
-def evidence(commit):
+def verify_development_run(commit):
     endpoint = (f"repos/{{owner}}/{{repo}}/actions/workflows/{WORKFLOW}/runs"
                 f"?branch=develop&event=push&head_sha={commit}&status=success")
     runs = json.loads(run("gh", "api", endpoint))["workflow_runs"]
-    with tempfile.TemporaryDirectory() as folder:
-        for item in runs:
-            if item["head_sha"] != commit or item["head_branch"] != "develop" or (
-                    item["event"] != "push" or item["conclusion"] != "success"):
-                continue
-            run("gh", "run", "download", str(item["id"]), "--name",
-                f"release-{item['run_attempt']}", "--dir", folder)
-            return json.loads((Path(folder) / "release.json").read_text())
-    raise ValueError("No successful development run for this commit")
+    if not any(item["head_sha"] == commit and item["head_branch"] == "develop"
+               and item["event"] == "push" and item["conclusion"] == "success"
+               for item in runs):
+        raise ValueError("No successful development run for this commit")
+
+
+def parallel(operation, **kwargs):
+    """Finish both architectures before the caller starts the next stage."""
+    with ThreadPoolExecutor(max_workers=len(ARCHES)) as pool:
+        jobs = {arch: pool.submit(operation, arch, **kwargs) for arch in ARCHES}
+    results = {}
+    for arch, job in jobs.items():
+        try:
+            results[arch] = job.result()
+        except Exception as error:
+            raise RuntimeError(f"{operation.__name__} failed for {arch}: {error}") from error
+    return results
 
 
 class Release:
@@ -74,33 +82,32 @@ class Release:
         return value
 
     def inspect_all(self, optional=False):
-        return {a: self.inspect(a, optional) for a in ARCHES}
-
-    def record(self, images):
-        return {"commit": self.commit, "version": self.version, "images": images}
+        return parallel(self.inspect, optional=optional)
 
     def tag(self, images, tag):
-        for arch, repo in self.repos.items():
-            run("crane", "tag", f"{repo}@{images[arch]}", tag)
-        for arch, repo in self.repos.items():
-            if digest(f"{repo}:{tag}") != images[arch]:
+        def update(arch):
+            run("crane", "tag", f"{self.repos[arch]}@{images[arch]}", tag)
+
+        def verify(arch):
+            if digest(f"{self.repos[arch]}:{tag}") != images[arch]:
                 raise ValueError(f"Digest mismatch for {arch}:{tag}")
 
+        parallel(update)
+        parallel(verify)
+
     def publish(self):
-        images = self.inspect_all(optional=True)
-        for arch, repo in self.repos.items():
-            if images[arch] is None and self.inspect(arch, optional=True) is None:
-                run("crane", "push", f"image-{arch}.tar", f"{repo}:{self.version}")
-        images = self.inspect_all()
-        self.tag(images, "develop")
-        return self.record(images)
+        existing = self.inspect_all(optional=True)
+
+        def push(arch):
+            if existing[arch] is None and self.inspect(arch, optional=True) is None:
+                run("crane", "push", f"image-{arch}.tar", f"{self.repos[arch]}:{self.version}")
+
+        parallel(push)
+        self.tag(self.inspect_all(), "develop")
 
     def promote(self):
-        proof = evidence(self.commit)
-        images = self.inspect_all()
-        if proof != self.record(images):
-            raise ValueError("Development evidence does not match both version images")
-        self.tag(images, "latest")
+        verify_development_run(self.commit)
+        self.tag(self.inspect_all(), "latest")
 
 
 def main():
@@ -115,7 +122,7 @@ def main():
     if command == "check":
         release.inspect_all(optional=True)
     elif command == "publish":
-        Path("release.json").write_text(json.dumps(release.publish()) + "\n")
+        release.publish()
     else:
         release.promote()
 

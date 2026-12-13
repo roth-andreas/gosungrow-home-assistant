@@ -33,8 +33,8 @@ If the repository drifted or implementation exposes a missing decision, work sto
 ## Release from develop
 
 1. Choose an unused package version in `addon/gosungrow/config.yaml`. Keep its prefix aligned with `BinaryVersion` in `defaults/const.go`. Once either architecture is published, only the same commit can complete that version.
-2. Push to `develop`. Checks, dashboard and MQTT integration tests and both builds run concurrently. A successful run publishes the version and `develop` tags and records both digests in a release artifact.
+2. Push to `develop`. Checks, dashboard and MQTT integration tests and both builds run concurrently. After validation, CI publishes both version images concurrently and verifies them before updating and checking both `develop` tags.
 3. Test that version on your Home Assistant installation. Keep the installation evidence required by REQ-REL-014 and REQ-REL-015 where applicable.
-4. Fast-forward `main` to the exact tested commit and push. If development has advanced, select the tested commit explicitly. The workflow verifies the successful run, revision, version and both digests before updating `latest`. Missing or expired evidence blocks promotion.
+4. Fast-forward `main` to the exact tested commit and push. If development has advanced, select the tested commit explicitly. Promotion requires a successful `develop` push run for that commit. Missing or expired build artifacts do not affect promotion. CI resolves both version images in GHCR and checks their revision, version, operating system and architecture. It updates both `latest` tags concurrently using those digests and verifies the results.
 
 The manifest changes as soon as the branch moves. The two registry updates are separate operations. If one fails, rerun the same promotion and verify both tags.
