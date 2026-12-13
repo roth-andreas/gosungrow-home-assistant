@@ -243,6 +243,52 @@ async function verifyBrowser() {
               throw new Error(`Battery charging status clips or overlaps at ${layout} ${JSON.stringify({ bounds, canvas, power, icon })}`);
             }
           }
+
+          // Use the real custom element and viewport with an isolated HA channel.
+          const mapping_id = "source-001122334" + width;
+          const prefix = "GoSungrow/live/v1/" + mapping_id + "/";
+          const listeners = new Map();
+          let calls = 0;
+          const source_policy = {mapping_id, metrics: {p13141: {
+            entity_id: entities.battery_soc, selection_origin: "automatic", verification: "verified",
+            display_decision: "normal", source_kind: "plant_direct", reason: "fixture"
+          }}};
+          card.setConfig({entities, source_policy, live_data: {schema: 1, enabled: true}});
+          const admin = {
+            states, locale: {language:"de"}, user:{is_admin:false}, services:{mqtt:{publish:{}}},
+            connection:{async subscribeMessage(handler, {topic}) {
+              listeners.set(topic, handler);
+              return () => listeners.delete(topic);
+            }},
+            async callService(domain, name, body) {
+              if (listeners.size !== 2 || body.topic !== prefix + "demand") throw new Error("Unscoped demand");
+              calls++;
+            }
+          };
+          card.hass = admin;
+          const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+          for (let i=0; i<20 && !card._visible; i++) await frame();
+          if (!card._visible || calls || listeners.size) throw new Error("Non-admin requested live data");
+          card.hass = {...admin,user:{is_admin:true}};
+          await frame();
+          if (calls !== 1) throw new Error("Missing visible demand");
+          const root = card.shadowRoot;
+          const top = () => root.querySelector(".shell").getBoundingClientRect().top;
+          const initialTop = top();
+          const send = (kind, body) => listeners.get(prefix+kind)({
+            topic:prefix+kind, retain:false, payload: JSON.stringify({schema:1,...body})
+          });
+          const stamp = new Date().toISOString();
+          send("data", {measured_at:stamp,received_at:stamp,metrics:{battery_soc:42}});
+          await frame();
+          if (!root.querySelector(".live-strip").textContent.includes("Teilweise Live") ||
+              !root.querySelector('[data-chip="soc"]').textContent.includes("42") || top() !== initialTop)
+            throw new Error("Incorrect live overlay at " + width);
+          send("status", {status:"standard",paused_until:new Date(Date.now()+300000).toISOString()});
+          await frame();
+          if (!root.querySelector(".live-restart")?.disabled || top() !== initialTop ||
+              root.querySelector(".live-strip").getBoundingClientRect().bottom > top() + 1)
+            throw new Error("Pause shifted or overlapped the diagram at " + width);
         } finally {
           card.remove();
         }

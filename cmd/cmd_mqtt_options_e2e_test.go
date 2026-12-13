@@ -47,7 +47,7 @@ func TestRuntimeSelectHomeAssistant(t *testing.T) {
 	t.Cleanup(func() { broker.Disconnect(250) })
 
 	switch scenario {
-	case "fresh":
+	case "fresh", "control":
 	case "retained", "registry":
 		seedLegacySelectDiscovery(t, broker, scenario == "registry")
 	default:
@@ -64,7 +64,7 @@ func TestRuntimeSelectHomeAssistant(t *testing.T) {
 	t.Cleanup(func() { _ = ws.Close() })
 
 	var prior selectSmokeRegistry
-	if scenario != "fresh" {
+	if scenario == "registry" || scenario == "retained" {
 		prior = waitSelectRegistry(t, ws, 20*time.Second, func(r selectSmokeRegistry) bool {
 			return len(r.services) == 1 && (scenario == "retained" || r.allOn(r.services[0].ID))
 		})
@@ -111,6 +111,21 @@ func TestRuntimeSelectHomeAssistant(t *testing.T) {
 	}
 
 	startAppMQTT()
+	// Identical regular sensor inputs with and without live traffic.
+	regular := func(value string) {
+		ha.postJSON(t, "/api/states/sensor.gosungrow_fixture_power", map[string]any{"state": value, "attributes": map[string]string{"unit_of_measurement": "kW", "device_class": "power", "state_class": "measurement"}}, nil)
+	}
+	regular("1.2")
+	if scenario != "control" {
+		smokeDashboardChannel(t, ws, appClient, broker, func() *cmdHassio.Mqtt {
+			if err := appClient.Disconnect(); err != nil {
+				t.Fatal(err)
+			}
+			startAppMQTT()
+			return appClient
+		})
+	}
+	regular("2.4")
 	assertRetainedSelectDiscovery(t, broker)
 	upgraded := waitSelectRegistry(t, ws, 8*time.Second, selectSmokeRegistry.isCorrect)
 	if scenario == "registry" && !upgraded.isCorrect() {
@@ -123,7 +138,7 @@ func TestRuntimeSelectHomeAssistant(t *testing.T) {
 	if !upgraded.isCorrect() {
 		t.Fatalf("options device and five select entries did not converge: %+v", upgraded)
 	}
-	if scenario != "fresh" && upgraded.services[0].ID != prior.services[0].ID {
+	if scenario != "fresh" && scenario != "control" && upgraded.services[0].ID != prior.services[0].ID {
 		t.Fatal("upgrade replaced the service device")
 	}
 
