@@ -53,6 +53,8 @@ Implementation owners are `cmd/dashboard_source_policy.go`, `cmd/dashboard_nativ
 |---|---|
 | `cmd/dashboard_source_policy_test.go` | `REQ-SRC-028`–`031`; `REQ-CARD-005`, `021`; `REQ-ACC-060`–`063`, `072`–`073`: source verification, presentation decisions, and shared serialized policy |
 | `cmd/dashboard_native_projection_test.go` | `REQ-SRC-032`; `REQ-DASH-027`, `042`; `REQ-CARD-021`; `REQ-ACC-074`–`075`: restorable native projections, ownership validation, preserved layout, and regenerated bindings |
+| Observer tests and synthetic benchmarks | `REQ-DASH-048`–`053`, `REQ-XCUT-025`; `REQ-ACC-181`–`194`, `200`–`203`. Required coverage for indexed updates, eligibility equivalence, deadline handling, bounded refreshes, diagnostics and allocation comparisons |
+| Observer and runtime integration tests | `REQ-DASH-039`–`040`, `048`–`052`; `REQ-ACC-066`, `195`–`199`, `204`. Required coverage for shared windows, pending work, recovery, cancellation and MQTT continuity |
 | `cmd/dashboard_observer_test.go` | `REQ-DASH-039`–`040`; `REQ-ACC-065`–`066`: relevant Home Assistant events, dedicated observation, bounded reconnect, and cancellation |
 | `cmd/dashboard_runtime_test.go` | `REQ-DASH-039`–`040`; `REQ-ADDON-014`; `REQ-ACC-065`–`066`, `071`: serialized reconciliation, coalescing, retries, shutdown, and disabled installation |
 

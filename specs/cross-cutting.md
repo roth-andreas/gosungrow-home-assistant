@@ -50,3 +50,7 @@ Scope: Error taxonomy, retry eligibility, files, secrets, determinism, and compa
 - Selecting recovery behavior by searching aggregated human-readable error text.
 - Mutating persisted state before an external save has been verified.
 - Depending on nondeterministic map order for selection or hashes.
+
+## Dashboard observer diagnostics
+
+- **REQ-XCUT-025** — REQ-DASH-053 summaries MUST use existing debug logging only. Exclude measurement values, entity and plant identifiers, credentials and private payloads. Emit no summary with debug disabled. Diagnostic failure MUST NOT interrupt observation, dashboard processing or MQTT. No new configuration, service or tracing is required.

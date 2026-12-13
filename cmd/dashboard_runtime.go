@@ -54,11 +54,14 @@ func dashboardFailureDetail(err error) (string, string) {
 }
 
 type dashboardCoordinator struct {
-	mu        sync.RWMutex
-	targets   []haDashboardTarget
-	discovery *dashboardDiscovery
-	updates   chan struct{}
-	changes   chan struct{}
+	mu            sync.RWMutex
+	targets       []haDashboardTarget
+	discovery     *dashboardDiscovery
+	updates       chan struct{}
+	changes       chan struct{}
+	evaluated     chan struct{}
+	observerTimer func(time.Duration) dashboardRuntimeTimer
+	debug         func(string, ...any)
 }
 
 type dashboardRuntimeTimer struct {
@@ -187,7 +190,13 @@ func (c *CmdMqtt) startDashboardRuntime(ctx context.Context) func() {
 		c.log.Info("Managed dashboard configuration: %s. MQTT will continue.\n", err)
 		return func() {}
 	}
-	runtime := &dashboardCoordinator{discovery: c.dashboardDiscovery, updates: make(chan struct{}, 1), changes: make(chan struct{}, 1)}
+	runtime := &dashboardCoordinator{
+		discovery: c.dashboardDiscovery,
+		evaluated: make(chan struct{}, 1),
+		updates:   make(chan struct{}, 1),
+		changes:   make(chan struct{}, 1),
+		debug:     func(format string, args ...any) { c.log.Debug(format, args...) },
+	}
 	if c.dashboardDiscovery == nil {
 		runtime.targets = copyDashboardTargets(c.dashboardTargets)
 	}
@@ -260,6 +269,15 @@ func (c *dashboardCoordinator) run(ctx context.Context, delays []time.Duration, 
 		running, pending, availability = true, false, fromAvailability
 		go func() { results <- reconcile(fromAvailability) }()
 	}
+	onAvailability := func() {
+		debounce.clear()
+		if running || retry.channel != nil {
+			pending = true
+			return
+		}
+		attempt = 0
+		start(true)
+	}
 	defer func() {
 		if running {
 			<-results
@@ -276,14 +294,11 @@ func (c *dashboardCoordinator) run(ctx context.Context, delays []time.Duration, 
 				pending = true
 				debounce = after(5 * time.Second)
 			}
+		case <-c.evaluated:
+			// The observer has already waited for the fixed window.
+			onAvailability()
 		case <-debounce.channel:
-			debounce.clear()
-			if running || retry.channel != nil {
-				pending = true
-			} else {
-				attempt = 0
-				start(true)
-			}
+			onAvailability()
 		case <-scheduled.channel:
 			scheduled.clear()
 			if nextSchedule < len(delays) {
