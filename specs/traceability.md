@@ -221,5 +221,7 @@ The issue #15 battery layout review exercised 48 combinations: wide/compact layo
 | `bash -n addon/gosungrow/run.sh` | `REQ-ADDON-*` |
 | Docker smoke build, app-manifest review, and pinned Core lifecycle test | `REQ-REL-002`–`004`, `006`, `012`–`013` |
 | source/configuration inventory checks in `scripts/check_specs.py` | `REQ-COMP-005`–`009`, `REQ-CFG-004`, `REQ-ACC-027` |
-| pull-request coupling check in `scripts/check_spec_change_scope.py` | `REQ-GOV-004`, `011`–`012`; `REQ-ACC-026` |
+| Approved change review on `develop` and drift checks | `REQ-GOV-004`, `011`–`012` and `REQ-ACC-026` |
+| Development workflow checks (planned) | `REQ-REL-005`–`009`, `011`–`013`, `017`–`018`, `023` and `REQ-ACC-144`–`148`, `154`–`155`, `159` |
+| Publication retry and stable promotion checks (planned) | `REQ-REL-007`, `010`, `016`–`023` and `REQ-ACC-149`–`153`, `156`–`159` |
 | reviewed implementation diff | requirements without a narrower automated artifact; `REQ-COMP-001`–`004`, `007`–`010` |

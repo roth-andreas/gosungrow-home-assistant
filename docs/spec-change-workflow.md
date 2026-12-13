@@ -18,15 +18,23 @@ Review the packet. If it is correct, reply in the same conversation:
 do this
 ```
 
-That invokes `$plan-spec-change-implementation`. It verifies that the approval is current, creates `spec-change/<plan-slug>` when starting from `main` or `master`, checks source for unplanned product decisions, applies the approved spec changes, implements only that behavior, updates tests and traceability, and runs repository validation.
+Verify that approval is current before writing. Apply the contract with `$act-spec-change`, derive the implementation plan with `$plan-spec-change-implementation` and apply the approved changes with `$act-spec-change-implementation`. Keep tests and traceability aligned and run repository validation.
 
 ## End state
 
 When the implementation turn finishes successfully:
 
-- normative specs, acceptance scenarios, source, tests, traceability, and required docs are together on one feature branch;
-- the branch is ready for one pull request containing the complete behavioral change;
+- normative specs, acceptance scenarios, source, tests, traceability and required docs are together on `develop`;
 - the completion report lists requirement IDs, files, and validation results;
 - no push, commit, pull request, or merge occurs unless explicitly requested.
 
 If the repository drifted or implementation exposes a missing decision, work stops. The assistant reports the exact conflict or proposes exact spec wording and asks for a fresh planning/approval cycle; it does not invent the missing logic.
+
+## Release from develop
+
+1. Choose an unused package version in `addon/gosungrow/config.yaml`. Keep its prefix aligned with `BinaryVersion` in `defaults/const.go`. Once either architecture is published, only the same commit can complete that version.
+2. Push to `develop`. Checks, dashboard and MQTT integration tests and both builds run concurrently. A successful run publishes the version and `develop` tags and records both digests in a release artifact.
+3. Test that version on your Home Assistant installation. Keep the installation evidence required by REQ-REL-014 and REQ-REL-015 where applicable.
+4. Fast-forward `main` to the exact tested commit and push. If development has advanced, select the tested commit explicitly. The workflow verifies the successful run, revision, version and both digests before updating `latest`. Missing or expired evidence blocks promotion.
+
+The manifest changes as soon as the branch moves. The two registry updates are separate operations. If one fails, rerun the same promotion and verify both tags.

@@ -118,7 +118,7 @@ Scope: Cross-subsystem executable examples
 ## Configuration and source-of-truth workflow
 
 - **REQ-ACC-025** — Given `GOSUNGROW_TIMESTAMP_OFFSET_MS=" 1500 "`, a request timestamp advances by 1500 milliseconds after the learned server offset; given an absent, empty, or invalid value, it advances by zero diagnostic milliseconds.
-- **REQ-ACC-026** — Given an approved plan packet followed by `do this`, spec and derived implementation changes are made on one feature branch for one pull request; given base-commit, fingerprint, scope, or overlapping-worktree drift, no plan-dependent write occurs until renewed approval.
+- **REQ-ACC-026** — Given an approved plan packet followed by `do this`, spec and derived implementation changes are made together on `develop` without a required pull request; given base-commit, fingerprint, scope, or overlapping-worktree drift, no plan-dependent write occurs until renewed approval.
 - **REQ-ACC-027** — Given a new tracked product file or repository-owned environment lookup, validation fails until the source inventory or configuration catalog classifies it.
 
 ## Failure diagnostics
@@ -209,3 +209,22 @@ Acceptance behavior MUST NOT log JavaScript bundle contents, store custom-card r
 - **REQ-ACC-141** — Repeat with multiple inverters and plants in each supported region. Confine upgrades to the correct plant and preserve device identities.
 - **REQ-ACC-142** — Reset one manual choice with an eligible higher plant tier present. Verify the best eligible automatic default is used and other overrides remain unchanged. A recommendation adopted under REQ-SRC-020 remains automatic.
 - **REQ-ACC-143** — Migrate a matcher 6 dashboard to matcher 7 with schema 1 and validation schema 2. Upgrade eligible automatic pins, retain manual overrides and energy counters, and preserve MQTT identities and recorder history.
+
+## Development builds and stable promotion
+
+- **REQ-ACC-144** — Push a fresh, aligned version to `develop`. Verify parallel checks, dashboard and MQTT suites and both builds. Only after all succeed, verify both version and `develop` tags for each architecture.
+- **REQ-ACC-145** — Push a package version without the binary version prefix. Verify failure without publication.
+- **REQ-ACC-146** — Fail a specification, Go, JavaScript, shell or integration check in turn. Verify no image is published.
+- **REQ-ACC-147** — Fail either architecture build. Verify neither image is published.
+- **REQ-ACC-148** — Complete development publication. Verify both previous `latest` digests remain unchanged.
+- **REQ-ACC-149** — Fast-forward `main` to the tested commit. Verify promotion without compilation, image builds or repeated integration tests.
+- **REQ-ACC-150** — Push a commit without a successful development run to `main`. Verify neither stable tag changes.
+- **REQ-ACC-151** — Supply a missing version image, mismatched revision or changed digest for either architecture. Verify promotion fails before either stable tag changes.
+- **REQ-ACC-152** — Push a different commit with a published version. Verify rejection and preservation of existing tags.
+- **REQ-ACC-153** — Repeat publication for the same commit. Verify both version digests remain unchanged.
+- **REQ-ACC-154** — Push again during development validation. Verify superseded validation stops. A publication already in progress can finish.
+- **REQ-ACC-155** — Verify other branches, pull requests, Git tags and manual dispatch cannot trigger the workflow.
+- **REQ-ACC-156** — Compare each promoted `latest` digest with the corresponding digest recorded by the successful development run. Both pairs MUST match.
+- **REQ-ACC-157** — Advance `develop` to another version before promoting the tested commit. Verify promotion selects the tested version on both architectures.
+- **REQ-ACC-158** — Interrupt publication after one version image is published. Retry the same commit and verify completion without replacing the existing image. A different commit cannot claim the partial version.
+- **REQ-ACC-159** — Complete a release cycle. Verify unchanged version files, no generated suffixes, Git tags or SHA tags, and GHCR write access confined to publication and promotion.

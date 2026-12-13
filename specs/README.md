@@ -41,7 +41,7 @@ The one-time migration classification is recorded in [migration-inventory.md](mi
 
 ## Change protocol
 
-For any observable behavior change, keep all steps on one feature branch and submit them in one pull request:
+For any observable behavior change, keep all steps together on `develop`. No feature branch, pull request or label is required.
 
 1. Identify affected requirement IDs.
 2. Modify or add normative requirements and acceptance examples.
@@ -52,7 +52,7 @@ For any observable behavior change, keep all steps on one feature branch and sub
 
 Use `$plan-spec-change` for a read-only approval packet. After reviewing it, reply `do this` to authorize `$plan-spec-change-implementation` to apply the normative delta and derive implementation. The implementation turn must reject a stale packet. See [the workflow guide](../docs/spec-change-workflow.md).
 
-A change that intentionally has no behavioral effect MAY omit a spec edit, but its review description must say why.
+A change that intentionally has no behavioral effect MAY omit a spec edit, but the change description must say why.
 
 ## Completeness boundary
 

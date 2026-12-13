@@ -42,4 +42,4 @@ Synthesize one concise requested behavior containing:
 
 Then invoke `$plan-spec-change` with that synthesized request and follow its `SKILL.md` exactly. The final response must be its drift-safe approval packet, preceded only by a short issue-learning rationale and any optional follow-ups that were deliberately excluded.
 
-If the learnings contain independent product decisions that should not share one approval or pull request, do not bundle them. Ask the user which one to plan first, or produce separate `$plan-spec-change` packets only when the user explicitly requests multiple plans.
+If the learnings contain independent product decisions that should not share one approval, do not bundle them. Ask the user which one to plan first, or produce separate `$plan-spec-change` packets only when the user explicitly requests multiple plans.
