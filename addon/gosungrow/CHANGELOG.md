@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.4.3-dev.1
+
+- Development builds now use numbered revisions so you can identify each test build in Home Assistant. No configuration changes are required.
+
 ## 3.4.2
 
 - Publish both architectures in parallel and verify stable releases without relying on stored CI artifacts. No Home Assistant configuration changes are required.
