@@ -36,6 +36,24 @@ run_case() (
     go test ./cmd -run '^TestRuntimeSelectHomeAssistant$' -count=1 -v -timeout 5m
 )
 
-for scenario in fresh retained registry; do
-  run_case "$scenario"
+wait_all() {
+  local pid status=0
+  for pid in "$@"; do
+    wait "$pid" || status=1
+  done
+  return "$status"
+}
+
+pids=()
+for image in "$core_image" "$broker_image"; do
+  (docker image inspect "$image" >/dev/null 2>&1 || docker pull "$image") &
+  pids+=("$!")
 done
+wait_all "${pids[@]}"
+
+pids=()
+for scenario in fresh retained registry; do
+  run_case "$scenario" 2>&1 | sed "s/^/[$scenario] /" &
+  pids+=("$!")
+done
+wait_all "${pids[@]}"
