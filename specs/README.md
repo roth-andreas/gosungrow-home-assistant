@@ -25,6 +25,7 @@ Normative documents use `MUST`, `MUST NOT`, `SHOULD`, and `MAY` as defined in [g
 | Configuration sources and environment | [configuration.md](configuration.md) |
 | iSolarCloud transport, authentication, endpoints | [isolarcloud-api.md](isolarcloud-api.md) |
 | Response conversion, typed values, virtual points | [data-normalization.md](data-normalization.md) |
+| Demand-driven dashboard measurements | [live-data.md](live-data.md) |
 | MQTT runtime, discovery, scheduling | [mqtt.md](mqtt.md) |
 | Home Assistant entity contract | [home-assistant-entities.md](home-assistant-entities.md) |
 | Managed dashboard lifecycle | [dashboard-management.md](dashboard-management.md) |

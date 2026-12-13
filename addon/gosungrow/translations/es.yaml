@@ -18,6 +18,8 @@ configuration:
   mqtt_password:
     name: Contraseña de MQTT
     description: Contraseña de MQTT opcional. Dejar en blanco para usar las credenciales del servicio MQTT de Home Assistant.
+  gosungrow_live_data:
+    name: Datos en vivo en el panel visible (administradores)
   install_dashboard:
     name: Instalar dashboard gestionado
   dashboard_language:

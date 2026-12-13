@@ -50,6 +50,11 @@ Scope: Commands, flags, app options, configuration precedence, startup, and rest
 - **REQ-ADDON-012** — A dashboard command classified `operator_action_required` MUST remain nonfatal to MQTT startup, MUST retain the existing bounded dashboard-reconciliation schedule, and MUST report the Core-restart guidance from `REQ-DASH-037`. The wrapper MUST recognize the class but MUST NOT refresh iSolarCloud login, restart the MQTT process, initiate a Core restart, or treat an add-on restart as remediation.
 - **REQ-ADDON-013** — The wrapper MUST trim `gosungrow_host`. Empty selects `https://augateway.isolarcloud.com`; otherwise the value MUST equal one of `https://augateway.isolarcloud.com`, `https://gateway.isolarcloud.com`, `https://gateway.isolarcloud.eu`, `https://gateway.isolarcloud.com.hk`, `https://gateway.isolarcloud.com.cn`, or `https://gateway.isolarcloud.in`. A valid value becomes the configured host exported and persisted before runtime work. An unsupported value is a fatal configuration error and MUST prevent dashboard and MQTT startup without changing API credentials or MQTT selection.
 
+## Temporary dashboard live data
+
+- **REQ-CLI-008** — `mqtt run` and `config write` MUST accept `--live-data` under REQ-CFG-007. Only `mqtt run` with dashboard management enabled may serve requests. `mqtt sync`, dashboard installation and manual API operations MUST NOT start this channel.
+- **REQ-ADDON-017** — The wrapper MUST translate `gosungrow_live_data` to `GOSUNGROW_LIVE_DATA` and pass the resolved boolean explicitly to configuration writing and runtime, including false, under REQ-ADDON-002. Stop all live work with the main process under REQ-ADDON-005.
+
 ## Prohibited behavior
 
 - Falling back to Supervisor MQTT credentials when a custom host was explicitly selected.

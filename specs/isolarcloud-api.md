@@ -42,6 +42,10 @@ All endpoints MUST validate required fields, preserve unknown response fields wh
 |---|---|---|---|---|
 | `AppService.login` | `/v1/userService/login` | account, password | auth/session/user fields | token validity |
 | `AppService.getUserList` | `/v1/userService/getUserList` | none | users | normal default |
+| `checkSnSecondLevel` | `/v1/commonService/checkSnSecondLevel` | uuid | live support | none |
+| `getSecondDataPoint` | `/v1/commonService/getSecondDataPoint` | uuid | live point definitions | none |
+| `getMqttConfigInfoByAppkey` | `/v1/commonService/getMqttConfigInfoByAppkey` | service | session broker configuration | none |
+| `reqSecondDataSubscribe` | `/v1/commonService/reqSecondDataSubscribe` | REQ-API-043 | topic and lifetime | none |
 | `AppService.getPsList` | `/v1/powerStationService/getPsList` | none | plants | 5 min |
 | `AppService.getPsDetail` | `/v1/powerStationService/getPsDetail` | `ps_id` | plant detail and virtual fields | caller-defined |
 | `AppService.getPsDetailWithPsType` | `/v1/powerStationService/getPsDetailWithPsType` | plant ID and type-aware request profile under REQ-API-038 | plant detail and device measurements | caller-defined |
@@ -81,6 +85,14 @@ All endpoints MUST validate required fields, preserve unknown response fields wh
 
 - **REQ-API-033** — Runtime authentication candidates MUST be evaluated without replacing the active gateway, session, or retained authentication details. A candidate becomes active only after successful fresh authentication and required persistence under REQ-API-006 and REQ-CLI-006. Authentication failure MUST NOT overwrite or delete a valid last-successful persisted authentication response or alter persisted configuration; missing and corrupt token files remain governed by REQ-API-005. Persistence failure MUST prevent candidate promotion and follow the existing failure classifications and replacement-safe file rules. Successful promotion MUST update the remembered successful gateway and app key.
 - **REQ-API-034** — A recoverable failure of a runtime authentication sequence MUST leave authentication recovery pending while preserving the last successful gateway and app key as the recovery anchor. When no successful session exists, the effective configured gateway and key are the anchor. Preserving previous session material MUST NOT authorize collection while authentication recovery is pending. Successful fresh authentication and required persistence clear that obligation. Pending recovery MUST be represented independently of rendered diagnostic text.
+
+## Demand-only commonService endpoints
+
+- **REQ-API-040** — `checkSnSecondLevel` MUST send device `uuid` as a string and use REQ-LIVE-014 for support. It is read-only.
+- **REQ-API-041** — `getSecondDataPoint` MUST send the same `uuid` and obtain `second_data_all_point_list`. Bind `point_id`, `point_name`, `point_data_unit`, `coefficient` and `show_unit` to this target. Apply REQ-DATA-030.
+- **REQ-API-042** — `getMqttConfigInfoByAppkey` MUST send `service` equal to its endpoint name. Require inner `code` 1. Use the broker, credential and key fields only as specified in REQ-LIVE-016–022 and REQ-LIVE-031.
+- **REQ-API-043** — `reqSecondDataSubscribe` MUST send `service` equal to its endpoint name, discovered `sn`, string `uuid`, matching numeric `device_type` and `point_device_type` (14), discovered numeric `device_code`, and numeric `is_renew` under REQ-LIVE-023–029. Read `topic` and `subscribe_effective_minute` from successful result data.
+- **REQ-API-044** — All four endpoints MUST use authenticated POST at `/v1/commonService/<endpoint name>` with the existing encrypted transport, headers, response validation, redaction and HTTP 403 attribution. Require successful `result_code` 1 and read `result_data`. Never use the persistent endpoint cache or replay cached subscriptions. Apply REQ-LIVE-050–056 for optional failures. Preserve REQ-API-021 and normal session recovery.
 
 ## Prohibited behavior
 

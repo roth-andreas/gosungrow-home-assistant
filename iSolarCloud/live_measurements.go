@@ -1,0 +1,176 @@
+package iSolarCloud
+
+import (
+	"encoding/json"
+	"math"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type LiveSnapshot struct {
+	Measured, Received time.Time
+	Points             map[int]float64
+}
+type liveUnit struct {
+	raw, display string
+	factor       float64
+}
+
+// The request language is fixed to English. Treat changed semantics as
+// unavailable even if a point number and unit happen to match.
+var liveNames = map[int]string{
+	13003: "Total DC power", 13007: "Grid frequency", 13008: "Phase A current", 13009: "Phase B current", 13010: "Phase C current", 13011: "Total active power",
+	13121: "Feed-in power", 13126: "Battery charging power", 13138: "Battery voltage", 13139: "Battery current", 13140: "Battery capacity", 13141: "Battery level (SOC)",
+	13149: "Grid energy purchasing power", 13150: "Battery discharging power", 13157: "Phase A voltage", 13158: "Phase B voltage", 13159: "Phase C voltage",
+}
+
+var liveCatalog = map[int]liveUnit{
+	13003: {"W", "kW", 1}, 13007: {"Hz", "Hz", 1}, 13008: {"A", "A", 1}, 13009: {"A", "A", 1}, 13010: {"A", "A", 1},
+	13011: {"W", "kW", 1}, 13121: {"W", "kW", 1}, 13126: {"W", "kW", 1}, 13138: {"V", "V", 1}, 13139: {"A", "A", 1},
+	13140: {"Wh", "kWh", 1}, 13141: {"", "%", 100}, 13149: {"W", "kW", 1}, 13150: {"W", "kW", 1},
+	13157: {"V", "V", 1}, 13158: {"V", "V", 1}, 13159: {"V", "V", 1},
+}
+
+func liveMetadata(rows []json.RawMessage) map[int]bool {
+	result := map[int]bool{}
+	seen := map[int]bool{}
+	for _, row := range rows {
+		var p struct {
+			ID      json.Number `json:"point_id"`
+			Name    string      `json:"point_name"`
+			Unit    string      `json:"point_data_unit"`
+			Display string      `json:"show_unit"`
+			Factor  json.Number `json:"coefficient"`
+		}
+		if json.Unmarshal(row, &p) != nil {
+			continue
+		}
+		id, _ := strconv.Atoi(p.ID.String())
+		expected, ok := liveCatalog[id]
+		if !ok {
+			continue
+		}
+		factor, _ := p.Factor.Float64()
+		if seen[id] || !strings.EqualFold(strings.TrimSpace(p.Name), liveNames[id]) || expected != (liveUnit{p.Unit, p.Display, factor}) {
+			delete(result, id)
+		} else {
+			result[id] = true
+		}
+		seen[id] = true
+	}
+	return result
+}
+
+func (s *LiveSource) measurement(plain []byte, zone *time.Location, at time.Time) (LiveSnapshot, bool) {
+	var m struct {
+		PsID        json.RawMessage
+		Sn, MsgTime string
+		DataList    []struct {
+			DevCode, DevType json.Number
+			MsgTime          string
+			Data             []json.RawMessage
+		}
+	}
+	var snap LiveSnapshot
+	if zone == nil || json.Unmarshal(plain, &m) != nil || strings.TrimSpace(m.Sn) != s.device.Serial {
+		return snap, false
+	}
+	var plant string
+	if json.Unmarshal(m.PsID, &plant) != nil {
+		var id json.Number
+		if json.Unmarshal(m.PsID, &id) != nil {
+			return snap, false
+		}
+		plant = id.String()
+	}
+	if strings.TrimSpace(plant) != s.device.Plant {
+		return snap, false
+	}
+	stamp, err := time.ParseInLocation("20060102150405", m.MsgTime, zone)
+	if err != nil || stamp.Format("20060102150405") != m.MsgTime || stamp.Add(-time.Hour).Format("20060102150405") == m.MsgTime || stamp.Add(time.Hour).Format("20060102150405") == m.MsgTime || stamp.After(at) || at.Sub(stamp) >= 45*time.Second {
+		return snap, false
+	}
+	var rows []json.RawMessage
+	for _, g := range m.DataList {
+		if g.DevCode.String() != strconv.FormatInt(s.device.Code, 10) || g.DevType != "14" {
+			continue
+		}
+		if rows != nil || g.MsgTime != m.MsgTime || g.Data == nil {
+			return snap, false
+		}
+		rows = g.Data
+	}
+	points := map[int]float64{}
+	conflicts := map[int]bool{}
+	for _, row := range rows {
+		var p struct{ ID, Val json.Number }
+		if json.Unmarshal(row, &p) != nil {
+			continue
+		}
+		id, _ := strconv.Atoi(p.ID.String())
+		if !s.points[id] || conflicts[id] {
+			continue
+		}
+		val, err := p.Val.Float64()
+		val *= liveCatalog[id].factor
+		if err != nil || math.IsNaN(val) || math.IsInf(val, 0) || id == 13141 && (val < 0 || val > 100) {
+			continue
+		}
+		if old, ok := points[id]; ok && old != val {
+			delete(points, id)
+			conflicts[id] = true
+			continue
+		}
+		points[id] = val
+	}
+	return LiveSnapshot{stamp, at, points}, len(points) > 0
+}
+
+// A hybrid can represent grid and storage only if it is the sole
+// energy device in both discovery views. Never infer this from DC alone.
+func LivePlantCoverage(top PlantTopology, inv PlantInventory, key string) bool {
+	if !top.Complete || !inv.Available || inv.Conflict || top.Devices[key].DeviceType != 14 || inv.Devices[key].DeviceType != 14 {
+		return false
+	}
+	auxiliary := func(kind int64) bool { return kind == 7 || kind == 11 || kind == 22 }
+	for k, node := range top.Devices {
+		if k != key && !auxiliary(node.DeviceType) {
+			return false
+		}
+	}
+	for k, d := range inv.Devices {
+		if k != key && !auxiliary(d.DeviceType) {
+			return false
+		}
+	}
+	return true
+}
+
+// LivePlantDC requires complete producer coverage independent of the current readings.
+func LivePlantDC(top PlantTopology, inv PlantInventory, key string) bool {
+	if !top.Complete || !inv.Available || inv.Conflict {
+		return false
+	}
+	producers := map[string]*producerCandidates{}
+	for k, d := range inv.Devices {
+		if !inventoryProducer(d) {
+			continue
+		}
+		node, ok := top.Devices[k]
+		if !ok || node.PsKey != k || node.DeviceType != d.DeviceType {
+			return false
+		}
+		producers[k] = &producerCandidates{device: node}
+	}
+	leaves := producerLeaves(producers, top)
+	if len(leaves) != 1 || leaves[0].device.PsKey != key {
+		return false
+	}
+	for _, p := range inv.Devices[key].Points {
+		if strings.TrimPrefix(p.Id.String(), "p") == "13003" {
+			return true
+		}
+	}
+	return false
+}

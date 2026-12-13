@@ -93,6 +93,7 @@ type CmdMqtt struct {
 	Password             string
 	Host                 string
 	Port                 string
+	LiveDataEnabled      bool
 	DashboardEnabled     bool
 	DashboardForceUpdate bool
 	dashboardTargets     []haDashboardTarget
@@ -240,6 +241,8 @@ func (c *CmdMqtt) AttachFlags(cmd *cobra.Command, viper *viper.Viper) {
 		viper.SetDefault(flagMqttPort, "")
 		cmd.PersistentFlags().BoolVar(&c.DashboardEnabled, "dashboard-enabled", false, "Enable managed dashboard reconciliation and availability observation.")
 		cmd.PersistentFlags().BoolVar(&c.DashboardForceUpdate, "dashboard-force-update", false, "Permit replacement of externally modified managed dashboards.")
+		cmd.PersistentFlags().BoolVar(&c.LiveDataEnabled, "live-data", true, "Enable on-demand live readings in the managed flow card.")
+		viper.SetDefault("live-data", true)
 		viper.SetDefault("dashboard-enabled", false)
 		viper.SetDefault("dashboard-force-update", false)
 	}
@@ -366,8 +369,10 @@ func (c *CmdMqtt) CmdMqttRun(command *cobra.Command, _ []string) error {
 	c.runContext = command.Context()
 	join := c.startDashboardRuntime(c.runContext)
 	defer join()
+	live, stopLive := c.startLive()
+	defer stopLive()
 	for range Only.Once {
-		c.Error = c.Cron()
+		c.Error = live.syncCycle(c)
 		if c.Error != nil {
 			break
 		}
@@ -386,7 +391,7 @@ func (c *CmdMqtt) CmdMqttRun(command *cobra.Command, _ []string) error {
 			case <-timer.C:
 			}
 			c.log.Debug("Update: %s\n", c.now().String())
-			c.Error = c.Cron()
+			c.Error = live.syncCycle(c)
 			if c.Error != nil {
 				break
 			}

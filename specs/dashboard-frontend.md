@@ -37,6 +37,13 @@ Scope: Live flow, aggregate statistics, formatting, localization, interaction, a
 - **REQ-CARD-017** — The frontend MUST support the same `en`, `de`, `sv`, `es` semantics as server-generated labels and preserve English fallback.
 - **REQ-CARD-018** — The delivered dashboard module MUST be self-contained with no third-party runtime imports. Evaluation MUST synchronously register the energy-flow, energy-summary, and source-mapping custom elements and their `window.customCards` metadata. Re-evaluation or upgrade MUST tolerate earlier compatible element and metadata registrations without throwing or duplicating entries.
 
+## Temporary flow presentation
+
+- **REQ-CARD-022** — Only the managed enhanced flow card may use [live-data.md](live-data.md). Keep REQ-CARD-002–007 as the standard view. Apply REQ-RES-024 and REQ-SRC-034 first. Overlay only eligible automatic values on existing indicators. Use standard sources for house load and all directed routes. Require explicit managed `live_data` configuration with numeric `schema: 1`, boolean `enabled: true` and existing `source_policy.mapping_id`. Missing or disabled configuration MUST retain standard operation without channel activity. Never combine temporary and regular operands in one formula.
+- **REQ-CARD-023** — Show `connecting` while starting, `live` when all displayed measurements use fresh temporary data, `partial` when only some do, `standard` on normal fallback and `stale` on interrupted reception. Hide the indicator when disabled. Unsupported targets MUST NOT show a persistent error. Mark which values use live data and expose the last live measurement time visibly or in an accessible tooltip.
+- **REQ-CARD-024** — Render a compact text indicator independent of color, without layout shifts or overlap in both layouts. Under REQ-CARD-016–017 localize states, pause and restart in en/de/sv/es. German labels in the order above are “Verbinde …”, “Live”, “Teilweise Live”, “Standard”, “Standard · Live unterbrochen”, “Live-Anzeige pausiert” and “Live-Daten erneut starten”. Preserve accessible interaction and open more-info for the configured HA entity.
+- **REQ-CARD-025** — Leave summary, daily values, self-sufficiency, self-consumption, native views, historical charts and statistics under their existing HA/Recorder contracts. Do not introduce new electrical instruments, change dashboard source mappings or persist temporary readings.
+
 ## Prohibited behavior
 
 - Summing a current-day recorder value together with the live daily value.

@@ -1129,3 +1129,77 @@ test("matcher 7 reset uses the upgraded plant default across all live bindings",
   assert.equal(card._config.metrics[0].source_kind, "plant_direct");
   assert.equal(card._config.metrics[0].selection_origin, "automatic");
 });
+
+test("admin demand is visible, shared, transient and respects the restart barrier", async () => {
+  const events = {}, calls = [], timers = new Map();
+  let time = Date.now(), viewer = 0;
+  Object.assign(sandbox, {
+    Date: class extends Date { static now() { return time; } },
+    crypto: {getRandomValues: b => b.fill(++viewer)},
+    document: {visibilityState:"visible", addEventListener(){}, removeEventListener(){}},
+    setInterval(fn, ms) { timers.set(fn, ms); return fn; },
+    setTimeout(fn, ms) { timers.set(fn, ms); return fn; },
+    clearInterval: fn => timers.delete(fn), clearTimeout: fn => timers.delete(fn),
+  });
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  const prefix = "GoSungrow/live/v1/source-0123456789ab/";
+  const hass = {
+    user:{is_admin:false}, services:{mqtt:{publish:{}}},
+    connection:{async subscribeMessage(fn, {topic}) {
+      events[topic] = fn;
+      return () => { if (events[topic] === fn) delete events[topic]; };
+    }},
+    async callService(domain, service, body) {
+      assert.equal(domain, "mqtt"); assert.equal(service, "publish");
+      assert.deepEqual(Object.keys(body).sort(), ["payload","qos","retain","topic"]);
+      assert.equal(body.topic, prefix+"demand"); assert.equal(body.retain, false);
+      assert.equal(body.qos, 0);
+      const payload = JSON.parse(body.payload);
+      assert.deepEqual(payload, {schema:1, action:"active", viewer:payload.viewer});
+      assert.match(payload.viewer, /^[a-f0-9]{32}$/);
+      assert.equal(Object.keys(events).length, 2);
+      calls.push(JSON.parse(body.payload));
+    },
+    states: {"sensor.soc":{state:"80", attributes:{unit_of_measurement:"%"}}},
+    locale:{language:"de"}
+  };
+  const policy = {entity_id:"sensor.soc", selection_origin:"automatic", verification:"verified",
+    display_decision:"normal", source_kind:"device", reason:"verified"};
+  const cfg = {entities:{battery_soc:"sensor.soc"}, live_data:{schema:1,enabled:true},
+    source_policy:{mapping_id:"source-0123456789ab",metrics:{p13141:policy}}};
+  const cards = [new FlowCard(),new FlowCard()];
+  for (const card of cards) {
+    card.isConnected = true; card.connectedCallback(); card._visible = true;
+    card.setConfig(cfg); card.hass = hass;
+  }
+  await flush(); assert.equal(calls.length, 0);
+  hass.user.is_admin = true;
+  cards.forEach(card => card.hass = hass);
+  await flush(); assert.equal(calls.length, 1);
+  const c = cards[0];
+  const send = (kind, body, retain=false) => events[prefix+kind]({topic:prefix+kind, retain, payload: JSON.stringify({schema:1,...body})});
+  const data = {metrics:{battery_soc:2.2},measured_at:new Date(time-1000).toISOString(),received_at:new Date(time).toISOString()};
+  send("data", data, true); assert.equal(c._liveCount,0);
+  send("data", data);
+  assert.match(c.shadowRoot.innerHTML,/Teilweise Live/);
+  assert.equal(c._liveNodes({}).batterySoc.numericValue,2.2);
+  assert.equal(hass.states["sensor.soc"].state,"80");
+  policy.selection_origin = "manual"; assert.equal(c._liveNodes({}).batterySoc,undefined);
+  policy.selection_origin = "automatic";
+  for (const [fn,ms] of [...timers]) if (ms===30000) await fn();
+  assert.equal(calls.length,2);
+  assert.deepEqual(calls[0], calls[1]);
+  for (const [fn,ms] of [...timers]) if (ms===44000) fn();
+  assert.match(c.shadowRoot.innerHTML,/Live unterbrochen/);
+  cards[1].disconnectedCallback();
+  send("status",{status:"standard",paused_until:new Date(time+300000).toISOString()});
+  assert.match(c.shadowRoot.innerHTML,/live-restart" disabled/);
+  time += 301000;
+  c._visible = false; c._syncLive(); c._visible = true; c._syncLive();
+  await flush(); assert.equal(calls.length,2);
+  c._restartLive(cfg.source_policy.mapping_id); await flush();
+  assert.equal(calls.length,3); assert.notEqual(calls[0].viewer,calls[2].viewer);
+  sandbox.document.visibilityState="hidden"; c._syncLive(); await flush();
+  assert.equal(Object.keys(events).length,0); assert.equal(c._live,null);
+  c.disconnectedCallback();
+});

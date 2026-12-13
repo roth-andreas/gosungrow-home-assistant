@@ -89,6 +89,10 @@ Scope: Target discovery, template rendering, Home Assistant websocket operations
 
 - **REQ-DASH-041** — Existing debug logs MUST provide a bounded source-diagnostic capture spanning a sync and reconciliation without a new service, diagnostic UI, public endpoint, or HTTP tracing. Records MUST identify app and matcher versions, UTC observation time, plant, target, metric, applicable sync/reconciliation identifier, and stage. HA observation MUST report registry availability, the canonical discovery identity being sought, the matching actual entity ID or not-observed result, numeric validity, unit, update time, and freshness. Composition MUST report saved selection origin, verification, eligible/rejected candidates and reasons, recommendation, display decision, binding count, and save outcome. These records MUST correlate with publication evidence under REQ-MQTT-023 and REQ-MQTT-026 through stable plant/measurement identities and explicit observation times, without asserting that separate observations are one atomic snapshot. Missing or failed observations MUST remain explicit; no observed candidate is not proof that the API supplies no such measurement. Candidate detail MUST obey the five-per-metric limit, normalized-point detail MUST obey REQ-MQTT-026, and all capture records MUST obey REQ-XCUT-023. Diagnostics MUST distinguish publisher completion, HA entity observation, and dashboard binding; none proves browser display or arithmetic correctness.
 
+## Temporary dashboard live data
+
+- **REQ-DASH-054** — Only the managed enhanced flow view MAY activate REQ-LIVE-001–010 using the existing target mapping and effective feature setting. Generate `live_data` with `schema: 1` and boolean `enabled` from the effective setting on the managed enhanced flow card only. Disabled, native and unsupported views MUST work without the channel. Activation and measurement traffic MUST NOT count as observer changes, dashboard edits or reconciliation triggers under REQ-DASH-039 and REQ-DASH-048–053. REQ-DASH-021 installation operations remain unchanged.
+
 ## Prohibited behavior
 
 - Cross-plant source assignment on multi-target dashboards.

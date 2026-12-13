@@ -164,6 +164,13 @@ Client ownership is `iSolarCloud/struct.go`, `recovery.go`, `data.go`, `api/web.
 
 ## Behavioral tests
 
+| Live verification | Requirements and evidence |
+|---|---|
+| `cmd/dashboard_live_test.go` | REQ-LIVE-006–010, REQ-LIVE-037–042, REQ-LIVE-050–051, REQ-LIVE-057–060, REQ-DASH-054. Shared demand, pause, retry, temporary metrics and managed configuration. |
+| `cmd/dashboard_live_e2e_test.go` | REQ-LIVE-043–048, REQ-ACC-250. Admin MQTT round trip in the isolated Home Assistant fixture. |
+| `cmdHassio/dashboard_live_test.go` | REQ-LIVE-045. Demand validation. |
+| `iSolarCloud/live_test.go` | REQ-API-040–044, REQ-LIVE-014–020, REQ-LIVE-023–024, REQ-LIVE-030–036. Synthetic cloud, lease, broker, framing and identity fixtures. |
+
 Artifact ownership identifies executable evidence; validation results must be reported separately for each working tree.
 
 | Test artifact | Governing requirements |
@@ -232,3 +239,15 @@ The issue #15 battery layout review exercised 48 combinations: wide/compact layo
 | Home Assistant Supervisor update verification (planned) | `REQ-REL-028` and `REQ-ACC-174`–`176` |
 | Assistant-managed publication review (planned) | `REQ-GOV-014`, `REQ-REL-024` and `REQ-ACC-177`–`178` |
 | reviewed implementation diff | requirements without a narrower automated artifact; `REQ-COMP-001`–`004`, `007`–`010` |
+
+## Dashboard-only live measurements (LIVE-DATA-02)
+
+Status: approved specification scope. Verification below is planned, not evidence of a deployed HA channel. Verify admin delivery, non-admin fallback, topic ACLs and Recorder on develop. Include managed live_data opt-in, SOC mapping and standard routes in flow-card tests.
+
+| Requirements | Derived owners and verification |
+|---|---|
+| REQ-PROD-011, REQ-CFG-007, REQ-CLI-008, REQ-ADDON-017, REQ-DASH-054, REQ-LIVE-001–010 | App options and wrapper, CLI lifecycle, managed dashboard and flow card. Shell, Go and browser tests for defaults, visibility, shared leases and target isolation under REQ-ACC-205–220. |
+| REQ-API-040–044, REQ-LIVE-011–022, REQ-LIVE-030–036, REQ-DOM-018, REQ-DATA-030–032 | iSolarCloud transport and normalization. Go tests with synthetic endpoint, TLS, RSA and measurement fixtures under REQ-ACC-221–230 and REQ-ACC-246–247. |
+| REQ-LIVE-023–029, REQ-LIVE-037–042, REQ-LIVE-050–056, REQ-XCUT-026 | Session and runtime coordination. Simulated-time Go tests for renewal, loss, recovery, cancellation and redaction under REQ-ACC-231–240. |
+| REQ-LIVE-043–049, REQ-LIVE-060–061, REQ-MQTT-030, REQ-HA-024 | Local MQTT and dashboard transport. Broker tests and HA browser/Recorder checks under REQ-ACC-216, REQ-ACC-220 and REQ-ACC-241–244, REQ-ACC-250. Verify the demand event exception, measurement isolation, restart and Recorder configuration independence under REQ-ACC-255–258. |
+| REQ-CARD-022–025, REQ-RES-024, REQ-SRC-034, REQ-LIVE-057–060 | Dashboard composition, flow card and locales. Go, Node, simulated-time and browser tests under REQ-ACC-245–254. |

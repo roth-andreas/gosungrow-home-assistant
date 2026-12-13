@@ -20,6 +20,7 @@ The implementation MUST support this complete set of repository-specific environ
 | `GOSUNGROW_MQTT_HOST`, `GOSUNGROW_MQTT_PORT`, `GOSUNGROW_MQTT_USER`, `GOSUNGROW_MQTT_PASSWORD` | MQTT endpoint and credentials; port defaults to `1883`. |
 | `GOSUNGROW_CONFIG` | Persisted CLI configuration path and runtime cache/config parent. |
 | `GOSUNGROW_ASSET_DIR` | Managed dashboard asset directory; the app image default is `/opt/gosungrow/assets`. |
+| `GOSUNGROW_LIVE_DATA` | Boolean `--live-data`, default true. App option `gosungrow_live_data` under REQ-ADDON-017. |
 | `GOSUNGROW_DASHBOARD_ENABLED` | Boolean runtime dashboard enable setting corresponding to `--dashboard-enabled`; defaults to false outside explicit configuration. The app derives it from its existing `install_dashboard` option and explicitly passes that choice under REQ-CLI-007. |
 | `GOSUNGROW_DASHBOARD_FORCE_UPDATE` | Boolean runtime replacement permission corresponding to `--dashboard-force-update`; defaults to false outside explicit configuration. The app derives it from its existing `dashboard_force_update` option. True does not enable dashboard work when `dashboard-enabled` is false. |
 | `GOSUNGROW_DASHBOARD_LANGUAGE` | Dashboard language passed by app startup; absent/empty becomes `auto`. |
@@ -34,6 +35,10 @@ The implementation MUST support this complete set of repository-specific environ
 - **REQ-CFG-004** — The catalog above MUST remain exhaustive for repository-owned environment lookups. Adding, renaming, or removing one requires a same-change update to this table, affected requirements, validation, and user documentation.
 - **REQ-CFG-005** — Secret-bearing values are host API credentials, MQTT credentials, Supervisor token, access token, and persisted login material. Logs, validation output, and error messages MUST redact or omit them as required by `REQ-XCUT-009` and `REQ-XCUT-010`.
 - **REQ-CFG-006** — Diagnostic overrides MUST be opt-in and MUST NOT weaken authentication, encryption, identifier opacity, or persisted-secret handling.
+
+## Temporary dashboard live data
+
+- **REQ-CFG-007** — `gosungrow_live_data` MUST be boolean, default true including existing installations with the option absent. Resolve `GOSUNGROW_LIVE_DATA` and `--live-data` under REQ-CFG-001–004. Explicit false disables all live-specific traffic and indicators. Never persist cloud broker material as configuration.
 
 ## Prohibited behavior
 

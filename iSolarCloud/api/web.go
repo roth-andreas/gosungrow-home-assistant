@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/rand"
 	"github.com/MickMake/GoUnify/Only"
 	"github.com/MickMake/GoUnify/cmdPath"
@@ -20,9 +21,10 @@ import (
 )
 
 type Web struct {
-	ServerUrl EndPointUrl
-	Body      []byte
-	Error     error
+	liveContext context.Context
+	ServerUrl   EndPointUrl
+	Body        []byte
+	Error       error
 
 	cacheDir          string
 	cacheTimeout      time.Duration
@@ -48,6 +50,9 @@ func (w Web) WithCache() Web    { w.uncached = false; return w }
 func (w *Web) do(httpReq *http.Request) (*http.Response, error) {
 	if w.client.Timeout <= 0 {
 		w.client.Timeout = DefaultTimeout
+	}
+	if w.liveContext != nil {
+		httpReq = httpReq.WithContext(w.liveContext)
 	}
 	return w.client.Do(httpReq)
 }
@@ -220,7 +225,7 @@ func (w *Web) Get(endpoint EndPoint) EndPoint {
 	return endpoint
 }
 
-func (w *Web) getApi(endpoint EndPoint) ([]byte, error) {
+func (w *Web) getApi(endpoint wireEndpoint) ([]byte, error) {
 	for range Only.Once {
 		request := endpoint.RequestRef()
 
@@ -423,7 +428,7 @@ func (w *Web) getApi(endpoint EndPoint) ([]byte, error) {
 		if decErr == nil && json.Valid(decrypted) {
 			w.Body = decrypted
 		}
-		if os.Getenv("GOSUNGROW_TRACE_HTTP") != "" {
+		if w.liveContext == nil && os.Getenv("GOSUNGROW_TRACE_HTTP") != "" {
 			requestDump, _ := json.Marshal(reqData)
 			_, _ = fmt.Fprintf(os.Stderr, "[TRACE] POST %s\n", postUrl)
 			_, _ = fmt.Fprintf(os.Stderr, "[TRACE] req=%s\n", string(requestDump))

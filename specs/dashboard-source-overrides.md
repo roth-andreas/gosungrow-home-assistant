@@ -118,6 +118,10 @@ source_policy:
 
 - **REQ-SRC-033** — Live Flow and Power Balance MUST share the effective direct source for PV, house, grid and battery totals when available under REQ-RES-023 and REQ-SRC-031. Preserve accepted manual selections, mapping IDs and existing presentation restrictions. Apply the preservation, correction and upgrade rules in REQ-SRC-005–007. Determine `source_kind` for the effective selection independently of manual or automatic selection. The canonical PV entity remains `plant_canonical` regardless of its contributors. Older records without `source_kind` MUST remain readable and use `unknown` until provenance is verified. Missing provenance alone MUST NOT change bindings, MQTT identities or history.
 
+## Temporary dashboard live data
+
+- **REQ-SRC-034** — Use the existing REQ-SRC-001 mapping ID and REQ-SRC-028–033 decision records unchanged. Explicit manual choices (including unavailable ones), warnings, exclusions, withholding and saved identities MUST prevail. A temporary flow display MUST NOT change any selection, persisted policy or Power Balance source.
+
 ## Prohibited behavior
 
 - Saving an entity merely because it was present in stale client configuration.

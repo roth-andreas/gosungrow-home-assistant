@@ -8,11 +8,11 @@ The patterns are repository-relative and are checked by `scripts/check_specs.py`
 | Tracked path pattern | Classification | Normative owner |
 |---|---|---|
 | `main.go` | product entry point | `REQ-PROD-*`, `REQ-CLI-*` |
-| `cmd/*.go` | CLI, orchestration, dashboard behavior | `REQ-CLI-*`, `REQ-API-*`, `REQ-MQTT-*`, `REQ-XCUT-*`, `REQ-DASH-*`, `REQ-RES-*`, `REQ-SRC-*` |
-| `cmdHassio/*.go` | MQTT and Home Assistant model | `REQ-MQTT-*`, `REQ-HA-*` |
-| `iSolarCloud/*.go` | client lifecycle, aggregation, recovery | `REQ-PROD-*`, `REQ-DOM-*`, `REQ-API-*`, `REQ-DATA-*`, `REQ-XCUT-*` |
+| `cmd/*.go` | CLI, orchestration, dashboard behavior | `REQ-CLI-*`, `REQ-API-*`, `REQ-MQTT-*`, `REQ-XCUT-*`, `REQ-DASH-*`, `REQ-RES-*`, `REQ-SRC-*`, `REQ-LIVE-*` |
+| `cmdHassio/*.go` | MQTT and Home Assistant model | `REQ-MQTT-*`, `REQ-HA-*`, `REQ-LIVE-*` |
+| `iSolarCloud/*.go` | client lifecycle, aggregation, recovery | `REQ-PROD-*`, `REQ-DOM-*`, `REQ-API-*`, `REQ-DATA-*`, `REQ-XCUT-*`, `REQ-LIVE-*` |
 | `iSolarCloud/api/**/*.go` | protocol, schemas, normalization, output | `REQ-API-*`, `REQ-DATA-*`, `REQ-XCUT-*` |
-| `iSolarCloud/AppService/**/*.go` | app-service endpoints and conversion | `REQ-API-*`, `REQ-DATA-*`, `REQ-DOM-*` |
+| `iSolarCloud/AppService/**/*.go` | app-service endpoints and conversion | `REQ-API-*`, `REQ-DATA-*`, `REQ-DOM-*`, `REQ-LIVE-*` |
 | `iSolarCloud/WebAppService/**/*.go` | web-app endpoints and conversion | `REQ-API-*`, `REQ-DATA-*` |
 | `iSolarCloud/WebIscmAppService/**/*.go` | plant-tree endpoint and conversion | `REQ-API-*`, `REQ-DATA-*` |
 | `iSolarCloud/Common/*.go` | shared product assets | `REQ-DATA-*`, `REQ-HA-*` |
@@ -27,7 +27,7 @@ The patterns are repository-relative and are checked by `scripts/check_specs.py`
 | `addon/gosungrow/config.yaml` | app options and manifest | `REQ-ADDON-*`, `REQ-REL-*` |
 | `addon/gosungrow/Dockerfile` | container build/runtime | `REQ-REL-*` |
 | `addon/gosungrow/*.md` | user-facing app documentation | `REQ-GOV-008`, `REQ-ADDON-*` |
-| `addon/gosungrow/assets/**` | managed dashboard, cards, locales | `REQ-DASH-*`, `REQ-SRC-*`, `REQ-CARD-*` |
+| `addon/gosungrow/assets/**` | managed dashboard, cards, locales | `REQ-DASH-*`, `REQ-SRC-*`, `REQ-CARD-*`, `REQ-LIVE-*` |
 | `addon/gosungrow/translations/**` | app option localization | `REQ-ADDON-*`, `REQ-COMP-008` |
 | `examples/**` | non-normative user examples | `REQ-HA-*`, `REQ-CARD-*` |
 | `tools/preview/*.js` | local preview implementation | `REQ-CARD-*`, `REQ-SRC-*` |

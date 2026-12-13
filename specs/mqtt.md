@@ -65,6 +65,10 @@ Scope: Broker connection, startup discovery, synchronization, selection, options
 
 - **REQ-MQTT-027** — After required device discovery succeeds, MQTT startup and token-triggered rediscovery MUST treat a tree denial under REQ-API-036 as completion of optional discovery in degraded mode for the affected plant. The current discovery snapshot MUST retain the verified device inventory and opaque identities, and mark topology and tree-dependent point metadata for that plant unavailable. Collection MUST continue with the normal plant-list lookup and configured batches. Publish eligible data under REQ-HA-016 and observe the per-plant topology warning limit in REQ-MQTT-022. A rediscovery completed in degraded mode clears the pending obligation when all required steps succeed. A later permitted refresh that obtains a valid tree and point metadata MUST restore normal discovery and publication for that plant. The tree denial alone MUST NOT trigger login, gateway rotation, replay, or process restart. Failures outside this scope retain their existing policy. If session recovery precedes the tree denial, including a denial during point metadata discovery, make the verified inventory and denial for the current discovery available together to runtime dashboard reconciliation under REQ-DASH-043. Never infer parent-child relationships from that inventory.
 
+## Temporary dashboard live data
+
+- **REQ-MQTT-030** — REQ-MQTT-001–004 govern the HA broker and existing entity pipeline. The separate demand/data/status messages in REQ-LIVE-043–049 MUST use the local broker without retention or discovery. Cloud reception is independent. Live activity MUST NOT alter REQ-MQTT-010–015, target selection, publication filtering, REQ-MQTT-021 aggregation or the regular synchronization schedule.
+
 ## Prohibited behavior
 
 - Publishing a realtime request containing multiple plants.

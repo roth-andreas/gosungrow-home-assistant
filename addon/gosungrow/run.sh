@@ -47,12 +47,14 @@ export GOSUNGROW_MQTT_PASSWORD
 export GOSUNGROW_DEBUG
 export GOSUNGROW_ASSET_DIR="${GOSUNGROW_ASSET_DIR:-/opt/gosungrow/assets}"
 export GOSUNGROW_DASHBOARD_LANGUAGE
+export GOSUNGROW_LIVE_DATA
 export GOSUNGROW_DASHBOARD_ENABLED
 export GOSUNGROW_DASHBOARD_FORCE_UPDATE
 
 mkdir -p "$(dirname "$GOSUNGROW_CONFIG")"
 
 GoSungrow config write \
+  --live-data="$GOSUNGROW_LIVE_DATA" \
   --dashboard-enabled="$GOSUNGROW_DASHBOARD_ENABLED" \
   --dashboard-force-update="$GOSUNGROW_DASHBOARD_FORCE_UPDATE" \
   --host="$GOSUNGROW_HOST" \
@@ -123,6 +125,7 @@ run_mqtt_with_login_retry() {
     "--mqtt-port=$GOSUNGROW_MQTT_PORT"
     "--mqtt-user=$GOSUNGROW_MQTT_USER"
     "--mqtt-password=$GOSUNGROW_MQTT_PASSWORD"
+    "--live-data=$GOSUNGROW_LIVE_DATA"
     "--dashboard-enabled=$GOSUNGROW_DASHBOARD_ENABLED"
     "--dashboard-force-update=$GOSUNGROW_DASHBOARD_FORCE_UPDATE"
   )

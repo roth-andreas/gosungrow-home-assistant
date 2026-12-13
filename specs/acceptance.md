@@ -147,6 +147,78 @@ Scope: Cross-subsystem executable examples
 
 - **REQ-ACC-101** — Given a denied tree and otherwise valid inventory with `14` and `" 014 "` for the same device, verify that the duplicate rows yield one type-14 device. Separately verify that an unfamiliar positive type can be selected at the existing `other` rank. Given a usable-key row with a missing, null, malformed, zero, negative, or out-of-range type and another valid candidate for the same plant, verify that the plant is unresolved. Standalone installation MUST fail and runtime MUST defer with `target_coverage_incomplete`. Verify zero dashboard, resource, asset, and state writes, preservation of the last complete runtime target set when available, and continued MQTT. Verify these results for live responses, cached responses, and inventory reused from the current MQTT discovery attempt. Verify that an invalid type on a row without a usable key does not block otherwise verified coverage.
 
+## Dashboard live data — configuration and demand
+
+- **REQ-ACC-205** — Verify a legacy card without live_data stays inactive. Upgrade with the option absent. Verify live eligibility defaults on without activating an idle subscription.
+- **REQ-ACC-206** — Set explicit false against persisted true. Verify no live requests, connections, subscriptions or indicator.
+- **REQ-ACC-207** — Start with a closed dashboard. Verify zero live cloud calls and normal REST, discovery and dashboard work.
+- **REQ-ACC-208** — Expose an eligible flow card. Verify immediate demand, one subscription and subsequent heartbeats every 30 seconds.
+- **REQ-ACC-209** — Hide the tab. Verify signals cease and temporary display clears.
+- **REQ-ACC-210** — Move the card completely outside the viewport. Verify no additional signals.
+- **REQ-ACC-211** — Return to a visible eligible card before the usage cap. Verify immediate demand.
+- **REQ-ACC-212** — After the last signal verify the lease remains valid before 90 seconds and all unused live work and values disappear at 90 seconds.
+- **REQ-ACC-213** — Terminate the browser without a final message. Verify automatic expiry.
+- **REQ-ACC-214** — Disable managed dashboard installation. Verify no managed live activity even with the feature enabled.
+
+## Concurrent viewers
+
+- **REQ-ACC-215** — Open two browsers for one target. Verify one subscription even with concurrent setup.
+- **REQ-ACC-216** — Close one browser. Verify uninterrupted data for the remaining viewer.
+- **REQ-ACC-217** — Close the last browser. Verify no unnecessary renewal and eventual local disconnect.
+- **REQ-ACC-218** — Display two plants with identical point IDs. Verify independent demand, measurements and cleanup, including opaque composite IDs.
+- **REQ-ACC-219** — Reload repeatedly within a lease. Verify no duplicate subscriptions or reset of the continuous session.
+- **REQ-ACC-220** — Replay retained demand and submit malformed, unknown or ambiguous targets. Verify no connection.
+
+## Live protocol
+
+- **REQ-ACC-221** — With an authorized EU type 14 target verify four authenticated uncached endpoints in order, the configured WSS port 18886 and /mqtt path, an exact subscription and current readings.
+- **REQ-ACC-222** — Return unsupported capability. Verify standard view and no retry loop.
+- **REQ-ACC-223** — With affirmative support and switch, return is_support_second_switch_set=0. Verify reception still works.
+- **REQ-ACC-224** — Return a disabled device switch. Verify no attempt to enable it or subscribe.
+- **REQ-ACC-225** — Offer foreign hosts, wrong ports, plaintext or invalid TLS. Verify no credentials sent to unverified destinations.
+- **REQ-ACC-226** — Return wildcard or shared topics. Verify rejection without subscribing.
+- **REQ-ACC-227** — Decode a synthetic 14-block RSA-512 packet and verify complete JSON and correct target, instant and values.
+- **REQ-ACC-228** — Corrupt a block or padding, exceed limits, mismatch device identity or replay retained data. Verify no partial update.
+- **REQ-ACC-229** — Advertise 19 points and deliver the 17 supported IDs. Verify all compatible readings, including zero and negative AC. Omit absent, invalid or conflicting fields independently.
+- **REQ-ACC-230** — Apply the verified SOC coefficient 100 to 0.022. Verify 2.2 percent exactly once.
+
+## Leases and recovery
+
+- **REQ-ACC-231** — With continuing fresh demand renew a ten-minute lease at minute nine with is_renew=1. Verify the same fraction for another valid duration.
+- **REQ-ACC-232** — Let the last signal age beyond 30 seconds before renewal. Verify no renewal until new demand and fresh subscription after expiry.
+- **REQ-ACC-233** — Return the same topic. Verify no reconnect.
+- **REQ-ACC-234** — Change topic. Verify successful new subscription before removing the old, no duplicate display and no stale callbacks.
+- **REQ-ACC-235** — Advance 45 seconds without newer measurement time. Verify standard values, stale status and bounded recovery.
+- **REQ-ACC-236** — Send an identical value with newer measurement time. Verify freshness advances. Duplicates and regressions MUST NOT refresh it.
+- **REQ-ACC-237** — Disconnect while visible. Verify 15/30/60/120/300-second delays, repeated cap and reset only after new data.
+- **REQ-ACC-238** — Expire demand during retries. Verify cancellation and suppression of late results.
+- **REQ-ACC-239** — Deny live access with HTTP 403. Verify attribution without leaking secrets, disrupting REST or forcing login or gateway changes.
+- **REQ-ACC-240** — Exit during reception and renewal. Verify cancellation, resource cleanup and no restart without new demand.
+
+## Presentation and history isolation
+
+- **REQ-ACC-241** — Compare the same REST inputs with and without live data. Verify identical HA sensor states, availability, IDs and retained messages.
+- **REQ-ACC-242** — Deliver 100 live packets. Verify zero additional discovery or reconciliation writes.
+- **REQ-ACC-243** — On develop compare Recorder and statistics with matched REST-only operation. Verify identical sensor history and statistics, no temporary samples and no changes to sensor-triggered automations. Allow only the demand events defined in REQ-LIVE-061. Verify scoped non-retained transport without credentials in browser or logs.
+- **REQ-ACC-244** — Browse historical diagrams during reception. Verify unchanged HA/Recorder requests, daily values, buckets and totals.
+- **REQ-ACC-245** — Pin a manual source, then make it unavailable. Verify no substitution, hidden warning or persisted source edit.
+- **REQ-ACC-246** — Verify live SOC uses the p13141 policy. Keep every directed route on regular sources. Omit live household load. Verify standard household display, no AC balance substitution and no formula mixing REST and live operands.
+- **REQ-ACC-247** — Provide incomplete or multiple producers. Verify no single-device plant total. Verify eligible sole-producer DC coverage separately.
+- **REQ-ACC-248** — Mix eligible and ineligible values. Verify partial status, clear attribution, measurement time, correct grid and battery signs and unchanged HA more-info target.
+- **REQ-ACC-249** — Use native mode or unavailable resources. Verify normal dashboard use and no live demand.
+- **REQ-ACC-250** — Verify admin delivery and a non-admin standard view without live requests on develop. Test broker topic ACLs. Deny a different target or channel operation. Verify no disclosure or privilege expansion and normal standard view.
+- **REQ-ACC-251** — Switch en/de/sv/es. Verify status, time, pause and restart labels and accessible text.
+- **REQ-ACC-252** — Test compact and wide layouts with changing status. Verify no overlap, layout shifts or color-only cues.
+- **REQ-ACC-253** — Keep a wall tablet and second viewer active. At 30 minutes verify pause, cleanup and disabled restart even after reconnects or heartbeats.
+- **REQ-ACC-254** — Block restart for five minutes. Verify ongoing visibility alone cannot restart. Verify explicit restart and deliberate reopening separately after the pause.
+
+## Recorder isolation for live demand
+
+- **REQ-ACC-255** — With service event recording enabled, inspect recorded initial demand and heartbeat events. Verify the service, scoped topic, MQTT options, decoded payload and HA event metadata against REQ-LIVE-061. Fail on extra application fields, live measurements, status messages, raw cloud data or secrets.
+- **REQ-ACC-256** — Receive 100 live packets with changing values. Compare with matched REST-only operation. Verify zero additional Recorder measurement samples, sensor states or statistics and no recorded live data or status payloads.
+- **REQ-ACC-257** — Restart GoSungrow while recorded demand events still exist and the dashboard is closed. Verify no restored viewer, demand or cloud session. Require a fresh eligible signal before starting live work.
+- **REQ-ACC-258** — Repeat live operation with different Recorder retention periods and with service event recording disabled. Verify unchanged demand, reception and expiry behavior and no changes by GoSungrow to Recorder configuration or retention.
+
 ## Prohibited behavior
 
 An acceptance test MUST NOT weaken its governing subsystem requirement. When an example and a subsystem requirement appear inconsistent, the more specific safety constraint wins and the inconsistency must be corrected.

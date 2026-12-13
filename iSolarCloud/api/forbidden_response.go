@@ -54,7 +54,7 @@ func (w Web) WithForbiddenResponseHandler(handler func(ForbiddenResponse)) Web {
 	return w
 }
 
-func (w *Web) reportForbidden(endpoint EndPoint, request *http.Request, hasSession bool) {
+func (w *Web) reportForbidden(endpoint wireEndpoint, request *http.Request, hasSession bool) {
 	if w.forbiddenResponse == nil {
 		return
 	}

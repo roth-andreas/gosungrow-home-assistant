@@ -29,6 +29,7 @@ options:
   mqtt_username: ""
   mqtt_password: ""
   install_dashboard: true
+  gosungrow_live_data: true
   dashboard_force_update: true
   dashboard_language: auto
   debug: false
@@ -41,6 +42,7 @@ schema:
   mqtt_username: str
   mqtt_password: password
   install_dashboard: bool
+  gosungrow_live_data: bool
   dashboard_force_update: bool
   dashboard_language: str
   debug: bool

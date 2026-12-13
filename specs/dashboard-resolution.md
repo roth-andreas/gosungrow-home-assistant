@@ -89,6 +89,10 @@ The ordered aliases below are normative; tokens are alternatives within `/` grou
 
   Direct readings under REQ-DATA-029 require matching registry unique ID and plant ownership, a fresh finite value and compatible power units or a valid SOC percentage under REQ-DATA-029. Apply REQ-RES-010 to all five direct readings. For an automatic upgrade, the new source MUST uniquely qualify for a strictly higher plant priority tier than the saved source. Only canonical plant PV and the five direct plant readings above qualify as upgrade destinations. Require verified registry identity, same-plant ownership, compatible meaning, units and direction, and a fresh finite in-range value. A score increase or name match alone MUST NOT establish a higher tier. Preserve the existing duplicate equivalence rules. If the ordering cannot be established or candidates conflict, retain the selection and flag ambiguity for review. Never attribute a plant total to an individual inverter. Reject unrelated aliases under REQ-DATA-029 even when their names match. This restriction does not invalidate verified sources from other endpoints.
 
+## Temporary dashboard live data
+
+- **REQ-RES-024** — Apply REQ-RES-023 before temporary presentation. Keep rankings, verified scope, eligibility, units and direction intact. Allow a live value only for a comparable automatic source with the same target and meaning. Never substitute one device for an incomplete plant total.
+
 ## Prohibited behavior
 
 - Resolving a candidate only because it has a plausible current value.

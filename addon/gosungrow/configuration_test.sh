@@ -168,6 +168,7 @@ prepare_startup() {
       {gosungrow_user: $user, gosungrow_password: $password, gosungrow_host: $gateway,
        mqtt_host: $broker, mqtt_port: $port, mqtt_username: $broker_user, mqtt_password: $broker_password,
        debug: true, install_dashboard: $dashboard, dashboard_force_update: $force}
+       + (if $force then {gosungrow_live_data:false} else {} end)
     ' > "$startup_case/options.json"
 }
 
@@ -266,10 +267,11 @@ for scenario in missing_options invalid_options missing_user missing_password in
       fi
       expected_enabled=false
       expected_force=false
+      expected_live=true
       if [ "$startup_scenario" = enabled ] || [ "$startup_scenario" = dashboard_failure ]; then expected_enabled=true; fi
-      if [ "$startup_scenario" = enabled ] || [ "$startup_scenario" = force_only ]; then expected_force=true; fi
+      if [ "$startup_scenario" = enabled ] || [ "$startup_scenario" = force_only ]; then expected_force=true; expected_live=false; fi
       for command in 'config write' 'mqtt run'; do
-        if ! grep -F "$command " "$startup_calls" | grep -Fq -- "--dashboard-enabled=$expected_enabled --dashboard-force-update=$expected_force"; then
+        if ! grep -F "$command " "$startup_calls" | grep -Fq -- "--live-data=$expected_live --dashboard-enabled=$expected_enabled --dashboard-force-update=$expected_force"; then
           printf '%s\n' "$startup_scenario omitted explicit dashboard settings from $command" >&2
           exit 1
         fi

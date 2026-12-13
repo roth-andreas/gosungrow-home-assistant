@@ -13,7 +13,210 @@ function goSungrowSourceDecision(config, metric, entity, required = false) {
   return "withheld";
 }
 
+const goSungrowChannels = new Map();
+const goSungrowPauses = new Map();
+let goSungrowViewer;
+function goSungrowNewViewer() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, "0")).join("");
+}
+function goSungrowInstant(value) {
+  return typeof value === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(value) ? Date.parse(value) : NaN;
+}
+
+// Share one HA subscription pair and heartbeat across visible cards.
+class GoSungrowLiveChannel {
+  constructor(id, hass) {
+    this.id = id;
+    this.hass = hass;
+    this.connection = hass.connection;
+    this.prefix = "GoSungrow/live/v1/" + id + "/";
+    this.cards = new Set();
+    this.off = [];
+    this.status = "connecting";
+    this.last = 0;
+    this.pause = goSungrowPauses.get(id);
+    this.viewer = goSungrowViewer ||= goSungrowNewViewer();
+  }
+  render() { this.cards.forEach(card => card._render()); }
+  clear(status) {
+    clearTimeout(this.expiry);
+    this.data = null;
+    this.status = status;
+    this.render();
+  }
+  close() {
+    this.closed = true;
+    clearInterval(this.interval);
+    clearTimeout(this.expiry);
+    clearTimeout(this.restartTimer);
+    this.off.splice(0).forEach(unsub => Promise.resolve().then(unsub).catch(() => {}));
+    this.data = null;
+  }
+  async start() {
+    if (this.pause) return this.waitForRestart();
+    try {
+      for (const kind of ["status", "data"]) {
+        const topic = this.prefix + kind;
+        const unsub = await this.connection.subscribeMessage(
+          event => this.receive(kind, event), {type: "mqtt/subscribe", topic, qos: 0});
+        if (this.closed) return await unsub();
+        this.off.push(unsub);
+      }
+      this.interval = setInterval(() => this.request(), 30000);
+      await this.request();
+    } catch { this.failed(); }
+  }
+  failed() {
+    this.close();
+    this.clear("standard");
+  }
+  async request() {
+    if (this.closed || this.pause || !this.cards.size || document.visibilityState !== "visible") return;
+    try {
+      await this.hass.callService("mqtt", "publish", {topic: this.prefix + "demand", qos: 0, retain: false,
+        payload: JSON.stringify({schema: 1, action: "active", viewer: this.viewer})});
+    } catch { this.failed(); }
+  }
+  waitForRestart() {
+    this.close();
+    this.clear("standard");
+    this.restartTimer = setTimeout(() => this.render(), Math.max(0, this.pause - Date.now()));
+  }
+  receive(kind, event) {
+    if (this.closed || event?.topic !== this.prefix + kind || event.retain || event.retained) return;
+    let msg;
+    try { msg = JSON.parse(event.payload); } catch { return; }
+    if (msg?.schema !== 1) return;
+    if (kind === "status") {
+      if (msg.status === "standard" && "paused_until" in msg) {
+        const until = goSungrowInstant(msg.paused_until);
+        if (!Number.isFinite(until)) return;
+        this.pause = until;
+        goSungrowPauses.set(this.id, until);
+        this.waitForRestart();
+      } else if (["standard", "connecting", "stale"].includes(msg.status)) this.clear(msg.status);
+      return;
+    }
+    const at = goSungrowInstant(msg.measured_at), received = goSungrowInstant(msg.received_at);
+    const now = Date.now();
+    if (!(at > this.last && at <= received && received <= now && now - at < 45000) ||
+        !msg.metrics || !Object.keys(msg.metrics).length ||
+        !Object.entries(msg.metrics).every(([key, n]) => ["pv_power", "battery_power", "grid_power", "battery_soc"].includes(key)
+          && Number.isFinite(n) && (key !== "battery_soc" || (n >= 0 && n <= 100)))) return;
+    this.data = msg.metrics;
+    this.last = at;
+    clearTimeout(this.expiry);
+    this.expiry = setTimeout(() => this.clear("stale"), 45000 - (now - at));
+    this.render();
+  }
+}
+
 class GoSungrowEnergyFlowCard extends HTMLElement {
+  connectedCallback() {
+    this._openedAt = Date.now();
+    this._visibility = () => this._syncLive();
+    document.addEventListener("visibilitychange", this._visibility);
+    if (typeof IntersectionObserver !== "undefined") {
+      this._observer = new IntersectionObserver(entries => {
+        const entry = entries[entries.length - 1];
+        this._visible = entry.isIntersecting && entry.intersectionRatio > 0;
+        this._syncLive();
+      });
+      this._observer.observe(this);
+    }
+  }
+
+  disconnectedCallback() {
+    document.removeEventListener("visibilitychange", this._visibility);
+    this._observer?.disconnect();
+    this._visible = false;
+    this._leaveLive();
+  }
+
+  _leaveLive() {
+    const channel = this._live;
+    if (!channel) return;
+    this._live = null;
+    channel.cards.delete(this);
+    if (!channel.cards.size) {
+      channel.close();
+      if (goSungrowChannels.get(channel.id) === channel) goSungrowChannels.delete(channel.id);
+    }
+    this._render();
+  }
+
+  _syncLive() {
+    const cfg = this._config?.live_data, hass = this._hass;
+    const id = this._config?.source_policy?.mapping_id;
+    if (!this.isConnected || !this._visible || document.visibilityState !== "visible" ||
+        cfg?.schema !== 1 || cfg.enabled !== true || !/^source-[a-f0-9]{12}$/.test(id) ||
+        hass?.user?.is_admin !== true || !hass.connection?.subscribeMessage || hass.connected === false ||
+        !hass.callService || !hass.services?.mqtt?.publish || typeof crypto === "undefined" || !crypto.getRandomValues) {
+      return this._leaveLive();
+    }
+    if (this._live?.id === id && this._live.connection === hass.connection) return;
+    this._leaveLive();
+    let channel = goSungrowChannels.get(id);
+    if (channel?.connection !== hass.connection) channel = null;
+    if (goSungrowPauses.get(id) <= this._openedAt) return this._restartLive(id);
+    this._live = channel || new GoSungrowLiveChannel(id, hass);
+    this._live.cards.add(this);
+    if (!channel) {
+      goSungrowChannels.set(id, this._live);
+      this._live.start();
+    }
+    this._render();
+  }
+
+  _restartLive(id) {
+    if (Date.now() < goSungrowPauses.get(id)) return;
+    goSungrowPauses.delete(id);
+    goSungrowViewer = goSungrowNewViewer();
+    const cards = new Set(goSungrowChannels.get(id)?.cards || []);
+    cards.add(this);
+    cards.forEach(card => card._leaveLive());
+    cards.forEach(card => card._syncLive());
+  }
+
+  _liveNodes(regular) {
+    const channel = this._live;
+    const nodes = {...regular};
+    this._liveCount = 0;
+    if (!channel?.data || Date.now() - channel.last >= 45000) return nodes;
+    for (const [node, key] of Object.entries({solar:"solar_power", grid:"grid_power", battery:"battery_power", batterySoc:"battery_soc"})) {
+      const metric = goSungrowFlowMetrics[key];
+      const policy = this._config.source_policy.metrics?.[metric];
+      const entity = this._config.entities[key];
+      const auto = this._config.automatic_entities?.[key];
+      const soc = key === "battery_soc";
+      const value = channel.data[soc ? key : metric];
+      if (!Number.isFinite(value) || policy?.selection_origin !== "automatic" ||
+          (auto && auto !== entity) || goSungrowSourceDecision(this._config, metric, entity, true) !== "normal" ||
+          !(policy.source_kind === "device" || policy.source_kind === "plant_direct" || (node === "solar" && policy.source_kind === "plant_canonical"))) continue;
+      const direct = this._entityDisplay(key);
+      const state = this._hass.states[entity];
+      if (!direct.available || (soc ? direct.unit !== "%" : !this._validPowerDisplay(direct)) ||
+          Date.parse(state.last_updated || state.last_changed) > channel.last) continue;
+      const display = this._displayFromValue(value, soc ? "%" : "kW", null, true);
+      display.formatted = "• " + display.formatted;
+      nodes[node] = display;
+      if (node === "battery") nodes.batteryStatus = this._batteryDirectionStatus({}, display);
+      this._liveCount++;
+    }
+    return nodes;
+  }
+
+  _liveIndicator() {
+    const c = this._live;
+    if (!c) return "";
+    const status = c.pause ? "pause" : c.data ? (this._liveCount ? "partial" : "standard") : c.status;
+    const time = this._liveCount ? " · " + new Date(c.last).toLocaleTimeString(this._locale()) : "";
+    const label = this._escape(this._label("live_" + status, status) + time);
+    const button = c.pause ? `<button type="button" class="live-restart" ${Date.now() < c.pause ? "disabled" : ""}>${this._escape(this._label("live_restart", "Restart live data"))}</button>` : "";
+    return `<div class="live-strip"><span role="status">${this._liveCount ? "• " : ""}${label}</span>${button}</div>`;
+  }
+
+
   static getStubConfig() {
     return {
       type: "custom:gosungrow-energy-flow-card-v2",
@@ -38,6 +241,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
       throw new Error("Missing required config.entities");
     }
     this._config = config;
+    this._syncLive();
     if (!this.shadowRoot) {
       this.attachShadow({ mode: "open" });
     }
@@ -46,6 +250,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
+    this._syncLive();
     this._render();
   }
 
@@ -71,14 +276,15 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
     this._compact = compact;
     const layout = this._layout(compact);
     const flows = this._flowDisplays();
-    const nodes = this._nodeDisplays(flows);
+    const regular = this._nodeDisplays(flows);
+    const nodes = this._liveNodes(regular);
 
     const edgeMarkup = Object.entries(layout.edges)
       .map(([key, edge]) => this._renderEdge(key, edge, flows[key]))
       .join("");
 
     const edgeLabels = Object.entries(layout.edges)
-      .map(([key, edge]) => this._renderEdgeLabel(key, edge, flows[key], nodes, flows))
+      .map(([key, edge]) => this._renderEdgeLabel(key, edge, flows[key], regular, flows))
       .join("");
 
     const nodeMarkup = Object.entries(layout.nodes)
@@ -335,10 +541,14 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
         .pill-grid-home text {
           fill: #e2e8f0;
         }
+        .live-strip { display:flex; flex-wrap:wrap; min-height:40px; align-items:center; justify-content:center; gap:4px 10px; font-size:13px; }
+        .live-restart { font:inherit; border:1px solid currentColor; border-radius:14px; padding:5px 10px; color:var(--primary-color); background:transparent; cursor:pointer; }
+        .live-restart:disabled { opacity:.55; cursor:default; }
       </style>
       <ha-card>
         ${this._config.title ? `<div class="title">${this._escape(this._config.title)}</div>` : ""}
         ${Object.entries(this._config.source_policy?.metrics || {}).filter(([, policy]) => policy.display_decision !== "normal").map(([metric, policy]) => `<div class="title" role="note">${this._escape(this._label(`source_metric_${metric}`, "Data Sources"))}: ${this._escape(this._label(policy.display_decision === "warned" ? "source_manual_unverified" : "source_withheld", policy.display_decision === "warned" ? "Unverified manual source. Review Data Sources." : "Source withheld. Review Data Sources."))}</div>`).join("")}
+        ${this._liveIndicator()}
         <div class="shell${compact ? " compact" : ""}">
           <div class="stage">
             <svg viewBox="0 0 ${layout.width} ${layout.height}" preserveAspectRatio="xMidYMid meet">
@@ -351,6 +561,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
       </ha-card>
     `;
 
+    if (this._live?.pause) this.shadowRoot.querySelector(".live-restart")?.addEventListener("click", () => this._restartLive(this._live.id));
     this.shadowRoot.querySelectorAll(".node-button[data-entity]").forEach((node) => {
       node.addEventListener("click", () => {
         const entityId = node.getAttribute("data-entity");
@@ -855,6 +1066,13 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
   _labelsByLocale() {
     return {
       en: {
+        live_connecting: "Connecting …",
+        live_live: "Live",
+        live_partial: "Partly live",
+        live_standard: "Standard",
+        live_stale: "Standard · Live interrupted",
+        live_pause: "Live display paused",
+        live_restart: "Restart live data",
         node_pv: "PV",
         node_grid: "Grid",
         node_home: "Home",
@@ -867,6 +1085,13 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
         battery_status_unavailable: "Direction unavailable",
       },
       sv: {
+        live_connecting: "Ansluter …",
+        live_live: "Live",
+        live_partial: "Delvis live",
+        live_standard: "Standard",
+        live_stale: "Standard · Live avbruten",
+        live_pause: "Livevisning pausad",
+        live_restart: "Starta om livedata",
         node_pv: "PV",
         node_grid: "Nät",
         node_home: "Hem",
@@ -879,6 +1104,13 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
         battery_status_unavailable: "Riktning ej tillgänglig",
       },
       de: {
+        live_connecting: "Verbinde …",
+        live_live: "Live",
+        live_partial: "Teilweise Live",
+        live_standard: "Standard",
+        live_stale: "Standard · Live unterbrochen",
+        live_pause: "Live-Anzeige pausiert",
+        live_restart: "Live-Daten erneut starten",
         node_pv: "PV",
         node_grid: "Netz",
         node_home: "Haus",
@@ -891,6 +1123,13 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
         battery_status_unavailable: "Richtung nicht verfügbar",
       },
       es: {
+        live_connecting: "Conectando …",
+        live_live: "En vivo",
+        live_partial: "Parcialmente en vivo",
+        live_standard: "Estándar",
+        live_stale: "Estándar · En vivo interrumpido",
+        live_pause: "Vista en vivo pausada",
+        live_restart: "Reiniciar datos en vivo",
         node_pv: "Solar",
         node_grid: "Red",
         node_home: "Casa",

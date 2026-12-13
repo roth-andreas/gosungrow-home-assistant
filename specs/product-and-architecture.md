@@ -40,6 +40,10 @@ GoSungrow is primarily a Home Assistant app. It authenticates to Sungrow iSolarC
 5. Perform an immediate synchronization, then repeat on schedule.
 6. Recover transient auth/network failures according to [cross-cutting.md](cross-cutting.md).
 
+## Temporary dashboard live data
+
+- **REQ-PROD-011** — The managed enhanced dashboard MAY display temporary Sungrow live values only under [live-data.md](live-data.md). This optional channel MUST remain independent of REQ-PROD-002, REQ-PROD-005 and the native mode under REQ-PROD-010. Isolate targets per REQ-PROD-007. No always-on mode.
+
 ## Prohibited behavior and non-goals
 
 - The app MUST NOT automatically restart Home Assistant or require a restart for ordinary dashboard installation failures. The only permitted restart guidance is the narrowly classified first-time `/local` bootstrap recovery in `REQ-DASH-037`.

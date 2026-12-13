@@ -44,6 +44,10 @@ Scope: Error taxonomy, retry eligibility, files, secrets, determinism, and compa
 
 - **REQ-XCUT-024** — GoSungrow MUST emit one record in normal logs per iSolarCloud HTTP 403 observed under REQ-API-035, even when the enclosing operation continues. Nested error reporting MUST NOT duplicate this record or replace the existing causal summary or restart classification. Each record MUST contain the UTC timestamp of the denial, app version, command without arguments, operation, sync cycle when applicable, logical endpoint, catalog path, numeric HTTP status, gateway, and session origin. The operation MUST distinguish login, startup device discovery, topology, point metadata, live plant lookup, live collection, runtime rediscovery, and dashboard discovery. Use the actual gateway hostname for the Sungrow gateways listed in REQ-API-007 and `custom` for other hosts. Only the specified fields may appear in this record. The record MUST exclude credentials, tokens, plant and device identifiers, upstream request identifiers, arbitrary URL components, headers, and bodies in normal and debug modes and MUST be available with HTTP tracing disabled. When recovered MQTT discovery supplies the dashboard fallback, retain the actual operation of the denial. Reusing the result under REQ-DASH-043 MUST NOT cause another denial record or authentication attempt.
 
+## Temporary dashboard live data
+
+- **REQ-XCUT-026** — Log bounded live transitions for support, subscription, connection, renewal, stale data, fallback and recovery with safe target correlation. Avoid per-packet or per-heartbeat log floods. Even debug and error output MUST omit credentials, tokens, keys, complete topics, raw HTTP or MQTT payloads and personal data. Release temporary resources under REQ-LIVE-009–010 independently of normal recovery.
+
 ## Prohibited behavior
 
 - Retrying all errors indiscriminately.

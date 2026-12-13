@@ -83,7 +83,12 @@ func validateRuntimeDashboardConfiguration() {
 	root := cmds.Unify.GetCmd()
 	initialize := root.PersistentPreRunE
 	explicit := make(map[string]string)
-	for _, name := range []string{"dashboard-enabled", "dashboard-force-update"} {
+	settings := []struct {
+		name  string
+		value *bool
+	}{{"dashboard-enabled", &cmds.Mqtt.DashboardEnabled}, {"dashboard-force-update", &cmds.Mqtt.DashboardForceUpdate}, {"live-data", &cmds.Mqtt.LiveDataEnabled}}
+	for _, setting := range settings {
+		name := setting.name
 		if flag := root.PersistentFlags().Lookup(name); flag != nil && flag.Changed {
 			explicit[name] = flag.Value.String()
 		}
@@ -94,10 +99,7 @@ func validateRuntimeDashboardConfiguration() {
 				return err
 			}
 		}
-		for _, setting := range []struct {
-			name  string
-			value *bool
-		}{{"dashboard-enabled", &cmds.Mqtt.DashboardEnabled}, {"dashboard-force-update", &cmds.Mqtt.DashboardForceUpdate}} {
+		for _, setting := range settings {
 			raw, set := explicit[setting.name]
 			if !set {
 				raw = fmt.Sprint(cmds.Unify.GetViper().Get(setting.name))

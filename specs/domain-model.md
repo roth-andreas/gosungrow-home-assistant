@@ -53,6 +53,10 @@ Scope: Identifiers, devices, measurements, periods, and energy meanings
 
 The transport MAY expose other recognized types: 3 grid connection, 4 combiner box, 5 meteo station, 6 transformer, 8 UPS, 9 data logger, 10 string, 12 circuit protection, 13 splitting device, 15 sampling device, 16 EMU, 17 unit, 18 temperature/humidity, 19 intelligent distribution cabinet, 20 display, 21 AC distribution cabinet, 23 system BMS, 24 rack BMS, 25 DC-DC, 26 EMS, 28 wind converter, 29 SVG, 30 PT cabinet, 31 bus protection, 32 cleaning robot, 33 DC cabinet, 34 public measurement/control, 35 anti-islanding, 36 frequency/voltage emergency control, 37 PCS, 38 cell BMS, 39 power quality, 40 shuttle, 41 optimizer, 42 tracking-axis communication, 43 battery, 44 battery cluster management, 45 local controller, 46 networking, 47 storage unit, 48 DC container, 50 I/O module, and 99 other.
 
+## Temporary dashboard live data
+
+- **REQ-DOM-018** — A temporary Sungrow live measurement belongs to one verified plant, device, original point and measurement instant. It is distinct from a current HA state (also called live in statistics and source rules). It MUST NOT become a historical sample. Preserve REQ-DOM-004, REQ-DOM-006 and REQ-DOM-015–016.
+
 ## Prohibited behavior
 
 - Parsing opaque IDs as integers for identity or dropping composite suffixes.

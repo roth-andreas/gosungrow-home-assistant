@@ -61,6 +61,10 @@ Scope: MQTT discovery payloads, IDs, device hierarchy, metadata, and state paylo
 - **REQ-HA-018** — Non-admin MQTT consumers MAY send commands; input validation is limited to parsing/canonicalization and MUST NOT be represented as an authorization boundary.
 - **REQ-HA-022** — All runtime selects MUST share one options device with `device.identifiers` set to `["GoSungrow-options"]` and `device.via_device` set to `"GoSungrow"`. They MUST identify the options device exclusively by its identifier and omit `device.connections`. For each option ID in the runtime selects table in [mqtt.md](mqtt.md), discovery MUST use `GoSungrow-option-<id>` for both `object_id` and `unique_id`. The base topic MUST be `homeassistant/select/GoSungrow/GoSungrow-option-<id>`, with `/config` for discovery, `/state` for state, and `/cmd` for commands. On startup, GoSungrow MUST replace any older retained select discovery in place by publishing the current retained payloads to the same `/config` topics.
 
+## Temporary dashboard live data
+
+- **REQ-HA-024** — Temporary live data MUST NOT create, remove, update or republish any entity, discovery, retained state, availability, recorder sample, statistic or automation-triggering sensor change. Only automatic recording of technical demand events under REQ-LIVE-061 is permitted. Preserve REQ-HA-001–004, REQ-HA-009 and REQ-HA-014 including IDs, units, classes and history.
+
 ## Prohibited behavior
 
 - Applying `state_class=measurement` to textual sensors.

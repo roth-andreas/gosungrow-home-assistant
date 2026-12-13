@@ -33,10 +33,11 @@ type Mqtt struct {
 	Timeout      time.Duration `json:"timeout"`
 	EntityPrefix string        `json:"entity_prefix"`
 
-	url           *url.URL
-	client        mqtt.Client
-	pubClient     mqtt.Client
-	clientOptions *mqtt.ClientOptions
+	url            *url.URL
+	liveGeneration uint32
+	client         mqtt.Client
+	pubClient      mqtt.Client
+	clientOptions  *mqtt.ClientOptions
 
 	DeviceName     string
 	LastRefresh    time.Time             `json:"-"`
@@ -292,7 +293,7 @@ func (m *Mqtt) Disconnect() error {
 
 func (m *Mqtt) createClientOptions() error {
 	for range Only.Once {
-		m.clientOptions = mqtt.NewClientOptions()
+		m.clientOptions = mqtt.NewClientOptions().SetOnConnectHandler(m.liveConnected)
 		m.clientOptions.AddBroker(fmt.Sprintf("tcp://%s", m.url.Host))
 		m.clientOptions.SetUsername(m.url.User.Username())
 		password, _ := m.url.User.Password()
