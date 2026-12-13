@@ -5,6 +5,7 @@ from threading import Barrier
 from unittest.mock import patch
 
 import release
+from version import ROOT
 
 
 class ReleaseTests(unittest.TestCase):
@@ -12,14 +13,25 @@ class ReleaseTests(unittest.TestCase):
         self.target = release.Release("owner", "1.2.3", "tested")
         self.images = {"amd64": "digest-a", "aarch64": "digest-b"}
 
-    def test_manual_versions(self):
-        for version in ("1.2.3", "1.2.3-1", "1.2.4"):
-            with patch.object(release.Path, "read_text", side_effect=[
-                    f"version: {version}", 'BinaryVersion = "1.2.3"']):
-                if version == "1.2.4":
-                    self.assertRaises(ValueError, release.read_version)
-                else:
-                    self.assertEqual(release.read_version(), version)
+    @patch("release.run")
+    def test_development_cannot_promote(self, run):
+        candidate = release.Release("owner", "1.2.3-dev.1", "tested")
+        with self.assertRaisesRegex(ValueError, "development"):
+            candidate.promote()
+        run.assert_not_called()
+
+    @patch("release.run")
+    def test_publish_uses_full_package_tag(self, run):
+        for package in ("1.2.3-dev.10", "1.2.3"):
+            target = release.Release("owner", package, "tested")
+            with patch.object(target, "inspect_all", side_effect=[
+                    dict.fromkeys(release.ARCHES), self.images]), \
+                    patch.object(target, "inspect", return_value=None), \
+                    patch.object(target, "tag") as tag:
+                target.publish()
+                for arch, repo in target.repos.items():
+                    run.assert_any_call("crane", "push", f"image-{arch}.tar", f"{repo}:{package}")
+                tag.assert_called_once_with(self.images, "develop")
 
     @patch("release.subprocess.run")
     def test_only_explicit_miss_allows_new_version(self, command):
@@ -153,7 +165,7 @@ class ReleaseTests(unittest.TestCase):
                 self.target.promote()
 
     def test_workflow_boundaries(self):
-        workflow = (release.ROOT / ".github/workflows" / release.WORKFLOW).read_text()
+        workflow = (ROOT / ".github/workflows" / release.WORKFLOW).read_text()
         self.assertEqual(workflow.split("on:\n", 1)[1].split("\n\n")[0],
                          "  push:\n    branches: [develop, main]")
         validation, writes = workflow.split("\n  publish:\n")

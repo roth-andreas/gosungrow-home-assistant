@@ -213,11 +213,11 @@ Acceptance behavior MUST NOT log JavaScript bundle contents, store custom-card r
 ## Development builds and stable promotion
 
 - **REQ-ACC-144** — Push a fresh, aligned version to `develop`. Verify parallel checks, dashboard and MQTT suites and both builds. Only after all succeed, publish both version images concurrently. Verify both before updating either `develop` tag. Update the two `develop` tags concurrently and verify each digest matches its version image.
-- **REQ-ACC-145** — Push a package version without the binary version prefix. Verify failure without publication.
+- **REQ-ACC-145** — Try a package version with a different product version or a malformed development suffix. Verify CI rejects each before publishing either image.
 - **REQ-ACC-146** — Fail a specification, Go, JavaScript, shell or integration check in turn. Verify no image is published.
 - **REQ-ACC-147** — Fail either architecture build. Verify neither image is published.
 - **REQ-ACC-148** — Complete development publication. Verify both previous `latest` digests remain unchanged.
-- **REQ-ACC-149** — Fast-forward `main` to the tested commit. Verify concurrent promotion of both architectures without compilation, image builds, release evidence downloads or repeated integration tests.
+- **REQ-ACC-149** — Fast-forward `main` to a tested final-version commit. Verify concurrent promotion of both architectures without compilation, image builds, release evidence downloads or repeated integration tests.
 - **REQ-ACC-150** — Push a commit without a successful development run to `main`. Verify neither stable tag changes.
 - **REQ-ACC-151** — For either architecture, supply a missing version image, an invalid digest or a mismatch in commit revision, package version, operating system or target architecture. Verify promotion fails before either stable tag changes.
 - **REQ-ACC-152** — Push a different commit with a published version. Verify rejection and preservation of existing tags.
@@ -227,8 +227,28 @@ Acceptance behavior MUST NOT log JavaScript bundle contents, store custom-card r
 - **REQ-ACC-156** — Compare each resulting `latest` digest with the corresponding GHCR version image digest resolved immediately before promotion. Both pairs MUST match.
 - **REQ-ACC-157** — Advance `develop` to another version before promoting the tested commit. Verify promotion selects the tested version on both architectures.
 - **REQ-ACC-158** — Interrupt concurrent publication after one version image is published. Retry the same commit and verify completion without replacing the existing image. A different commit cannot claim the partial version.
-- **REQ-ACC-159** — Complete a release cycle. Verify unchanged version files, no generated suffixes, Git tags or SHA tags, and GHCR write access confined to publication and promotion.
+- **REQ-ACC-159** — Prepare the package version locally and complete a release cycle. Verify CI leaves both version files unchanged, generates no suffixes, Git tags or SHA tags and grants GHCR write access only to publication and promotion jobs.
 - **REQ-ACC-160** — Remove or expire all workflow artifacts after a successful development run. With matching published images, verify promotion still succeeds.
 - **REQ-ACC-161** — Make GitHub Actions and registry verification unavailable in turn. Verify the workflow fails explicitly and neither stable tag changes.
 - **REQ-ACC-162** — Let one architecture promotion succeed and the other fail. Verify the workflow reports failure. Retry the same promotion and verify both stable tags converge on their verified version digests without rebuilding or modifying version images.
 - **REQ-ACC-163** — After resolving both verified version images, change a movable tag. Verify promotion uses the previously resolved digests and never substitutes the changed tag targets.
+
+## Development versioning
+
+- **REQ-ACC-164** — Start `3.5.0` from `3.4.2`. Verify the binary version becomes `3.5.0` and the package version becomes `3.5.0-dev.1`.
+- **REQ-ACC-165** — Advance `3.5.0-dev.4` once. Verify only the package version changes to `3.5.0-dev.5` and unrelated content is preserved.
+- **REQ-ACC-166** — Advance revision `9` to `10` and revision `99` to `100` without changing the product version.
+- **REQ-ACC-167** — Prepare `3.5.0-dev.5` for stable release. Verify the package version becomes `3.5.0` and the binary version remains unchanged.
+- **REQ-ACC-168** — Try incomplete suffixes, `-dev.0`, `-dev.01` and `-beta.1`. Verify each local operation fails without changing either file.
+- **REQ-ACC-169** — With binary `3.5.0` and package `3.5.1-dev.1` or `3.5.01`, verify local version changes fail without writing either file.
+- **REQ-ACC-170** — Read and advance the same manifest version in quoted and unquoted YAML. Verify both yield the same next revision.
+- **REQ-ACC-171** — Try to start a cycle with the current or an older product version. Verify rejection without file changes.
+- **REQ-ACC-172** — Attempt promotion on `main` with `3.5.0-dev.5`. Verify rejection before any registry tag changes.
+- **REQ-ACC-173** — Push the final `3.5.0` package to `develop`. Verify normal validation, builds and publication for both architectures before promotion.
+- **REQ-ACC-174** — Using the existing development repository on a Home Assistant Supervisor, update `3.5.0-dev.1` to `3.5.0-dev.2`. Verify the update is offered and installs with the same repository, slug, configuration and persistent data.
+- **REQ-ACC-175** — On the same Supervisor, verify `3.5.0-dev.10` is offered as an update to `3.5.0-dev.9` and installs while preserving app identity, configuration and data.
+- **REQ-ACC-176** — Update the installed development package to the corresponding final version through the same repository. Verify the installation, slug, configuration and persistent data are preserved.
+- **REQ-ACC-177** — Request an assistant-managed commit and push of a new development build from a published `3.5.0-dev.4`. Verify the revision advances exactly once to `3.5.0-dev.5`. A commit alone does not advance it.
+- **REQ-ACC-178** — Prepare an unpublished development revision locally before requesting a commit and push. Verify the assistant uses it without a second increment and honors an explicitly requested version.
+- **REQ-ACC-179** — Run local version operations. Verify they do not commit, push or contact a registry to publish images.
+- **REQ-ACC-180** — Read binary and package versions both set to `3.4.2`. Verify the existing final version remains valid.

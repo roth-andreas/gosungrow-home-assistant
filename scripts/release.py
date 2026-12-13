@@ -5,25 +5,14 @@ import os
 import re
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
+from version import Version, version as read_version
 
-ROOT = Path(__file__).resolve().parents[1]
 ARCHES = {"amd64": "amd64", "aarch64": "arm64"}
 WORKFLOW = "homeassistant-app.yml"
 
 
 def run(*args):
     return subprocess.run(args, check=True, text=True, stdout=subprocess.PIPE).stdout.strip()
-
-
-def read_version(root=ROOT):
-    manifest = (root / "addon/gosungrow/config.yaml").read_text(encoding="utf-8")
-    defaults = (root / "defaults/const.go").read_text(encoding="utf-8")
-    version, = re.findall(r"^version:\s*([^\s]+)\s*$", manifest, re.M)
-    binary, = re.findall(r'\bBinaryVersion\s*=\s*"([^"]+)"', defaults)
-    if not version.startswith(binary) or not re.fullmatch(r"[\w][\w.-]{0,127}", version, re.ASCII):
-        raise ValueError(f"Invalid package version {version} for binary {binary}")
-    return version
 
 
 def digest(ref, optional=False):
@@ -106,6 +95,8 @@ class Release:
         self.tag(self.inspect_all(), "develop")
 
     def promote(self):
+        if Version.parse(self.version).revision is not None:
+            raise ValueError("Cannot promote a development package to latest")
         verify_development_run(self.commit)
         self.tag(self.inspect_all(), "latest")
 
@@ -114,7 +105,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=["check", "publish", "promote", "version"])
     command = parser.parse_args().command
-    version = read_version()
+    version = read_version().package
     if command == "version":
         print(version)
         return

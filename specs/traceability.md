@@ -225,4 +225,8 @@ The issue #15 battery layout review exercised 48 combinations: wide/compact layo
 | Development workflow checks (planned) | `REQ-REL-005`–`009`, `011`–`013`, `017`–`018`, `023` and `REQ-ACC-144`–`148`, `154`–`155`, `159` |
 | Concurrent publication, partial retry and stable promotion checks (planned) | `REQ-REL-007`, `010`, `016`–`023` and `REQ-ACC-144`, `149`–`153`, `156`–`159`, `162` |
 | GitHub run and GHCR metadata verification without retained artifacts, service failures and promotion by resolved digest (planned) | `REQ-REL-010`, `017`, `019`–`020` and `REQ-ACC-150`–`151`, `156`, `160`–`161`, `163` |
+| Local version transitions and parsing tests (planned) | `REQ-REL-005`, `021`, `024`–`028` and `REQ-ACC-164`–`171`, `179`–`180` |
+| Development publication and final-version promotion checks (planned) | `REQ-REL-005`, `007`, `019`, `021`, `026` and `REQ-ACC-145`, `149`, `159`, `172`–`173` |
+| Home Assistant Supervisor update verification (planned) | `REQ-REL-028` and `REQ-ACC-174`–`176` |
+| Assistant-managed publication review (planned) | `REQ-GOV-014`, `REQ-REL-024` and `REQ-ACC-177`–`178` |
 | reviewed implementation diff | requirements without a narrower automated artifact; `REQ-COMP-001`–`004`, `007`–`010` |

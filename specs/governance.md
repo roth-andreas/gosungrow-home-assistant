@@ -18,6 +18,7 @@ Scope: All product and delivery behavior
 - **REQ-GOV-011** — A behavior change MUST keep normative specifications, acceptance criteria, derived source, tests, traceability and required documentation together on `develop`. No feature branch, pull request or label is required. A spec-only correction MUST explicitly explain why it changes no behavior and requires no derived changes.
 - **REQ-GOV-012** — An approved specification plan MUST identify its base commit and inspected-spec fingerprints. Its implementation MUST stop for renewed approval when those inputs or the approved scope drift.
 - **REQ-GOV-013** — A specification change MUST satisfy the completeness review in `REQ-COMP-*` and keep the tracked source inventory classified.
+- **REQ-GOV-014** — When the maintainer requests a new development publication through an assistant-managed commit and push to `develop`, an active development revision MUST be advanced locally unless the requested changes already contain the intended unpublished development version. An explicitly requested version MUST take precedence. The assistant MUST NOT independently select a new product version or prepare a stable release.
 
 ## Specification style
 

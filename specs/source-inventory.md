@@ -38,7 +38,7 @@ The patterns are repository-relative and are checked by `scripts/check_specs.py`
 | `.github/workflows/*.yml` | development validation, architecture builds, version publication and stable promotion | `REQ-REL-*`, `REQ-GOV-*` |
 | `.github/assets/**` | user-facing illustrative screenshots | `REQ-GOV-008`; informative only |
 | `.agents/skills/**` | assistant change-control workflow | `REQ-GOV-*`, `REQ-COMP-*` |
-| `scripts/*.py` | deterministic repository validation | `REQ-GOV-*`, `REQ-COMP-*`, `REQ-REL-*` |
+| `scripts/*.py` | deterministic repository validation, local version management and associated tests | `REQ-GOV-*`, `REQ-COMP-*`, `REQ-REL-*`, `REQ-ACC-*` |
 | `scripts/*.ps1` | local preview/layout tooling | `REQ-DASH-*`, `REQ-CARD-*` |
 | `specs/**` | normative contract, decisions, inventories | `REQ-GOV-*`, `REQ-COMP-*` |
 | `docs/**` | non-normative engineering guidance | `REQ-GOV-008`, `REQ-REL-*` |

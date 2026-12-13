@@ -36,6 +36,13 @@ See [`docs/spec-change-workflow.md`](docs/spec-change-workflow.md) for an exampl
 - Preserve dashboard-failure tolerance and layered network/session recovery.
 - Preserve opaque composite `ps_id`/`ps_key` values.
 - Keep private Home Assistant experiments and generated screenshots under ignored paths.
-- App version must start with the binary version.
-- The maintainer selects the version manually. Test release decisions with `python -m unittest discover -s scripts -p 'test_*.py'`.
+- Test version and release decisions with `python -m unittest discover -s scripts -p 'test_*.py'`.
 - Before release, also smoke-build the app image as described in `specs/delivery.md`.
+
+## Preparing development publications
+
+- Read the current versions with `python scripts/version.py`. The maintainer chooses the product version. Only start a new cycle with an explicitly selected newer version (`python scripts/version.py start X.Y.Z`) and only prepare a final package on explicit request (`python scripts/version.py stable`).
+- For an assistant-managed commit and push of a **new** development build, advance an active `X.Y.Z-dev.N` once per publication with `python scripts/version.py dev`. Never advance for implementation or a commit alone. An explicitly requested valid version takes precedence.
+- Before advancing, check the working tree, index, local commits ahead of the remote, and publication status for both architectures. Keep an already prepared, intended unpublished version, including a locally committed one. A failed lookup does not prove a version is free. Do not select a new product version if no cycle is active.
+- Retry a failed publication with the same version where permitted by REQ-REL-022. Once either version image exists, only its owning commit can complete that version.
+- Before an authorized fast-forward to `main`, check the exact tested commit has a final package version and a successful development run. Never promote a development suffix.
