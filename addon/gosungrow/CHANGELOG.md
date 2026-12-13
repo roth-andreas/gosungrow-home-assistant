@@ -1,13 +1,10 @@
 # Changelog
 
-## 3.4.3-dev.2
+## 3.4.3
 
 - Reduce CPU usage during sensor updates by grouping dashboard source checks into five-second windows. MQTT updates continue independently.
-- Add a debug summary for each processed window to help diagnose CPU spikes. No configuration changes are required.
-
-## 3.4.3-dev.1
-
-- Development builds now use numbered revisions so you can identify each test build in Home Assistant. No configuration changes are required.
+- Add a debug summary for each processed window to help diagnose CPU spikes.
+- Home Assistant now shows a distinct revision for each development build. No configuration changes are required.
 
 ## 3.4.2
 
