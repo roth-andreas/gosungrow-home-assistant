@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.4.2
+
+- Publish both architectures in parallel and verify stable releases without relying on stored CI artifacts. No Home Assistant configuration changes are required.
+
 ## 3.4.1
 
 - Build and test both architectures in parallel and reuse the verified images for stable releases. No configuration changes are required.
