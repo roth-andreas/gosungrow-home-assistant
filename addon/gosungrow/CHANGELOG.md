@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.4.1
+
+- Build and test both architectures in parallel and reuse the verified images for stable releases. No configuration changes are required.
+
 ## 3.4.0
 
 - Restore live synchronization for installations affected by HTTP 403 on the old iSolarCloud plant detail endpoint (#41). Existing MQTT endpoint settings and sensor IDs remain valid.
