@@ -57,6 +57,7 @@ Optional:
 - `mqtt_port`: custom MQTT broker port; defaults to `1883`
 - `mqtt_username`: optional username for the custom broker
 - `mqtt_password`: optional password for the custom broker
+- `gosungrow_live_data` enables on-demand readings in the enhanced flow card (default true).
 - `install_dashboard`: create or update the managed dashboard automatically
 - `dashboard_language`: `auto` (default) or explicit locale (`en`, `de`, `sv`, `es`)
 - `debug`: enable verbose logging
@@ -188,3 +189,15 @@ The reading beside the battery icon is captioned **Battery power**. For automati
 The direction text follows the verified direct battery reading. Opposing flow evidence shows Direction unavailable. Without a verified direct reading it uses the solar-to-battery and battery-to-home flows. It shows Battery charging, Discharging, Idle, Balanced flows, or Direction unavailable. The German, Swedish, and Spanish charging labels are **Akku wird geladen**, **Batteriet laddas**, and **Cargando la batería**. Matching route values are hidden when the other battery route is available and inactive; distinct active route values remain visible in the wide layout. Compact layouts retain battery information while omitting route labels.
 
 When reporting a battery flow problem, capture the Live Flow display and the Data Sources selections for Battery power, Solar to battery power, and Battery to home power together. Include each selected entity ID, its current value and unit, whether it is automatic or manual, and the displayed battery value and direction. Use Home Assistant entity details to capture live values; avoid sharing credentials or tokens.
+
+## On-demand live readings
+
+The enhanced flow card requests temporary readings for supported EU type 14 hybrid inverters. This requires managed dashboards, a Home Assistant administrator with MQTT subscribe and publish permissions, and a visible card in a foreground tab. Other users keep the regular dashboard. Set `gosungrow_live_data: false` to disable the feature, or use `--live-data=false` on the CLI.
+
+Use a trusted local MQTT broker. Restrict each `GoSungrow/live/v1/<mapping_id>/` topic group with broker ACLs. Home Assistant needs write access to `demand` and read access to `data` and `status`. GoSungrow needs the opposite permissions. Deny unrelated clients access. A shared broker identity cannot distinguish individual users. Disable the feature if these restrictions cannot be applied.
+
+A dot identifies live values. Depending on verified coverage, PV power, grid power, battery power and charge percentage may update independently. Manual selections take precedence. House consumption and arrows stay on the regular schedule, so values from different times may differ. If live reception fails or a reading reaches 45 seconds of age, the card returns to regular values.
+
+The card requests data immediately and sends a heartbeat every 30 seconds while visible. Sungrow sends readings independently, about every 10 seconds in testing. Viewers share one cloud subscription per target. Reception ends 90 seconds after the last signal. After 30 minutes there is a mandatory five-minute pause. Use the restart button or reopen the view after the pause.
+
+Home Assistant Recorder may store the initial `mqtt.publish` service event and heartbeats, including the mapping ID, a random temporary viewer ID and Home Assistant event metadata. These events can reveal when the dashboard was viewed. Your Recorder settings determine retention. GoSungrow leaves those settings unchanged and never restores sessions from recorded events. Live readings and status messages stay out of Recorder. Sensor history and statistics continue to use regular API updates.
