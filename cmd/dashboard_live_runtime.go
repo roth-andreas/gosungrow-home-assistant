@@ -2,11 +2,13 @@ package cmd
 
 import (
 	"context"
-	"github.com/roth-andreas/gosungrow-home-assistant/cmdHassio"
-	cloud "github.com/roth-andreas/gosungrow-home-assistant/iSolarCloud"
+	"log"
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/roth-andreas/gosungrow-home-assistant/cmdHassio"
+	cloud "github.com/roth-andreas/gosungrow-home-assistant/iSolarCloud"
 )
 
 type liveBinding struct {
@@ -84,6 +86,7 @@ type liveSignal struct {
 func (l *dashboardLive) run(ctx context.Context) {
 	defer l.workers.Done()
 	sessions := map[string]*liveSession{}
+	skipped := map[string]string{}
 	defer func() {
 		for _, s := range sessions {
 			s.remove()
@@ -113,6 +116,21 @@ func (l *dashboardLive) run(ctx context.Context) {
 			registered[id] = true
 		}
 		l.runtime.mu.RUnlock()
+		for id := range skipped {
+			if !registered[id] {
+				delete(skipped, id)
+			}
+		}
+		for id := range registered {
+			if _, ok := valid[id]; ok {
+				delete(skipped, id)
+				continue
+			}
+			if gateway := reg.client.Gateway(); skipped[id] != gateway {
+				log.Printf("Dashboard live target=%s gateway=%s stage=device reason=missing_or_ambiguous_type14_identity", id, gateway)
+				skipped[id] = gateway
+			}
+		}
 		for id, s := range sessions {
 			if b, ok := valid[id]; !ok || b.device != s.binding.device {
 				s.remove()
@@ -125,14 +143,7 @@ func (l *dashboardLive) run(ctx context.Context) {
 				s = &liveSession{id: id, owner: l, binding: b, signals: make(chan liveSignal, 128), blocked: map[string]bool{}, status: "standard"}
 				sessions[id] = s
 			}
-			if !s.client.SameSession(reg.client) || s.binding != b || s.discovery != reg.discovery {
-				s.stop("standard")
-				if s.discovery != reg.discovery {
-					s.unsupported = false
-				}
-				s.client, s.binding, s.discovery = reg.client, b, reg.discovery
-				s.awaitLogin = false
-			}
+			s.bind(reg, b)
 			s.listen()
 			s.advance(ctx, time.Now())
 		}
@@ -172,3 +183,22 @@ func (s *liveSession) listen() {
 	})
 }
 func (s *liveSession) remove() { s.stop("standard"); s.owner.broker.LiveForget(s.id) }
+
+// Replacing a session invalidates all cloud work but preserves the viewer
+// deadlines and continuous-use limit. Only rediscovery resets capability.
+func (s *liveSession) bind(reg liveRegistry, b liveBinding) {
+	changed := !s.client.SameSession(reg.client)
+	if !changed && s.binding == b && s.discovery == reg.discovery {
+		return
+	}
+	s.stop("standard")
+	if s.discovery != reg.discovery {
+		s.unsupported = false
+	}
+	if changed {
+		s.awaitLogin = false
+		s.lastDiagnostic = ""
+		s.retry = time.Time{}
+	}
+	s.client, s.binding, s.discovery = reg.client, b, reg.discovery
+}

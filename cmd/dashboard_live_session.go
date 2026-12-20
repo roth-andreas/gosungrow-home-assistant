@@ -2,9 +2,11 @@ package cmd
 
 import (
 	"context"
-	cloud "github.com/roth-andreas/gosungrow-home-assistant/iSolarCloud"
+	"errors"
 	"log"
 	"time"
+
+	cloud "github.com/roth-andreas/gosungrow-home-assistant/iSolarCloud"
 )
 
 type liveResult struct {
@@ -14,6 +16,8 @@ type liveResult struct {
 	err    error
 }
 type liveSession struct {
+	lastDiagnostic          string
+	rejected                error
 	id                      string
 	owner                   *dashboardLive
 	binding                 liveBinding
@@ -52,14 +56,16 @@ func (s *liveSession) publish() {
 }
 func (s *liveSession) transition(status string) {
 	if status != s.status {
-		s.note(status)
+		s.note("session", status)
 		s.status = status
 		s.publish()
 	}
 }
-func (s *liveSession) note(event string) {
-	if s.owner != nil {
-		log.Printf("Dashboard live target=%s event=%s", s.id, event)
+func (s *liveSession) note(stage, reason string) {
+	key := stage + "/" + reason
+	if s.owner != nil && key != s.lastDiagnostic {
+		log.Printf("Dashboard live target=%s gateway=%s stage=%s reason=%s", s.id, s.client.Gateway(), stage, reason)
+		s.lastDiagnostic = key
 	}
 }
 func (s *liveSession) stop(status string) {
@@ -75,6 +81,7 @@ func (s *liveSession) stop(status string) {
 	s.current = liveResult{}
 	s.data = nil
 	s.watch = time.Time{}
+	s.rejected = nil
 	s.transition(status)
 }
 func (s *liveSession) expire(now time.Time) {
@@ -123,13 +130,12 @@ func (s *liveSession) backoff(now time.Time) {
 	}
 }
 func (s *liveSession) fail(now time.Time, err error) {
-	switch err {
-	case cloud.ErrLiveUnsupported:
-		s.note("unsupported")
+	s.note(cloud.LiveFailureDetails(err))
+	switch {
+	case errors.Is(err, cloud.ErrLiveUnsupported):
 		s.unsupported = true
 		s.stop("standard")
-	case cloud.ErrLiveSession:
-		s.note("session_invalid")
+	case errors.Is(err, cloud.ErrLiveSession):
 		s.awaitLogin = true
 		s.owner.Lock()
 		if s.client.SameSession(s.owner.registry.client) {
@@ -138,7 +144,6 @@ func (s *liveSession) fail(now time.Time, err error) {
 		s.owner.Unlock()
 		s.stop("standard")
 	default:
-		s.note("retry_scheduled")
 		s.backoff(now)
 		if s.current.stream == nil {
 			s.stop("standard")
@@ -207,7 +212,11 @@ func (s *liveSession) advance(ctx context.Context, now time.Time) {
 	if requested {
 		defer s.publish()
 	}
-	if ctx.Err() != nil || len(s.viewers) == 0 || !s.client.Available() || s.unsupported || s.awaitLogin {
+	if ctx.Err() != nil || len(s.viewers) == 0 || s.unsupported || s.awaitLogin {
+		return
+	}
+	if !s.client.Available() {
+		s.note("session", "unavailable")
 		return
 	}
 	if s.pending != nil {
@@ -222,9 +231,9 @@ func (s *liveSession) advance(ctx context.Context, now time.Time) {
 			}
 			if s.current.stream == nil {
 				s.watch = now.Add(45 * time.Second)
-				s.note("supported_connected_subscribed")
+				s.note("connection", "subscribed")
 			} else {
-				s.note("renewed")
+				s.note("subscription", "renewed")
 			}
 			s.current = r
 		default:
@@ -239,21 +248,31 @@ func (s *liveSession) advance(ctx context.Context, now time.Time) {
 	if stream := s.current.stream; stream != nil {
 		select {
 		case <-stream.Lost():
+			s.note("connection", "lost")
 			s.stop("stale")
 			s.backoff(now)
 			return
 		default:
 		}
 		if !now.Before(s.current.lease.Expires) {
+			s.note("subscription", "expired")
 			s.stop("standard")
 		} else {
 			for n := len(stream.Packets()); n > 0; n-- {
 				p := <-stream.Packets()
-				if snap, ok := stream.Decode(p, s.current.lease); ok {
+				if snap, err := stream.Decode(p, s.current.lease); err != nil {
+					s.rejected = err
+				} else {
 					s.accept(snap, now)
 				}
 			}
 			if !now.Before(s.watch) {
+				// Report one reason at fallback, even if every packet was rejected.
+				if s.rejected != nil {
+					s.note(cloud.LiveFailureDetails(s.rejected))
+				} else {
+					s.note("freshness", "no_new_reading")
+				}
 				s.stop("stale")
 				s.backoff(now)
 				return
@@ -287,14 +306,16 @@ func (s *liveSession) accept(snap cloud.LiveSnapshot, now time.Time) {
 		}
 	}
 	if len(m) == 0 {
+		s.note("source", "no_eligible_metrics")
 		return
 	}
 	s.attempts = 0
 	s.watch = now.Add(45*time.Second - now.Sub(snap.Measured))
 	s.measured = snap.Measured
 	s.data = map[string]any{"schema": 1, "measured_at": snap.Measured, "received_at": snap.Received, "metrics": m}
-	if s.data != nil && s.status != "partial" {
-		s.note("receiving")
+	s.rejected = nil
+	if s.status != "partial" {
+		s.note("measurements", "receiving")
 	}
 	s.status = "partial"
 	s.publish()

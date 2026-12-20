@@ -62,7 +62,7 @@ func liveMetadata(rows []json.RawMessage) map[int]bool {
 	return result
 }
 
-func (s *LiveSource) measurement(plain []byte, zone *time.Location, at time.Time) (LiveSnapshot, bool) {
+func (s *LiveSource) measurement(plain []byte, zone *time.Location, at time.Time) (LiveSnapshot, error) {
 	var m struct {
 		PsID        json.RawMessage
 		Sn, MsgTime string
@@ -74,22 +74,22 @@ func (s *LiveSource) measurement(plain []byte, zone *time.Location, at time.Time
 	}
 	var snap LiveSnapshot
 	if zone == nil || json.Unmarshal(plain, &m) != nil || strings.TrimSpace(m.Sn) != s.device.Serial {
-		return snap, false
+		return snap, liveFailure{"decoding", "invalid_measurement", errLive}
 	}
 	var plant string
 	if json.Unmarshal(m.PsID, &plant) != nil {
 		var id json.Number
 		if json.Unmarshal(m.PsID, &id) != nil {
-			return snap, false
+			return snap, liveFailure{"decoding", "invalid_measurement", errLive}
 		}
 		plant = id.String()
 	}
 	if strings.TrimSpace(plant) != s.device.Plant {
-		return snap, false
+		return snap, liveFailure{"decoding", "invalid_measurement", errLive}
 	}
 	stamp, err := time.ParseInLocation("20060102150405", m.MsgTime, zone)
 	if err != nil || stamp.Format("20060102150405") != m.MsgTime || stamp.Add(-time.Hour).Format("20060102150405") == m.MsgTime || stamp.Add(time.Hour).Format("20060102150405") == m.MsgTime || stamp.After(at) || at.Sub(stamp) >= 45*time.Second {
-		return snap, false
+		return snap, liveFailure{"freshness", "invalid_or_expired_time", errLive}
 	}
 	var rows []json.RawMessage
 	for _, g := range m.DataList {
@@ -97,7 +97,7 @@ func (s *LiveSource) measurement(plain []byte, zone *time.Location, at time.Time
 			continue
 		}
 		if rows != nil || g.MsgTime != m.MsgTime || g.Data == nil {
-			return snap, false
+			return snap, liveFailure{"decoding", "invalid_measurement", errLive}
 		}
 		rows = g.Data
 	}
@@ -124,7 +124,10 @@ func (s *LiveSource) measurement(plain []byte, zone *time.Location, at time.Time
 		}
 		points[id] = val
 	}
-	return LiveSnapshot{stamp, at, points}, len(points) > 0
+	if len(points) == 0 {
+		return snap, liveFailure{"decoding", "no_usable_points", errLive}
+	}
+	return LiveSnapshot{stamp, at, points}, nil
 }
 
 // A hybrid can represent grid and storage only if it is the sole

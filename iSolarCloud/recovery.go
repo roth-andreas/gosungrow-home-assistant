@@ -111,15 +111,9 @@ func BuildLoginAttempts(host string, appKey string) []LoginAttempt {
 
 func buildSessionAttempts(host, appKey, successfulHost, successfulKey string) []LoginAttempt {
 	candidates := make([]LoginAttempt, 0)
-	hosts := []string{
-		successfulHost,
-		host,
-		DefaultHost,
-		"https://gateway.isolarcloud.com",
-		"https://gateway.isolarcloud.eu",
-		"https://gateway.isolarcloud.com.hk",
-		"https://gateway.isolarcloud.com.cn",
-		"https://gateway.isolarcloud.in",
+	hosts := []string{successfulHost, host}
+	for _, gateway := range api.GatewayHosts() {
+		hosts = append(hosts, "https://"+gateway)
 	}
 	appKeys := []string{
 		successfulKey,
@@ -403,6 +397,8 @@ func (sg *SunGrow) AuthenticateSession(auth login.SunGrowAuth, runtime bool, per
 			if candidate.sessionOrigin == api.SessionCandidate {
 				candidate.sessionOrigin = api.SessionFresh
 			}
+			// Reauthentication can return the same token. Live workers still own the old session.
+			candidate.sessionGeneration = sg.sessionGeneration + 1
 			*sg = *candidate
 			return nil
 		}

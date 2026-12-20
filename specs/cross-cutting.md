@@ -46,7 +46,7 @@ Scope: Error taxonomy, retry eligibility, files, secrets, determinism, and compa
 
 ## Temporary dashboard live data
 
-- **REQ-XCUT-026** — Log bounded live transitions for support, subscription, connection, renewal, stale data, fallback and recovery with safe target correlation. Avoid per-packet or per-heartbeat log floods. Even debug and error output MUST omit credentials, tokens, keys, complete topics, raw HTTP or MQTT payloads and personal data. Release temporary resources under REQ-LIVE-009–010 independently of normal recovery.
+- **REQ-XCUT-026** — Log bounded live transitions for support, subscription, connection, renewal, stale data, fallback and recovery with safe target correlation. Avoid per-packet or per-heartbeat log floods. Even debug and error output MUST omit credentials, tokens, keys, complete topics, raw HTTP or MQTT payloads and personal data. Release temporary resources under REQ-LIVE-009–010 independently of normal recovery. In normal logs identify the active gateway using the hostname convention of REQ-XCUT-024, the stage reached and the specific reason for skipping live data or reverting to standard readings. Distinguish session availability, device eligibility, support, access denial, metadata, broker validation, subscription, connection, decoding, measurement freshness and source eligibility. Use bounded reason categories without raw addresses or payloads. Preserve the dedicated HTTP 403 record under REQ-XCUT-024.
 
 ## Prohibited behavior
 

@@ -87,7 +87,7 @@ The app documentation is in `addon/gosungrow/DOCS.md`.
 
 ## On-demand live readings
 
-With managed dashboards enabled, Home Assistant administrators can see temporary readings from supported EU hybrid inverters while the enhanced flow card is visible. A dot marks each live value. House consumption, arrows, sensor history and statistics keep using regular updates.
+With managed dashboards enabled, Home Assistant administrators can see temporary readings from supported hybrid inverters across all six configured gateway regions while the enhanced flow card is visible. GoSungrow reuses the active REST session and selects a secure MQTT broker from the cloud response. A dot marks each live value. House consumption, arrows, sensor history and statistics keep using regular updates.
 
 The `gosungrow_live_data` option defaults to true. Use a trusted MQTT broker with restricted topic access. Recorder may store technical requests, including a random viewer ID. See [live data, broker permissions and Recorder](addon/gosungrow/DOCS.md#on-demand-live-readings) for details.
 

@@ -6,6 +6,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/roth-andreas/gosungrow-home-assistant/iSolarCloud/api"
+	"github.com/roth-andreas/gosungrow-home-assistant/iSolarCloud/api/GoStruct/valueTypes"
 )
 
 func liveFixtureKey(t *testing.T) (*rsa.PrivateKey, string) {
@@ -59,16 +61,16 @@ func TestLiveEnvelope(t *testing.T) {
 	}
 	src := LiveSource{device: LiveDevice{Plant: "p_1", Serial: "test", Code: 17}, points: map[int]bool{13141: true, 13003: true, 13011: true, 13150: true}}
 	now := time.Date(2026, 12, 13, 14, 3, 31, 0, time.UTC)
-	snap, ok := src.measurement([]byte(plain), time.UTC, now)
-	if !ok || len(snap.Points) != 3 || snap.Points[13011] != -10 || math.Abs(snap.Points[13141]-2.2) > 1e-8 {
+	snap, err := src.measurement([]byte(plain), time.UTC, now)
+	if err != nil || len(snap.Points) != 3 || snap.Points[13011] != -10 || math.Abs(snap.Points[13141]-2.2) > 1e-8 {
 		t.Fatal(snap)
 	}
 	for _, bad := range []string{"p_1", "test", "17", "14"} {
-		if _, ok := src.measurement([]byte(strings.ReplaceAll(plain, bad, "99")), time.UTC, now); ok {
+		if _, err := src.measurement([]byte(strings.ReplaceAll(plain, bad, "99")), time.UTC, now); err == nil {
 			t.Fatal("foreign device")
 		}
 	}
-	if _, ok := src.measurement([]byte(plain), time.UTC, now.Add(35*time.Second)); ok {
+	if _, err := src.measurement([]byte(plain), time.UTC, now.Add(35*time.Second)); err == nil {
 		t.Fatal("expired")
 	}
 }
@@ -77,6 +79,11 @@ type liveTransport func(*http.Request) (*http.Response, error)
 
 func (f liveTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 func TestLiveProtocol(t *testing.T) {
+	for _, gateway := range api.GatewayHosts() {
+		t.Run(gateway, func(t *testing.T) { testLiveGateway(t, gateway) })
+	}
+}
+func testLiveGateway(t *testing.T, gateway string) {
 	_, key := liveFixtureKey(t)
 	responses := []string{
 		`{"is_support_live_data":1,"is_support_second_level":"1","second_level_switch":1,"is_support_second_switch_set":0}`,
@@ -88,21 +95,30 @@ func TestLiveProtocol(t *testing.T) {
 	}
 	names := []string{"checkSnSecondLevel", "getSecondDataPoint", "getMqttConfigInfoByAppkey", "reqSecondDataSubscribe", "reqSecondDataSubscribe", "checkSnSecondLevel"}
 	i := 0
-	sg := NewSunGro("https://gateway.isolarcloud.eu", t.TempDir())
-	web := sg.ApiRoot.WithTransport(liveTransport(func(r *http.Request) (*http.Response, error) {
-		if r.Method != "POST" || r.URL.Path != "/v1/commonService/"+names[i] || r.Header.Get("x-random-secret-key") == "" {
+	sg := NewSunGro("https://"+gateway, t.TempDir())
+	sg.ApiRoot = sg.ApiRoot.WithTransport(liveTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host != gateway || r.Method != "POST" || r.URL.Path != "/v1/commonService/"+names[i] || r.Header.Get("x-random-secret-key") == "" {
 			t.Fatal("transport")
 		}
 		body := `{"result_code":"1","result_msg":"success","req_serial_num":"fixture","result_data":` + responses[i] + "}"
 		i++
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 	}))
-	c := LiveClient{web: web, auth: api.RequestCommon{Token: "test", Appkey: DefaultApiAppKey}}
+	sg.NeedLogin = false
+	sg.Auth.Response.ResultData.Token = valueTypes.SetStringValue("test")
+	sg.Auth.Request.RequestCommon.Appkey = "fixture-key"
+	c := sg.LiveClient(nil)
+	if c.Gateway() != gateway || c.auth.Token != "test" || c.auth.Appkey != "fixture-key" {
+		t.Fatal("session mismatch")
+	}
 	ctx := context.Background()
 	d := LiveDevice{Plant: "p", Key: "d", Serial: "s", UUID: "1", Code: 2}
 	src, err := c.Prepare(ctx, d)
 	if err != nil {
 		t.Fatal(i, err)
+	}
+	if src.broker != "wss://api.isolarcloud.eu:18886/mqtt" {
+		t.Fatal("shared broker not selected")
 	}
 	lease, err := src.Subscribe(ctx, nil)
 	if err != nil || lease.Expires.Sub(lease.RenewAt) != time.Minute {
@@ -112,19 +128,114 @@ func TestLiveProtocol(t *testing.T) {
 	if err != nil || next.Topic != "two" || next.Expires.Sub(next.RenewAt) != 30*time.Second {
 		t.Fatal(i, err)
 	}
-	if _, err = c.Prepare(ctx, d); err != ErrLiveUnsupported {
+	if _, err = c.Prepare(ctx, d); !errors.Is(err, ErrLiveUnsupported) {
 		t.Fatal(err)
-	}
-	for _, url := range []string{"ws://api.isolarcloud.eu:18886", "wss://api.isolarcloud.eu/mqtt", liveBroker + "?a", liveBroker + "/other", "wss://other:18886"} {
-		cfg := src.config
-		cfg.URLs = []string{url}
-		if cfg.valid() {
-			t.Fatal(url)
-		}
 	}
 	for _, topic := range []string{"", "a/+", "a/#", "$share/group/x", "x\x00"} {
 		if liveTopic(topic) {
 			t.Fatal(topic)
+		}
+	}
+}
+
+func TestLiveBrokerSelection(t *testing.T) {
+	for raw, want := range map[string]string{
+		"wss://API.ISOLARCLOUD.EU:18886":            "wss://api.isolarcloud.eu:18886/mqtt",
+		"wss://mqtt.isolarcloud.in/":                "wss://mqtt.isolarcloud.in:443/mqtt",
+		"wss://mqtt.isolarcloud.com.hk:1/mqtt":      "wss://mqtt.isolarcloud.com.hk:1/mqtt",
+		"wss://region.iot.isolarcloud.com.cn:65535": "wss://region.iot.isolarcloud.com.cn:65535/mqtt",
+		"wss://mqtt.isolarcloud.com:443":            "wss://mqtt.isolarcloud.com:443/mqtt",
+	} {
+		cfg := liveConfig{URL: raw, URLs: []string{"wss://fallback.isolarcloud.eu"}}
+		if cfg.brokerURL() != want {
+			t.Errorf("primary %q", raw)
+		}
+		cfg.URL = "wss://bad.example"
+		cfg.URLs = append([]string{"tcp://mqtt.isolarcloud.com:18889", raw}, cfg.URLs...)
+		if cfg.brokerURL() != want {
+			t.Errorf("fallback %q", raw)
+		}
+	}
+	for _, raw := range []string{"", "wss://isolarcloud.eu", "wss://.isolarcloud.eu", "wss://a..isolarcloud.eu", "wss://-a.isolarcloud.eu", "wss://badisolarcloud.eu", "wss://api.isolarcloud.eu.example.org", "wss://192.0.2.1", "ws://api.isolarcloud.eu", "wss://user@api.isolarcloud.eu", "wss://api.isolarcloud.eu?", "wss://api.isolarcloud.eu#", "wss://api.isolarcloud.eu/%6dqtt", "wss://api.isolarcloud.eu/private", "wss://api.isolarcloud.eu:", "wss://api.isolarcloud.eu:0", "wss://api.isolarcloud.eu:abc", "wss://api.isolarcloud.eu:65536", "wss://[api.isolarcloud.eu]"} {
+		if normalizeLiveBroker(raw) != "" {
+			t.Errorf("accepted %q", raw)
+		}
+	}
+}
+func TestLiveBrokerFailureIsNotDeviceDenial(t *testing.T) {
+	_, key := liveFixtureKey(t)
+	cfg := liveConfig{Code: "1", Username: "fixture", Password: "private-password", Key: key, URL: "wss://private.example"}
+	var source LiveSource
+	err := source.configureBroker(cfg)
+	stage, reason := LiveFailureDetails(err)
+	if stage != "broker_validation" || reason != "no_valid_wss_broker" || errors.Is(err, ErrLiveUnsupported) || strings.Contains(err.Error(), "private") || source.broker != "" {
+		t.Fatal("unsafe broker error")
+	}
+}
+func TestLiveGatewayReplacement(t *testing.T) {
+	sg := NewSunGro(DefaultHost, t.TempDir())
+	sg.Auth.Response.ResultData.Token = valueTypes.SetStringValue("same-token")
+	sg.NeedLogin = false
+	first := sg.LiveClient(nil)
+	if !first.Available() {
+		t.Fatal("default unavailable")
+	}
+	sg.ApiRoot.SetUrl("https://gateway.isolarcloud.in")
+	second := sg.LiveClient(nil)
+	if first.SameSession(second) || first.web.ServerUrl.String() != DefaultHost || second.Gateway() != "gateway.isolarcloud.in" {
+		t.Fatal("gateway change missed")
+	}
+	sg.ApiRoot.SetUrl("https://private.example")
+	if c := sg.LiveClient(nil); c.Available() || c.Gateway() != "custom" {
+		t.Fatal("custom gateway eligible")
+	}
+}
+func TestLiveAutomaticGateway(t *testing.T) {
+	sg, auth, _ := recoveryClient(t, recoveryTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host != "gateway.isolarcloud.com" {
+			return nil, errors.New("synthetic gateway timeout")
+		}
+		if strings.HasSuffix(r.URL.Path, "/login") {
+			return recoveryResponse(recoveryLoginResponse("promoted")), nil
+		}
+		return recoveryResponse(`{"req_serial_num":"fixture","result_code":"1","result_msg":"success","result_data":[]}`), nil
+	}))
+	sg.ApiRoot.SetUrl(DefaultHost)
+	if err := sg.AuthenticateSession(auth, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	c := sg.LiveClient(nil)
+	if c.Gateway() != "gateway.isolarcloud.com" || c.auth.Token != "promoted" || c.auth.Appkey != sg.GetAppKey() {
+		t.Fatal("did not inherit selected REST session")
+	}
+	if err := sg.AuthenticateSession(auth, true, nil); err != nil {
+		t.Fatal(err)
+	}
+	if c.SameSession(sg.LiveClient(nil)) {
+		t.Fatal("same token concealed new session")
+	}
+}
+
+func TestLiveDenialDiagnostics(t *testing.T) {
+	for _, trace := range []string{"", "1"} {
+		t.Setenv("GOSUNGROW_TRACE_HTTP", trace)
+		sg := NewSunGro(DefaultHost, t.TempDir())
+		sg.NeedLogin = false
+		sg.Auth.Response.ResultData.Token = valueTypes.SetStringValue("private-token")
+		sg.ApiRoot = sg.ApiRoot.WithTransport(liveTransport(func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 403, Body: io.NopCloser(strings.NewReader("private-body")), Request: r}, nil
+		}))
+		count := 0
+		c := sg.LiveClient(func(e api.ForbiddenResponse) {
+			count++
+			if e.Gateway != "augateway.isolarcloud.com" || strings.Contains(fmt.Sprint(e), "private") {
+				t.Fatal("unsafe denial")
+			}
+		})
+		_, err := c.Prepare(context.Background(), LiveDevice{UUID: "private-id"})
+		stage, reason := LiveFailureDetails(err)
+		if !errors.Is(err, ErrLiveUnsupported) || stage != "support" || reason != "access_denied" || count != 1 || sg.NeedLogin || sg.Error != nil {
+			t.Fatal("denial changed session or missing diagnosis")
 		}
 	}
 }

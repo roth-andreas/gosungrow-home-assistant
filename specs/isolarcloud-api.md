@@ -90,9 +90,9 @@ All endpoints MUST validate required fields, preserve unknown response fields wh
 
 - **REQ-API-040** — `checkSnSecondLevel` MUST send device `uuid` as a string and use REQ-LIVE-014 for support. It is read-only.
 - **REQ-API-041** — `getSecondDataPoint` MUST send the same `uuid` and obtain `second_data_all_point_list`. Bind `point_id`, `point_name`, `point_data_unit`, `coefficient` and `show_unit` to this target. Apply REQ-DATA-030.
-- **REQ-API-042** — `getMqttConfigInfoByAppkey` MUST send `service` equal to its endpoint name. Require inner `code` 1. Use the broker, credential and key fields only as specified in REQ-LIVE-016–022 and REQ-LIVE-031.
+- **REQ-API-042** — `getMqttConfigInfoByAppkey` MUST send `service` equal to its endpoint name. Require inner `code` 1. Use the broker, credential and key fields only as specified in REQ-LIVE-016–022 and REQ-LIVE-031. Use the returned broker candidates under REQ-LIVE-017 without deriving a hostname or port from the REST gateway.
 - **REQ-API-043** — `reqSecondDataSubscribe` MUST send `service` equal to its endpoint name, discovered `sn`, string `uuid`, matching numeric `device_type` and `point_device_type` (14), discovered numeric `device_code`, and numeric `is_renew` under REQ-LIVE-023–029. Read `topic` and `subscribe_effective_minute` from successful result data.
-- **REQ-API-044** — All four endpoints MUST use authenticated POST at `/v1/commonService/<endpoint name>` with the existing encrypted transport, headers, response validation, redaction and HTTP 403 attribution. Require successful `result_code` 1 and read `result_data`. Never use the persistent endpoint cache or replay cached subscriptions. Apply REQ-LIVE-050–056 for optional failures. Preserve REQ-API-021 and normal session recovery.
+- **REQ-API-044** — All four endpoints MUST use authenticated POST at `/v1/commonService/<endpoint name>` with the existing encrypted transport, headers, response validation, redaction and HTTP 403 attribution. Require successful `result_code` 1 and read `result_data`. Never use the persistent endpoint cache or replay cached subscriptions. Apply REQ-LIVE-050–056 for optional failures. Preserve REQ-API-021 and normal session recovery. Use the active REST gateway under REQ-LIVE-012 for all four calls, including after automatic gateway selection or recovery.
 
 ## Prohibited behavior
 

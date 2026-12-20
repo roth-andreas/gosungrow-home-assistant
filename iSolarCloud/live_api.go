@@ -2,6 +2,7 @@ package iSolarCloud
 
 import (
 	"context"
+	"crypto/rsa"
 	"encoding/json"
 	"errors"
 	"math"
@@ -21,23 +22,66 @@ type LiveDevice struct {
 	Code                     int64
 }
 type LiveClient struct {
-	web  api.Web
-	auth api.RequestCommon
+	gateway    string
+	generation uint64
+	web        api.Web
+	auth       api.RequestCommon
 }
 
 // Called only by the REST owner. Workers receive a value copy.
 func (s *SunGrow) LiveClient(denied func(api.ForbiddenResponse)) LiveClient {
-	if s == nil || s.NeedLogin || strings.TrimSuffix(s.ApiRoot.ServerUrl.String(), "/") != "https://gateway.isolarcloud.eu" || s.GetToken() == "" {
+	if s == nil {
 		return LiveClient{}
 	}
+	root := strings.TrimSuffix(s.ApiRoot.ServerUrl.String(), "/")
+	client := LiveClient{gateway: "custom", generation: s.sessionGeneration}
+	for _, host := range api.GatewayHosts() {
+		if strings.EqualFold(root, "https://"+host) {
+			client.gateway = host
+			break
+		}
+	}
+	if client.gateway == "custom" || s.NeedLogin || s.GetToken() == "" {
+		return client
+	}
+	client.web = s.ApiRoot.WithoutCache().WithForbiddenResponseHandler(denied)
+	client.web.ServerUrl = api.SetUrl(root)
 	key := s.GetAppKey()
 	if key == "" {
 		key = DefaultApiAppKey
 	}
-	return LiveClient{s.ApiRoot.WithoutCache().WithForbiddenResponseHandler(denied), api.RequestCommon{Appkey: key, Lang: "_en_US", SysCode: "200", Token: s.GetToken(), UserId: s.GetUserId()}.WithSessionEvidence(s.sessionOrigin, false)}
+	client.auth = api.RequestCommon{Appkey: key, Lang: "_en_US", SysCode: "200", Token: s.GetToken(), UserId: s.GetUserId()}.WithSessionEvidence(s.sessionOrigin, false)
+	return client
 }
-func (c LiveClient) Available() bool                   { return c.auth.Token != "" }
-func (c LiveClient) SameSession(other LiveClient) bool { return c.auth == other.auth }
+func (c LiveClient) Gateway() string {
+	if c.gateway == "" {
+		return "unavailable"
+	}
+	return c.gateway
+}
+func (c LiveClient) Available() bool { return c.auth.Token != "" }
+func (c LiveClient) SameSession(other LiveClient) bool {
+	return c.generation == other.generation && c.gateway == other.gateway && c.auth == other.auth
+}
+
+// Only fixed local categories may cross the diagnostics boundary.
+type liveFailure struct {
+	stage, reason string
+	cause         error
+}
+
+func (e liveFailure) Error() string { return e.stage + ": " + e.reason }
+func (e liveFailure) Unwrap() error { return e.cause }
+func LiveFailureDetails(err error) (string, string) {
+	var failure liveFailure
+	if errors.As(err, &failure) {
+		return failure.stage, failure.reason
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "setup", "timeout"
+	}
+	return "setup", "failed"
+}
 
 type liveRequest struct {
 	api.RequestCommon
@@ -50,33 +94,33 @@ type liveRequest struct {
 	Renew      *int   `json:"is_renew,omitempty"`
 }
 
-func (c LiveClient) call(ctx context.Context, name api.EndPointName, r liveRequest, out any) error {
+func (c LiveClient) call(ctx context.Context, name api.EndPointName, stage string, r liveRequest, out any) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	if !c.Available() {
-		return ErrLiveUnsupported
+		return liveFailure{"session", "unavailable", errLive}
 	}
 	r.RequestCommon = c.auth
 	b, err := c.web.LiveRequest(ctx, name, r)
 	if errors.Is(err, api.ErrHTTPForbidden) {
-		return ErrLiveUnsupported
+		return liveFailure{stage, "access_denied", ErrLiveUnsupported}
 	}
 	if err != nil {
-		return errLive
+		return liveFailure{stage, "transport_failed", errLive}
 	}
 	var res struct {
 		api.ResponseCommon
 		Data json.RawMessage `json:"result_data"`
 	}
 	if json.Unmarshal(b, &res) != nil {
-		return errLive
+		return liveFailure{stage, "invalid_response", errLive}
 	}
 	if res.ResultCode == "E00003" || res.ResultMsg == "er_token_login_invalid" {
-		return ErrLiveSession
+		return liveFailure{stage, "session_invalid", ErrLiveSession}
 	}
 	if res.IsValid() != nil || len(res.Data) == 0 || string(res.Data) == "null" || json.Unmarshal(res.Data, out) != nil {
-		return errLive
+		return liveFailure{stage, "invalid_response", errLive}
 	}
 	return nil
 }
@@ -90,10 +134,11 @@ type liveConfig struct {
 	Key      string   `json:"mqtt_rsa_public_key"`
 }
 type LiveSource struct {
-	client LiveClient
-	device LiveDevice
-	points map[int]bool
-	config liveConfig
+	client                     LiveClient
+	device                     LiveDevice
+	points                     map[int]bool
+	broker, username, password string
+	pub                        *rsa.PublicKey
 }
 
 func (c LiveClient) Prepare(ctx context.Context, d LiveDevice) (*LiveSource, error) {
@@ -103,29 +148,52 @@ func (c LiveClient) Prepare(ctx context.Context, d LiveDevice) (*LiveSource, err
 		Enabled json.Number `json:"second_level_switch"`
 	}
 	req := liveRequest{UUID: d.UUID}
-	if err := c.call(ctx, "checkSnSecondLevel", req, &support); err != nil {
+	if err := c.call(ctx, "checkSnSecondLevel", "support", req, &support); err != nil {
 		return nil, err
 	}
-	if support.Live != "1" || support.Second != "1" || support.Enabled != "1" {
-		return nil, ErrLiveUnsupported
+	if support.Live != "1" || support.Second != "1" {
+		return nil, liveFailure{"support", "unsupported", ErrLiveUnsupported}
+	}
+	if support.Enabled != "1" {
+		return nil, liveFailure{"support", "switch_disabled_or_missing", ErrLiveUnsupported}
 	}
 	var meta struct {
 		Points []json.RawMessage `json:"second_data_all_point_list"`
 	}
-	if err := c.call(ctx, "getSecondDataPoint", req, &meta); err != nil {
+	if err := c.call(ctx, "getSecondDataPoint", "metadata", req, &meta); err != nil {
 		return nil, err
 	}
 	source := &LiveSource{client: c, device: d, points: liveMetadata(meta.Points)}
 	if len(source.points) == 0 {
-		return nil, ErrLiveUnsupported
+		return nil, liveFailure{"metadata", "no_compatible_points", ErrLiveUnsupported}
 	}
-	if err := c.call(ctx, "getMqttConfigInfoByAppkey", liveRequest{Service: "getMqttConfigInfoByAppkey"}, &source.config); err != nil {
+	var cfg liveConfig
+	if err := c.call(ctx, "getMqttConfigInfoByAppkey", "broker_configuration", liveRequest{Service: "getMqttConfigInfoByAppkey"}, &cfg); err != nil {
 		return nil, err
 	}
-	if !source.config.valid() {
-		return nil, ErrLiveUnsupported
+	if err := source.configureBroker(cfg); err != nil {
+		return nil, err
 	}
 	return source, nil
+}
+
+func (s *LiveSource) configureBroker(cfg liveConfig) error {
+	if cfg.Code != "1" {
+		return liveFailure{"broker_configuration", "invalid_code", errLive}
+	}
+	if strings.TrimSpace(cfg.Username) == "" || cfg.Password == "" {
+		return liveFailure{"broker_configuration", "missing_credentials", errLive}
+	}
+	pub := livePublicKey(cfg.Key)
+	if pub == nil {
+		return liveFailure{"broker_configuration", "invalid_public_key", errLive}
+	}
+	broker := cfg.brokerURL()
+	if broker == "" {
+		return liveFailure{"broker_validation", "no_valid_wss_broker", errLive}
+	}
+	s.broker, s.username, s.password, s.pub = broker, cfg.Username, cfg.Password, pub
+	return nil
 }
 
 type LiveLease struct {
@@ -150,17 +218,17 @@ func (s *LiveSource) Subscribe(ctx context.Context, previous *LiveLease) (LiveLe
 	}
 	d := s.device
 	req := liveRequest{Service: "reqSecondDataSubscribe", Serial: d.Serial, DeviceCode: d.Code, UUID: d.UUID, DeviceType: 14, PointType: 14, Renew: &renew}
-	if err := s.client.call(ctx, "reqSecondDataSubscribe", req, &res); err != nil {
+	if err := s.client.call(ctx, "reqSecondDataSubscribe", "subscription", req, &res); err != nil {
 		return lease, err
 	}
 	minutes, err := res.Minutes.Float64()
 	if err != nil || minutes <= 0 || math.IsNaN(minutes) || minutes >= float64(math.MaxInt64)/float64(time.Minute) || res.Code != "1" || !liveTopic(res.Topic) {
-		return lease, errLive
+		return lease, liveFailure{"subscription", "invalid_lease", errLive}
 	}
 	if res.Zone != "" {
 		hours, e := strconv.ParseFloat(strings.TrimPrefix(res.Zone, "GMT"), 64)
 		if e != nil || math.IsNaN(hours) || math.Abs(hours) > 14 || math.Trunc(hours*60) != hours*60 {
-			return lease, errLive
+			return lease, liveFailure{"subscription", "invalid_lease", errLive}
 		}
 		lease.zone = time.FixedZone(res.Zone, int(hours*3600))
 	}
@@ -169,7 +237,7 @@ func (s *LiveSource) Subscribe(ctx context.Context, previous *LiveLease) (LiveLe
 	lease.Expires = start.Add(ttl)
 	lease.RenewAt = start.Add(ttl - ttl/10)
 	if lease.zone == nil || !time.Now().Before(lease.RenewAt) {
-		return LiveLease{}, errLive
+		return LiveLease{}, liveFailure{"subscription", "invalid_lifetime_or_zone", errLive}
 	}
 	return lease, nil
 }

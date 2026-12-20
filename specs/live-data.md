@@ -23,17 +23,21 @@ Scope: Temporary enhanced energy flow presentation in demand-driven sessions
 ## Eligibility
 
 - **REQ-LIVE-011** — Only uniquely discovered type 14 devices with usable plant ID, device key, serial, UUID and device code belonging to the target qualify. Missing or conflicting evidence MUST exclude only that target.
-- **REQ-LIVE-012** — Use the active authenticated EU session. Other regions MUST keep normal operation without live calls or cross-region credential use. Never change gateway to obtain live support.
-- **REQ-LIVE-013** — On first eligible demand check support, obtain point metadata, obtain broker configuration, then request the subscription under REQ-API-040–044. Recheck demand before each operation and after awaits.
-- **REQ-LIVE-014** — Require affirmative value 1 for all of `is_support_live_data`, `is_support_second_level` and `second_level_switch`. Numeric 1 and string "1" qualify. `is_support_second_switch_set` is not a prerequisite. Never enable a disabled switch or alter equipment settings.
-- **REQ-LIVE-015** — Unsupported, disabled, missing support evidence or explicit access denial MUST leave the standard view intact. Suppress further attempts for that target until regular rediscovery or process restart and require demand then. A transport failure is not negative capability evidence.
+- **REQ-LIVE-012** — Reuse the active authenticated REST session, including its actual gateway, token and app key, for any of the six gateways in REQ-ADDON-013. Require no separate region setting or login. Never change gateway to obtain live support.
+- **REQ-LIVE-013** — On first eligible demand check support, obtain point metadata, obtain broker configuration, then request the subscription under REQ-API-040–044. Recheck demand before each operation and after awaits. Use the same sequence, MQTT protocol, packet decoding and point mapping for all six gateways.
+- **REQ-LIVE-014** — Require affirmative value 1 for all of `is_support_live_data`, `is_support_second_level` and `second_level_switch`. Numeric 1 and string "1" qualify. `is_support_second_switch_set` is not a prerequisite. Never enable a disabled switch or alter equipment settings. Apply these checks independently of region.
+- **REQ-LIVE-015** — Unsupported, disabled, missing support evidence or explicit access denial MUST leave the standard view intact. Suppress further attempts for that target until regular rediscovery or process restart and require demand then. A transport failure is not negative capability evidence. Neither the region nor a rejected broker address alone establishes negative device capability.
 
 ## Sungrow transport
 
-- **REQ-LIVE-016** — Use only broker credentials and configuration obtained from the current authenticated session. Keep them in memory. Never reuse local HA broker credentials for Sungrow or vice versa.
-- **REQ-LIVE-017** — Select the verified WSS entry from `mqtt_url` or `mqtt_url_list`. Accept only `api.isolarcloud.eu` on explicit port 18886 with empty, root or /mqtt path. Normalize to `wss://api.isolarcloud.eu:18886/mqtt`. Reject userinfo, query, fragment, redirects to other destinations, unverified hosts, other ports and plaintext alternatives.
+- **REQ-LIVE-016** — Use only broker credentials and configuration obtained from the current authenticated session. Keep them in memory. Never reuse local HA broker credentials for Sungrow or vice versa. Bind the selected broker, credentials and public key to the session that returned them.
+- **REQ-LIVE-017** — Select the first valid WSS URL from the current response. Check `mqtt_url` first, then `mqtt_url_list` in response order. Skip invalid candidates. If none qualifies, keep the standard view and report the reason under REQ-XCUT-026.
+
+  - Require a valid DNS hostname that is a subdomain of `isolarcloud.com`, `isolarcloud.eu`, `isolarcloud.com.hk`, `isolarcloud.com.cn` or `isolarcloud.in`, the parent domains of the gateways in REQ-ADDON-013. Match case-insensitively at a DNS label boundary. The broker and active gateway MAY use different listed domains.
+  - Use the returned decimal port in the range 1–65535. Default to 443 only when the port is omitted. Normalize an empty path or `/` to `/mqtt` and preserve `/mqtt`. Reject all other paths.
+  - Reject userinfo, query strings, fragments, redirects and non-WSS transports. Apply REQ-LIVE-018 to the selected host before sending broker credentials.
 - **REQ-LIVE-018** — Validate the TLS chain and hostname. Use MQTT 3.1.1 over WebSocket subprotocol `mqtt`, a unique client ID per connection and a clean session.
-- **REQ-LIVE-019** — Use `mqtt_username` and `mqtt_password` from the configuration. Missing credentials, unusable public key or missing approved broker MUST prevent connection. Do not substitute account credentials.
+- **REQ-LIVE-019** — Use `mqtt_username` and `mqtt_password` from the configuration. Missing credentials, unusable public key or missing approved broker MUST prevent connection. Do not substitute account credentials. Use these credentials only with the broker selected under REQ-LIVE-017, including when regions share a broker.
 - **REQ-LIVE-020** — Subscribe at QoS 0 only to the exact non-empty returned topic. Reject wildcard, NUL, shared or invalid MQTT topics. Verify subscription success before accepting traffic.
 - **REQ-LIVE-021** — Never publish application data to Sungrow. Reject retained messages, unrelated topics, obsolete subscriptions and foreign device data.
 - **REQ-LIVE-022** — Cloud connections MUST be independent of the HA MQTT client, its last will, identity, options and retained messages. Do not interrupt other targets when one fails.
@@ -83,7 +87,7 @@ Scope: Temporary enhanced energy flow presentation in demand-driven sessions
 - **REQ-LIVE-051** — Reset retry delay only on a fresh accepted reading. Repeated viewer signals MUST NOT restart backoff or create additional retries.
 - **REQ-LIVE-052** — Start the 45-second no-data watchdog when subscribed. On timeout, disconnect or invalidated subscription restore the regular display and recover with the same bounded schedule. A single invalid packet alone is not a disconnect.
 - **REQ-LIVE-053** — Channel failures MUST NOT exit the runtime, restart the app, force login or rotate gateways. Preserve normal REST, Docker DNS, local MQTT, discovery and dashboard recovery.
-- **REQ-LIVE-054** — Use only the existing session recovery authority for confirmed shared session invalidation. Do not start a parallel login loop. Discard session-bound material on replacement.
+- **REQ-LIVE-054** — Use only the existing session recovery authority for confirmed shared session invalidation. Do not start a parallel login loop. Discard session-bound material on replacement. When normal recovery replaces the session or changes the active gateway, apply REQ-LIVE-010 and repeat REQ-LIVE-013 with the new session only for still-valid demand.
 - **REQ-LIVE-055** — Isolate retries, messages and shutdown by target. Cancel outstanding work on loss of demand. No stale callback may publish or start another operation.
 - **REQ-LIVE-056** — Apply REQ-XCUT-026 to all live lifecycle diagnostics including validation and recovery failures.
 

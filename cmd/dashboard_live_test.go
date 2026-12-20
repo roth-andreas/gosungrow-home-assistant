@@ -1,7 +1,11 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"log"
+	"strings"
 	"testing"
 	"time"
 
@@ -100,5 +104,50 @@ func TestManagedLiveConfiguration(t *testing.T) {
 		if card["live_data"].(map[string]any)["enabled"] != enabled || native["live_data"] != nil {
 			t.Fatal("feature scope")
 		}
+	}
+}
+
+func TestLiveReplacementPreservesDemand(t *testing.T) {
+	now := time.Now()
+	old := cloud.NewSunGro(cloud.DefaultHost, t.TempDir()).LiveClient(nil)
+	next := cloud.NewSunGro("https://gateway.isolarcloud.in", t.TempDir()).LiveClient(nil)
+	for _, active := range []bool{false, true} {
+		ctx, cancel := context.WithCancel(context.Background())
+		s := liveSession{client: old, cancel: cancel, pending: make(chan liveResult), blocked: map[string]bool{}, data: map[string]any{"old": true}, current: liveResult{lease: cloud.LiveLease{Topic: "old"}}}
+		if active {
+			s.demand(liveSignal{"viewer", now})
+		}
+		limit := s.limit
+		s.bind(liveRegistry{client: next}, s.binding)
+		if ctx.Err() == nil || s.pending != nil || s.data != nil || s.current.lease.Topic != "" || s.limit != limit || !s.client.SameSession(next) {
+			t.Fatal("obsolete session retained or limit changed")
+		}
+		if (len(s.viewers) > 0) != active {
+			t.Fatal("demand changed")
+		}
+		s.expire(now.Add(90 * time.Second))
+		if len(s.viewers) > 0 {
+			t.Fatal("viewer deadline extended")
+		}
+		cancel()
+	}
+}
+func TestLiveSafeFallbackLog(t *testing.T) {
+	var buf bytes.Buffer
+	prior := log.Writer()
+	log.SetOutput(&buf)
+	defer log.SetOutput(prior)
+	s := liveSession{client: cloud.NewSunGro(cloud.DefaultHost, t.TempDir()).LiveClient(nil), owner: &dashboardLive{}, status: "standard"}
+	now := time.Now()
+	for i := 0; i < 100; i++ {
+		s.note("session", "unavailable")
+	}
+	s.fail(now, errors.New("private-address-and-token"))
+	out := buf.String()
+	if strings.Contains(out, "private") || strings.Count(out, "stage=session reason=unavailable") != 1 || !strings.Contains(out, "gateway=augateway.isolarcloud.com stage=setup reason=failed") {
+		t.Fatal("unexpected diagnostics")
+	}
+	if s.unsupported || s.owner.invalid || s.retry.Sub(now) != 15*time.Second {
+		t.Fatal("transient failure suppressed the device or invalidated REST")
 	}
 }

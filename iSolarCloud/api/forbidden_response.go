@@ -84,12 +84,17 @@ func (w *Web) reportForbidden(endpoint wireEndpoint, request *http.Request, hasS
 	})
 }
 
+// GatewayHosts returns the supported REST hosts in bootstrap order.
+func GatewayHosts() [6]string {
+	return [6]string{"augateway.isolarcloud.com", "gateway.isolarcloud.com", "gateway.isolarcloud.eu",
+		"gateway.isolarcloud.com.hk", "gateway.isolarcloud.com.cn", "gateway.isolarcloud.in"}
+}
+
 func diagnosticGateway(host string) string {
-	switch host = strings.ToLower(host); host {
-	case "augateway.isolarcloud.com", "gateway.isolarcloud.com", "gateway.isolarcloud.eu",
-		"gateway.isolarcloud.com.hk", "gateway.isolarcloud.com.cn", "gateway.isolarcloud.in":
-		return host
-	default:
-		return "custom"
+	for _, known := range GatewayHosts() {
+		if strings.EqualFold(host, known) {
+			return known
+		}
 	}
+	return "custom"
 }

@@ -171,11 +171,11 @@ Scope: Cross-subsystem executable examples
 
 ## Live protocol
 
-- **REQ-ACC-221** — With an authorized EU type 14 target verify four authenticated uncached endpoints in order, the configured WSS port 18886 and /mqtt path, an exact subscription and current readings.
+- **REQ-ACC-221** — For an authorized type 14 target on each supported gateway verify four authenticated uncached endpoints in order, the selected WSS destination, an exact subscription and current readings. Preserve the EU regression case with `wss://api.isolarcloud.eu:18886/mqtt`.
 - **REQ-ACC-222** — Return unsupported capability. Verify standard view and no retry loop.
 - **REQ-ACC-223** — With affirmative support and switch, return is_support_second_switch_set=0. Verify reception still works.
 - **REQ-ACC-224** — Return a disabled device switch. Verify no attempt to enable it or subscribe.
-- **REQ-ACC-225** — Offer foreign hosts, wrong ports, plaintext or invalid TLS. Verify no credentials sent to unverified destinations.
+- **REQ-ACC-225** — Offer foreign hosts, invalid ports, plaintext, redirects or invalid TLS. Verify no credentials reach unverified destinations and no connection is made when no candidate qualifies.
 - **REQ-ACC-226** — Return wildcard or shared topics. Verify rejection without subscribing.
 - **REQ-ACC-227** — Decode a synthetic 14-block RSA-512 packet and verify complete JSON and correct target, instant and values.
 - **REQ-ACC-228** — Corrupt a block or padding, exceed limits, mismatch device identity or replay retained data. Verify no partial update.
@@ -218,6 +218,19 @@ Scope: Cross-subsystem executable examples
 - **REQ-ACC-256** — Receive 100 live packets with changing values. Compare with matched REST-only operation. Verify zero additional Recorder measurement samples, sensor states or statistics and no recorded live data or status payloads.
 - **REQ-ACC-257** — Restart GoSungrow while recorded demand events still exist and the dashboard is closed. Verify no restored viewer, demand or cloud session. Require a fresh eligible signal before starting live work.
 - **REQ-ACC-258** — Repeat live operation with different Recorder retention periods and with service event recording disabled. Verify unchanged demand, reception and expiry behavior and no changes by GoSungrow to Recorder configuration or retention.
+
+## Regional live data
+
+Use synthetic authenticated responses for regional coverage. Real installations in each region are not a prerequisite.
+
+- **REQ-ACC-259** — Exercise all six REQ-ADDON-013 gateways with equivalent fixtures. Verify the same endpoint sequence, MQTT protocol, packet decoding and point mapping under REQ-ACC-221.
+- **REQ-ACC-260** — Leave the configured gateway empty and let normal authentication select a different gateway from the initial default. Verify live calls reuse the successful gateway, token and app key without extra login or configuration.
+- **REQ-ACC-261** — Prefer a valid `mqtt_url` over list entries. With a missing or invalid primary URL skip invalid entries and use the first valid list entry. Check explicit ports 1, 18886 and 65535, omitted port 443, and all three accepted path forms.
+- **REQ-ACC-262** — Return a shared WSS broker under another listed domain. Verify the selected host and TLS identity match the response and only the current session's broker credentials are used.
+- **REQ-ACC-263** — Reject lookalike domains, appended foreign suffixes, IP literals, userinfo, query, fragment, unexpected paths, empty explicit ports, nonnumeric ports, 0 and 65536. Verify standard fallback if no entry qualifies.
+- **REQ-ACC-264** — Replace a session during setup and during reception, including a gateway change. Verify obsolete results and credentials are discarded. Rebuild only for valid demand without resetting the continuous-use limit.
+- **REQ-ACC-265** — Simulate unsupported capability, invalid broker configuration and transient connection failure. Verify standard display, unchanged REST scheduling and publication, no live-triggered gateway rotation and the applicable suppression or recovery policy.
+- **REQ-ACC-266** — With HTTP tracing disabled verify normal logs identify the active gateway, stage and distinct fallback reasons. Check redaction in normal and debug output, bounded repetition and no duplicate HTTP 403 record.
 
 ## Prohibited behavior
 

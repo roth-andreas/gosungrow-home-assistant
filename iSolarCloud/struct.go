@@ -42,6 +42,7 @@ type SunGrow struct {
 	persistSession     func(*SunGrow) error
 	validationResponse api.EndPoint
 	sessionOrigin      api.SessionOrigin
+	sessionGeneration  uint64
 
 	Directory  string
 	OutputType output.OutputType

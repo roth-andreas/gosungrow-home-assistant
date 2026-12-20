@@ -192,7 +192,11 @@ When reporting a battery flow problem, capture the Live Flow display and the Dat
 
 ## On-demand live readings
 
-The enhanced flow card requests temporary readings for supported EU type 14 hybrid inverters. This requires managed dashboards, a Home Assistant administrator with MQTT subscribe and publish permissions, and a visible card in a foreground tab. Other users keep the regular dashboard. Set `gosungrow_live_data: false` to disable the feature, or use `--live-data=false` on the CLI.
+The enhanced flow card requests temporary readings for supported type 14 hybrid inverters. This requires managed dashboards, a Home Assistant administrator with MQTT subscribe and publish permissions, and a visible card in a foreground tab. Other users keep the regular dashboard. Set `gosungrow_live_data: false` to disable the feature, or use `--live-data=false` on the CLI.
+
+Live data uses the gateway selected by the regular login, including after automatic recovery. All six supported gateways use the same procedure. No separate region setting is needed. Actual availability depends on the device and cloud service. The cloud may return a shared WSS broker under another supported Sungrow domain.
+
+If the card stays on Standard, check the app log for `Dashboard live`. The `gateway` field identifies the active REST host. The `stage` and `reason` fields distinguish device support, broker validation, connection, data freshness and source eligibility. For example, `no_valid_wss_broker` means the cloud response supplied no acceptable secure broker. Regular updates continue independently.
 
 Use a trusted local MQTT broker. Restrict each `GoSungrow/live/v1/<mapping_id>/` topic group with broker ACLs. Home Assistant needs write access to `demand` and read access to `data` and `status`. GoSungrow needs the opposite permissions. Deny unrelated clients access. A shared broker identity cannot distinguish individual users. Disable the feature if these restrictions cannot be applied.
 
