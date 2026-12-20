@@ -170,7 +170,9 @@ func (s *liveSession) launch(parent context.Context, now time.Time) {
 		defer s.owner.workers.Done()
 		r := old
 		if old.stream == nil {
-			r.source, r.err = client.Prepare(ctx, device)
+			r.source, r.err = client.Prepare(ctx, device, func(live, second, sw string) {
+				log.Printf("Dashboard live target=%s gateway=%s stage=support reason=flags is_support_live_data=%s is_support_second_level=%s second_level_switch=%s", s.id, client.Gateway(), live, second, sw)
+			})
 			if r.err == nil && ctx.Err() == nil {
 				r.lease, r.err = r.source.Subscribe(ctx, nil)
 			}

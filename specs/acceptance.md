@@ -172,9 +172,9 @@ Scope: Cross-subsystem executable examples
 ## Live protocol
 
 - **REQ-ACC-221** — For an authorized type 14 target on each supported gateway verify four authenticated uncached endpoints in order, the selected WSS destination, an exact subscription and current readings. Preserve the EU regression case with `wss://api.isolarcloud.eu:18886/mqtt`.
-- **REQ-ACC-222** — Return unsupported capability. Verify standard view and no retry loop.
-- **REQ-ACC-223** — With affirmative support and switch, return is_support_second_switch_set=0. Verify reception still works.
-- **REQ-ACC-224** — Return a disabled device switch. Verify no attempt to enable it or subscribe.
+- **REQ-ACC-222** — Omit or negate either required flag independently. Verify safe flag diagnostics, standard view, no metadata request and no retry loop.
+- **REQ-ACC-223** — With affirmative support and switch, return is_support_second_switch_set=0 and mix numeric and string flags. Verify reception still works.
+- **REQ-ACC-224** — With affirmative support, test numeric and string zero, missing, null and unexpected second_level_switch values. Verify bounded flag diagnostics without raw values, normal metadata and subscription requests, and no equipment writes. Require fresh eligible readings for Live. Verify standard fallback on subscription denial.
 - **REQ-ACC-225** — Offer foreign hosts, invalid ports, plaintext, redirects or invalid TLS. Verify no credentials reach unverified destinations and no connection is made when no candidate qualifies.
 - **REQ-ACC-226** — Return wildcard or shared topics. Verify rejection without subscribing.
 - **REQ-ACC-227** — Decode a synthetic 14-block RSA-512 packet and verify complete JSON and correct target, instant and values.

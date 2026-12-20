@@ -141,21 +141,35 @@ type LiveSource struct {
 	pub                        *rsa.PublicKey
 }
 
-func (c LiveClient) Prepare(ctx context.Context, d LiveDevice) (*LiveSource, error) {
+func liveFlag(raw json.RawMessage) string {
+	switch string(raw) {
+	case "", "null":
+		return "missing"
+	case "1", `"1"`:
+		return "1"
+	case "0", `"0"`:
+		return "0"
+	default:
+		return "other"
+	}
+}
+
+func (c LiveClient) Prepare(ctx context.Context, d LiveDevice, report func(live, second, sw string)) (*LiveSource, error) {
 	var support struct {
-		Live    json.Number `json:"is_support_live_data"`
-		Second  json.Number `json:"is_support_second_level"`
-		Enabled json.Number `json:"second_level_switch"`
+		Live   json.RawMessage `json:"is_support_live_data"`
+		Second json.RawMessage `json:"is_support_second_level"`
+		Switch json.RawMessage `json:"second_level_switch"`
 	}
 	req := liveRequest{UUID: d.UUID}
 	if err := c.call(ctx, "checkSnSecondLevel", "support", req, &support); err != nil {
 		return nil, err
 	}
-	if support.Live != "1" || support.Second != "1" {
-		return nil, liveFailure{"support", "unsupported", ErrLiveUnsupported}
+	live, second := liveFlag(support.Live), liveFlag(support.Second)
+	if report != nil {
+		report(live, second, liveFlag(support.Switch))
 	}
-	if support.Enabled != "1" {
-		return nil, liveFailure{"support", "switch_disabled_or_missing", ErrLiveUnsupported}
+	if live != "1" || second != "1" {
+		return nil, liveFailure{"support", "unsupported", ErrLiveUnsupported}
 	}
 	var meta struct {
 		Points []json.RawMessage `json:"second_data_all_point_list"`

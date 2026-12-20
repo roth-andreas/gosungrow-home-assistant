@@ -80,25 +80,45 @@ type liveTransport func(*http.Request) (*http.Response, error)
 func (f liveTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 func TestLiveProtocol(t *testing.T) {
 	for _, gateway := range api.GatewayHosts() {
-		t.Run(gateway, func(t *testing.T) { testLiveGateway(t, gateway) })
+		t.Run(gateway, func(t *testing.T) { testLiveGateway(t, gateway, `,"second_level_switch":1`, "1", false) })
 	}
 }
-func testLiveGateway(t *testing.T, gateway string) {
+func TestLiveDiagnosticSwitch(t *testing.T) {
+	for _, tc := range []struct{ raw, want string }{
+		{"0", "0"}, {`"0"`, "0"}, {"", "missing"}, {"null", "missing"}, {`{"private":true}`, "other"}, {`"private"`, "other"},
+	} {
+		t.Run(tc.raw, func(t *testing.T) {
+			field := ""
+			if tc.raw != "" {
+				field = `,"second_level_switch":` + tc.raw
+			}
+			testLiveGateway(t, "gateway.isolarcloud.eu", field, tc.want, false)
+		})
+	}
+	t.Run("denied", func(t *testing.T) {
+		testLiveGateway(t, "gateway.isolarcloud.eu", `,"second_level_switch":0`, "0", true)
+	})
+}
+
+func testLiveGateway(t *testing.T, gateway, field, want string, denied bool) {
 	_, key := liveFixtureKey(t)
 	responses := []string{
-		`{"is_support_live_data":1,"is_support_second_level":"1","second_level_switch":1,"is_support_second_switch_set":0}`,
+		`{"is_support_live_data":1,"is_support_second_level":"1","is_support_second_switch_set":0` + field + "}",
 		`{"second_data_all_point_list":[{"point_id":13003,"point_name":"Total DC power","point_data_unit":"W","show_unit":"kW","coefficient":1}]}`,
 		fmt.Sprintf(`{"code":1,"mqtt_url_list":["wss://api.isolarcloud.eu:18886"],"mqtt_username":"test","mqtt_password":"test","mqtt_rsa_public_key":"%s"}`, key),
 		`{"code":1,"topic":"one","subscribe_effective_minute":10,"ps_time_zone":"GMT+1"}`,
 		`{"code":"1","topic":"two","subscribe_effective_minute":"5"}`,
-		`{"second_level_switch":0}`,
 	}
-	names := []string{"checkSnSecondLevel", "getSecondDataPoint", "getMqttConfigInfoByAppkey", "reqSecondDataSubscribe", "reqSecondDataSubscribe", "checkSnSecondLevel"}
+	names := []string{"checkSnSecondLevel", "getSecondDataPoint", "getMqttConfigInfoByAppkey", "reqSecondDataSubscribe", "reqSecondDataSubscribe"}
 	i := 0
 	sg := NewSunGro("https://"+gateway, t.TempDir())
 	sg.ApiRoot = sg.ApiRoot.WithTransport(liveTransport(func(r *http.Request) (*http.Response, error) {
-		if r.URL.Host != gateway || r.Method != "POST" || r.URL.Path != "/v1/commonService/"+names[i] || r.Header.Get("x-random-secret-key") == "" {
+		if i >= len(names) || r.URL.Host != gateway || r.Method != "POST" || r.URL.Path != "/v1/commonService/"+names[i] || r.Header.Get("x-random-secret-key") == "" {
 			t.Fatal("transport")
+		}
+		if denied && i == 3 {
+			i++
+			return &http.Response{StatusCode: 403, Body: io.NopCloser(strings.NewReader(""))}, nil
 		}
 		body := `{"result_code":"1","result_msg":"success","req_serial_num":"fixture","result_data":` + responses[i] + "}"
 		i++
@@ -113,7 +133,16 @@ func testLiveGateway(t *testing.T, gateway string) {
 	}
 	ctx := context.Background()
 	d := LiveDevice{Plant: "p", Key: "d", Serial: "s", UUID: "1", Code: 2}
-	src, err := c.Prepare(ctx, d)
+	reports := 0
+	src, err := c.Prepare(ctx, d, func(live, second, sw string) {
+		reports++
+		if live != "1" || second != "1" || sw != want {
+			t.Fatalf("flags %q %q %q", live, second, sw)
+		}
+	})
+	if reports != 1 {
+		t.Fatal(reports)
+	}
 	if err != nil {
 		t.Fatal(i, err)
 	}
@@ -121,6 +150,13 @@ func testLiveGateway(t *testing.T, gateway string) {
 		t.Fatal("shared broker not selected")
 	}
 	lease, err := src.Subscribe(ctx, nil)
+	if denied {
+		stage, reason := LiveFailureDetails(err)
+		if i != 4 || !errors.Is(err, ErrLiveUnsupported) || stage != "subscription" || reason != "access_denied" {
+			t.Fatal(i, err)
+		}
+		return
+	}
 	if err != nil || lease.Expires.Sub(lease.RenewAt) != time.Minute {
 		t.Fatal(i, err)
 	}
@@ -128,8 +164,19 @@ func testLiveGateway(t *testing.T, gateway string) {
 	if err != nil || next.Topic != "two" || next.Expires.Sub(next.RenewAt) != 30*time.Second {
 		t.Fatal(i, err)
 	}
-	if _, err = c.Prepare(ctx, d); !errors.Is(err, ErrLiveUnsupported) {
-		t.Fatal(err)
+	for _, tc := range []struct{ body, flags string }{
+		{`{"is_support_live_data":1}`, "1 missing missing"},
+		{`{"is_support_second_level":1}`, "missing 1 missing"},
+		{`{"is_support_live_data":0,"is_support_second_level":1}`, "0 1 missing"},
+		{`{"is_support_live_data":1,"is_support_second_level":"0"}`, "1 0 missing"},
+	} {
+		responses = append(responses, tc.body)
+		names = append(names, "checkSnSecondLevel")
+		var flags string
+		_, err = c.Prepare(ctx, d, func(a, b, sw string) { flags = fmt.Sprint(a, " ", b, " ", sw) })
+		if !errors.Is(err, ErrLiveUnsupported) || flags != tc.flags || i != len(names) {
+			t.Fatal(flags, err, i)
+		}
 	}
 	for _, topic := range []string{"", "a/+", "a/#", "$share/group/x", "x\x00"} {
 		if liveTopic(topic) {
@@ -232,7 +279,7 @@ func TestLiveDenialDiagnostics(t *testing.T) {
 				t.Fatal("unsafe denial")
 			}
 		})
-		_, err := c.Prepare(context.Background(), LiveDevice{UUID: "private-id"})
+		_, err := c.Prepare(context.Background(), LiveDevice{UUID: "private-id"}, nil)
 		stage, reason := LiveFailureDetails(err)
 		if !errors.Is(err, ErrLiveUnsupported) || stage != "support" || reason != "access_denied" || count != 1 || sg.NeedLogin || sg.Error != nil {
 			t.Fatal("denial changed session or missing diagnosis")
