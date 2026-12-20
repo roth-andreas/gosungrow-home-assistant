@@ -1,5 +1,5 @@
 name: GoSungrow
-version: 4.0.0-dev.1
+version: 4.0.0-dev.2
 slug: gosungrow
 url: https://github.com/roth-andreas/gosungrow-home-assistant
 image: ghcr.io/roth-andreas/gosungrow-addon-{arch}
