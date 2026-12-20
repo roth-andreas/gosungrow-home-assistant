@@ -168,19 +168,22 @@ func (s *liveSession) launch(parent context.Context, now time.Time) {
 	s.owner.workers.Add(1)
 	go func() {
 		defer s.owner.workers.Done()
+		report := func(details string) {
+			log.Printf("Dashboard live target=%s gateway=%s stage=subscription %s", s.id, client.Gateway(), details)
+		}
 		r := old
 		if old.stream == nil {
 			r.source, r.err = client.Prepare(ctx, device, func(live, second, sw string) {
 				log.Printf("Dashboard live target=%s gateway=%s stage=support reason=flags is_support_live_data=%s is_support_second_level=%s second_level_switch=%s", s.id, client.Gateway(), live, second, sw)
 			})
 			if r.err == nil && ctx.Err() == nil {
-				r.lease, r.err = r.source.Subscribe(ctx, nil)
+				r.lease, r.err = r.source.Subscribe(ctx, nil, report)
 			}
 			if r.err == nil && ctx.Err() == nil {
 				r.stream, r.err = r.source.Connect(ctx, r.lease)
 			}
 		} else {
-			r.lease, r.err = r.source.Subscribe(ctx, &old.lease)
+			r.lease, r.err = r.source.Subscribe(ctx, &old.lease, report)
 			if r.err == nil && ctx.Err() == nil {
 				r.err = r.stream.Switch(ctx, old.lease.Topic, r.lease.Topic)
 			}

@@ -169,7 +169,7 @@ Client ownership is `iSolarCloud/struct.go`, `recovery.go`, `data.go`, `api/web.
 | `cmd/dashboard_live_test.go` | REQ-LIVE-006–010, REQ-LIVE-037–042, REQ-LIVE-050–051, REQ-LIVE-057–060, REQ-DASH-054. Shared demand, pause, retry, temporary metrics and managed configuration. |
 | `cmd/dashboard_live_e2e_test.go` | REQ-LIVE-043–048, REQ-ACC-250. Admin MQTT round trip in the isolated Home Assistant fixture. |
 | `cmdHassio/dashboard_live_test.go` | REQ-LIVE-045. Demand validation. |
-| `iSolarCloud/live_test.go` | REQ-API-040–044, REQ-LIVE-014–020, REQ-LIVE-023–024, REQ-LIVE-030–036. Synthetic cloud, required flags and diagnostic-only switches (REQ-ACC-222–224), lease, broker, framing and identity fixtures. |
+| `iSolarCloud/live_test.go` | REQ-API-040–044, REQ-LIVE-014–020, REQ-LIVE-023–024, REQ-LIVE-030–036. Synthetic cloud, required flags and diagnostic-only switches (REQ-ACC-222–224), lease and redacted subscription diagnostics (REQ-XCUT-026, REQ-ACC-266), broker, framing and identity fixtures. |
 
 Artifact ownership identifies executable evidence; validation results must be reported separately for each working tree.
 

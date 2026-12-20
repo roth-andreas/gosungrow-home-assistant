@@ -6,6 +6,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -78,6 +79,31 @@ func TestLiveEnvelope(t *testing.T) {
 type liveTransport func(*http.Request) (*http.Response, error)
 
 func (f liveTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+func TestLiveLeaseDiagnostics(t *testing.T) {
+	start := time.Now()
+	for _, tc := range []struct{ body, reason, detail string }{
+		{`{}`, "invalid_code", "code=missing"},
+		{`{"code":"private\\nforged"}`, "invalid_code", "code=malformed"},
+		{`{"code":1,"subscribe_effective_minute":0}`, "invalid_duration", "minute=number:0"},
+		{`{"code":1,"subscribe_effective_minute":1234567890123456789}`, "invalid_duration", "minute=number:oversized"},
+		{`{"code":1,"subscribe_effective_minute":"private"}`, "invalid_duration", "minute=malformed"},
+		{`{"code":1,"subscribe_effective_minute":10}`, "invalid_topic", "topic=missing"},
+		{`{"code":1,"subscribe_effective_minute":10,"topic":true}`, "invalid_topic", "topic=malformed"},
+		{`{"code":1,"subscribe_effective_minute":10,"topic":"private/#"}`, "invalid_topic", "topic=invalid"},
+		{`{"code":1,"subscribe_effective_minute":10,"topic":"private","ps_time_zone":"private"}`, "invalid_zone", "topic=valid"},
+		{`{"code":1,"subscribe_effective_minute":1,"topic":"private"}`, "expired_lease", "topic=valid"},
+	} {
+		var r subscriptionResult
+		if err := json.Unmarshal([]byte(tc.body), &r); err != nil {
+			t.Fatal(err)
+		}
+		lease, info, reason := r.lease(start, start.Add(time.Minute), time.UTC)
+		if reason != tc.reason || !strings.Contains(info, tc.detail) || strings.Contains(info, "private") || strings.ContainsAny(info, "\r\n") || !lease.Expires.IsZero() {
+			t.Errorf("%s: %s %s", tc.reason, reason, info)
+		}
+	}
+}
+
 func TestLiveProtocol(t *testing.T) {
 	for _, gateway := range api.GatewayHosts() {
 		t.Run(gateway, func(t *testing.T) { testLiveGateway(t, gateway, `,"second_level_switch":1`, "1", false) })
@@ -149,10 +175,15 @@ func testLiveGateway(t *testing.T, gateway, field, want string, denied bool) {
 	if src.broker != "wss://api.isolarcloud.eu:18886/mqtt" {
 		t.Fatal("shared broker not selected")
 	}
-	lease, err := src.Subscribe(ctx, nil)
+	var logs []string
+	report := func(line string) { logs = append(logs, line) }
+	lease, err := src.Subscribe(ctx, nil, report)
+	if len(logs) != 1 || !strings.Contains(logs[0], "service=reqSecondDataSubscribe device_type=14 point_device_type=14 is_renew=0 sn=string uuid=string device_code=number") {
+		t.Fatal(logs)
+	}
 	if denied {
 		stage, reason := LiveFailureDetails(err)
-		if i != 4 || !errors.Is(err, ErrLiveUnsupported) || stage != "subscription" || reason != "access_denied" {
+		if !strings.Contains(logs[0], "code=unavailable") || i != 4 || !errors.Is(err, ErrLiveUnsupported) || stage != "subscription" || reason != "access_denied" {
 			t.Fatal(i, err)
 		}
 		return
@@ -160,9 +191,21 @@ func testLiveGateway(t *testing.T, gateway, field, want string, denied bool) {
 	if err != nil || lease.Expires.Sub(lease.RenewAt) != time.Minute {
 		t.Fatal(i, err)
 	}
-	next, err := src.Subscribe(ctx, &lease)
+	if !strings.Contains(logs[0], "code=number:1 subscribe_effective_minute=number:10 topic=valid") {
+		t.Fatal(logs)
+	}
+	next, err := src.Subscribe(ctx, &lease, report)
+	if len(logs) != 2 || !strings.Contains(logs[1], "reason=accepted") || !strings.Contains(logs[1], "is_renew=1") || !strings.Contains(logs[1], "code=string:1 subscribe_effective_minute=string:5 topic=valid") {
+		t.Fatal(logs)
+	}
 	if err != nil || next.Topic != "two" || next.Expires.Sub(next.RenewAt) != 30*time.Second {
 		t.Fatal(i, err)
+	}
+	responses = append(responses, `{"code":0,"topic":"private","subscribe_effective_minute":10}`)
+	names = append(names, "reqSecondDataSubscribe")
+	before := next
+	if _, err = src.Subscribe(ctx, &next, report); err == nil || next != before || len(logs) != 3 || !strings.Contains(logs[2], "reason=invalid_code") || strings.Contains(logs[2], "private") {
+		t.Fatal(logs)
 	}
 	for _, tc := range []struct{ body, flags string }{
 		{`{"is_support_live_data":1}`, "1 missing missing"},

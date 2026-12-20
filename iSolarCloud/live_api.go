@@ -5,6 +5,7 @@ import (
 	"crypto/rsa"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -216,42 +217,109 @@ type LiveLease struct {
 	zone             *time.Location
 }
 
-func (s *LiveSource) Subscribe(ctx context.Context, previous *LiveLease) (LiveLease, error) {
-	var res struct {
-		Code    json.Number
-		Topic   string
-		Minutes json.Number `json:"subscribe_effective_minute"`
-		Zone    string      `json:"ps_time_zone"`
+type subscriptionResult struct {
+	Code    json.RawMessage
+	Topic   json.RawMessage
+	Minutes json.RawMessage `json:"subscribe_effective_minute"`
+	Zone    json.RawMessage `json:"ps_time_zone"`
+}
+
+func subscriptionNumber(raw json.RawMessage) (json.Number, string) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return "", "missing"
 	}
-	var lease LiveLease
+	var n json.Number
+	if json.Unmarshal(raw, &n) != nil {
+		return "", "malformed"
+	}
+	kind := "number:"
+	if raw[0] == '"' {
+		kind = "string:"
+	}
+	if len(n) > 16 {
+		return n, kind + "oversized"
+	}
+	return n, kind + n.String()
+}
+
+func (r subscriptionResult) lease(start, now time.Time, zone *time.Location) (LiveLease, string, string) {
+	code, codeInfo := subscriptionNumber(r.Code)
+	duration, durationInfo := subscriptionNumber(r.Minutes)
+	var topic, tz string
+	topicInfo := "valid"
+	switch {
+	case len(r.Topic) == 0 || string(r.Topic) == "null":
+		topicInfo = "missing"
+	case json.Unmarshal(r.Topic, &topic) != nil:
+		topicInfo = "malformed"
+	case !liveTopic(topic):
+		topicInfo = "invalid"
+	}
+	info := "code=" + codeInfo + " subscribe_effective_minute=" + durationInfo + " topic=" + topicInfo
+	if code != "1" {
+		return LiveLease{}, info, "invalid_code"
+	}
+	minutes, err := duration.Float64()
+	if err != nil || minutes <= 0 || math.IsNaN(minutes) || minutes >= float64(math.MaxInt64)/float64(time.Minute) {
+		return LiveLease{}, info, "invalid_duration"
+	}
+	if topicInfo != "valid" {
+		return LiveLease{}, info, "invalid_topic"
+	}
+	if len(r.Zone) > 0 && json.Unmarshal(r.Zone, &tz) != nil {
+		return LiveLease{}, info, "invalid_zone"
+	}
+	if tz != "" {
+		hours, e := strconv.ParseFloat(strings.TrimPrefix(tz, "GMT"), 64)
+		if e != nil || math.IsNaN(hours) || math.Abs(hours) > 14 || math.Trunc(hours*60) != hours*60 {
+			return LiveLease{}, info, "invalid_zone"
+		}
+		zone = time.FixedZone(tz, int(hours*3600))
+	}
+	if zone == nil {
+		return LiveLease{}, info, "invalid_zone"
+	}
+	lease := LiveLease{Topic: topic, zone: zone}
+	ttl := time.Duration(minutes * float64(time.Minute))
+	lease.Expires = start.Add(ttl)
+	lease.RenewAt = start.Add(ttl - ttl/10)
+	if !now.Before(lease.RenewAt) {
+		return LiveLease{}, info, "expired_lease"
+	}
+	return lease, info, "accepted"
+}
+
+func (s *LiveSource) Subscribe(ctx context.Context, previous *LiveLease, report func(string)) (LiveLease, error) {
+	var res subscriptionResult
+	var zone *time.Location
 	start := time.Now()
 	renew := 0
 	if previous != nil && start.Before(previous.Expires) {
 		renew = 1
-		lease.zone = previous.zone
+		zone = previous.zone
 	}
 	d := s.device
 	req := liveRequest{Service: "reqSecondDataSubscribe", Serial: d.Serial, DeviceCode: d.Code, UUID: d.UUID, DeviceType: 14, PointType: 14, Renew: &renew}
-	if err := s.client.call(ctx, "reqSecondDataSubscribe", "subscription", req, &res); err != nil {
-		return lease, err
-	}
-	minutes, err := res.Minutes.Float64()
-	if err != nil || minutes <= 0 || math.IsNaN(minutes) || minutes >= float64(math.MaxInt64)/float64(time.Minute) || res.Code != "1" || !liveTopic(res.Topic) {
-		return lease, liveFailure{"subscription", "invalid_lease", errLive}
-	}
-	if res.Zone != "" {
-		hours, e := strconv.ParseFloat(strings.TrimPrefix(res.Zone, "GMT"), 64)
-		if e != nil || math.IsNaN(hours) || math.Abs(hours) > 14 || math.Trunc(hours*60) != hours*60 {
-			return lease, liveFailure{"subscription", "invalid_lease", errLive}
+	var lease LiveLease
+	info := "code=unavailable subscribe_effective_minute=unavailable topic=unavailable"
+	reason := ""
+	err := s.client.call(ctx, "reqSecondDataSubscribe", "subscription", req, &res)
+	if err != nil {
+		_, reason = LiveFailureDetails(err)
+	} else {
+		lease, info, reason = res.lease(start, time.Now(), zone)
+		if reason != "accepted" {
+			err = liveFailure{"subscription", reason, errLive}
 		}
-		lease.zone = time.FixedZone(res.Zone, int(hours*3600))
 	}
-	ttl := time.Duration(minutes * float64(time.Minute))
-	lease.Topic = res.Topic
-	lease.Expires = start.Add(ttl)
-	lease.RenewAt = start.Add(ttl - ttl/10)
-	if lease.zone == nil || !time.Now().Before(lease.RenewAt) {
-		return LiveLease{}, liveFailure{"subscription", "invalid_lifetime_or_zone", errLive}
+	if report != nil {
+		field := func(present bool, kind string) string {
+			if !present {
+				return "missing"
+			}
+			return kind
+		}
+		report(fmt.Sprintf("reason=%s service=%s device_type=%d point_device_type=%d is_renew=%d sn=%s uuid=%s device_code=%s %s", reason, req.Service, req.DeviceType, req.PointType, *req.Renew, field(req.Serial != "", "string"), field(req.UUID != "", "string"), field(req.DeviceCode != 0, "number"), info))
 	}
-	return lease, nil
+	return lease, err
 }

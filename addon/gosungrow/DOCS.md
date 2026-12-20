@@ -192,6 +192,8 @@ When reporting a battery flow problem, capture the Live Flow display and the Dat
 
 ## On-demand live readings
 
+For subscription troubleshooting, look for `stage=subscription` with `service=reqSecondDataSubscribe`. New requests use `is_renew=0` and renewals use `1`. The log shows identifier types only. A typical successful result includes `reason=accepted`, `code=number:1`, `subscribe_effective_minute=number:10` and `topic=valid`. Quoted numbers use the prefix `string:`. A rejected result identifies the failing field. Unavailable fields mean no usable result data reached validation. An accepted subscription still needs an MQTT connection and fresh readings.
+
 The enhanced flow card requests temporary readings for supported type 14 hybrid inverters. This requires managed dashboards, a Home Assistant administrator with MQTT subscribe and publish permissions, and a visible card in a foreground tab. Other users keep the regular dashboard. Set `gosungrow_live_data: false` to disable the feature, or use `--live-data=false` on the CLI.
 
 Live data uses the gateway selected by the regular login, including after automatic recovery. All six supported gateways use the same procedure. No separate region setting is needed. Actual availability depends on the device and cloud service. The cloud may return a shared WSS broker under another supported Sungrow domain.

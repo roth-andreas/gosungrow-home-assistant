@@ -230,7 +230,7 @@ Use synthetic authenticated responses for regional coverage. Real installations 
 - **REQ-ACC-263** — Reject lookalike domains, appended foreign suffixes, IP literals, userinfo, query, fragment, unexpected paths, empty explicit ports, nonnumeric ports, 0 and 65536. Verify standard fallback if no entry qualifies.
 - **REQ-ACC-264** — Replace a session during setup and during reception, including a gateway change. Verify obsolete results and credentials are discarded. Rebuild only for valid demand without resetting the continuous-use limit.
 - **REQ-ACC-265** — Simulate unsupported capability, invalid broker configuration and transient connection failure. Verify standard display, unchanged REST scheduling and publication, no live-triggered gateway rotation and the applicable suppression or recovery policy.
-- **REQ-ACC-266** — With HTTP tracing disabled verify normal logs identify the active gateway, stage and distinct fallback reasons. Check redaction in normal and debug output, bounded repetition and no duplicate HTTP 403 record.
+- **REQ-ACC-266** — With HTTP tracing disabled verify normal logs identify the active gateway, stage and distinct fallback reasons. Check redaction in normal and debug output, bounded repetition and no duplicate HTTP 403 record. Compare initial and renewal diagnostics against REQ-API-043 fields. Cover numeric and quoted results, missing fields, malformed and oversized values, rejected codes, invalid duration, topic, zone and expiry. Verify no private fields or injected text escape and no failed renewal extends validity.
 
 ## Prohibited behavior
 
