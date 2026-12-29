@@ -894,7 +894,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
     const caption = this._label("battery_power_caption", "Battery power");
     const batteryDetails = key === "battery" ? `
       <text class="node-label" x="${node.powerChip.x}" y="${node.powerChip.y - 24}">${this._escape(caption)}</text>
-      <text class="node-label" x="${node.powerChip.x}" y="${node.powerChip.y + 30}">${this._escape(displays.batteryStatus)}</text>
+      <text class="node-label" x="${node.powerChip.x}" y="${node.powerChip.y + (this._compact ? 42 : 30)}">${this._escape(displays.batteryStatus)}</text>
     ` : "";
     const batteryIdentity = key === "battery" ?
       `${caption}: ${displays.battery.formatted}; ${displays.batteryStatus}` : "";
