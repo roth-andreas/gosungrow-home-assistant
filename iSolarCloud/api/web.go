@@ -440,7 +440,7 @@ func (w *Web) getApi(endpoint wireEndpoint) ([]byte, error) {
 			}
 		}
 
-		if w.isExpiredRequestResponse(rawBody, w.Body) {
+		if endpoint.GetName() != "switchLiveData" && w.isExpiredRequestResponse(rawBody, w.Body) {
 			shouldRetry := w.retry == 0
 			if shouldRetry {
 				w.retry++

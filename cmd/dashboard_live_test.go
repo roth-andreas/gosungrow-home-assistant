@@ -16,7 +16,11 @@ func TestLiveSessions(t *testing.T) {
 	start := time.Now()
 	s := liveSession{blocked: map[string]bool{}}
 	s.demand(liveSignal{"first", start})
+	guard := s.activation
 	s.demand(liveSignal{"second", start.Add(30 * time.Second)})
+	if guard == nil || s.activation != guard {
+		t.Fatal("viewers must share activation")
+	}
 	s.expire(start.Add(90 * time.Second))
 	if len(s.viewers) != 1 || !s.limit.Equal(start.Add(30*time.Minute)) {
 		t.Fatal("shared session")
@@ -31,6 +35,9 @@ func TestLiveSessions(t *testing.T) {
 		now := start.Add(time.Duration(i) * 30 * time.Second)
 		s.demand(liveSignal{"wall", now})
 		s.expire(now)
+	}
+	if s.activation == guard {
+		t.Fatal("new demand must have a fresh activation guard")
 	}
 	s.expire(start.Add(30 * time.Minute))
 	if !s.pause.Equal(start.Add(35 * time.Minute)) {
@@ -133,9 +140,10 @@ func TestLiveReplacementPreservesDemand(t *testing.T) {
 		if active {
 			s.demand(liveSignal{"viewer", now})
 		}
+		guard := s.activation
 		limit := s.limit
 		s.bind(liveRegistry{client: next}, s.binding)
-		if ctx.Err() == nil || s.pending != nil || s.data != nil || s.current.lease.Topic != "" || s.limit != limit || !s.client.SameSession(next) {
+		if guard != s.activation || ctx.Err() == nil || s.pending != nil || s.data != nil || s.current.lease.Topic != "" || s.limit != limit || !s.client.SameSession(next) {
 			t.Fatal("obsolete session retained or limit changed")
 		}
 		if (len(s.viewers) > 0) != active {

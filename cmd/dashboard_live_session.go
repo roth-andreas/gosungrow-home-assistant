@@ -17,6 +17,7 @@ type liveResult struct {
 	err    error
 }
 type liveSession struct {
+	activation              *cloud.LiveActivation
 	lastDiagnostic          string
 	decisions               [5]string
 	rejected                error
@@ -119,6 +120,7 @@ func (s *liveSession) demand(sig liveSignal) {
 	}
 	if len(s.viewers) == 0 {
 		s.pause = time.Time{}
+		s.activation = new(cloud.LiveActivation)
 		s.limit = sig.at.Add(30 * time.Minute)
 		s.viewers = map[string]time.Time{}
 	}
@@ -155,7 +157,11 @@ func (s *liveSession) fail(now time.Time, err error) {
 }
 func (s *liveSession) launch(parent context.Context, now time.Time) {
 	old, client, device := s.current, s.client, s.binding.device
-	deadline := now.Add(60 * time.Second)
+	activation := s.activation
+	deadline := now.Add(time.Minute)
+	if old.stream == nil {
+		deadline = deadline.Add(3 * time.Minute)
+	}
 	if deadline.After(s.limit) {
 		deadline = s.limit
 	}
@@ -179,6 +185,11 @@ func (s *liveSession) launch(parent context.Context, now time.Time) {
 			r.source, r.err = client.Prepare(ctx, device, func(live, second, sw string) {
 				log.Printf("Dashboard live target=%s gateway=%s stage=support reason=flags is_support_live_data=%s is_support_second_level=%s second_level_switch=%s", s.id, client.Gateway(), live, second, sw)
 			})
+			if r.err == nil && ctx.Err() == nil {
+				r.err = r.source.EnsureActive(ctx, activation, func(reason string) {
+					log.Printf("Dashboard live target=%s gateway=%s stage=activation reason=%s", s.id, client.Gateway(), reason)
+				})
+			}
 			if r.err == nil && ctx.Err() == nil {
 				r.lease, r.err = r.source.Subscribe(ctx, nil, report)
 			}

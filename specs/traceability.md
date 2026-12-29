@@ -254,3 +254,5 @@ Status: approved specification scope. Verification below is planned, not evidenc
 | REQ-LIVE-012–017, REQ-LIVE-019, REQ-LIVE-054, REQ-API-042, REQ-API-044, REQ-XCUT-026 | Regional session reuse, broker selection and diagnostics in iSolarCloud and the dashboard live runtime. Synthetic API, transport, recovery and redaction tests under REQ-ACC-221, REQ-ACC-225 and REQ-ACC-259–266. |
 
 REQ-ACC-267, REQ-ACC-268 and REQ-ACC-269 cover REQ-CARD-022, REQ-CARD-003, REQ-CARD-006, REQ-CARD-007, REQ-CARD-024 and REQ-DASH-010 via tools/test_energy_summary_card.mjs and manual responsive Home Assistant verification.
+
+REQ-LIVE-062, REQ-API-040 and REQ-ACC-270: `iSolarCloud/live_activation.go`, `iSolarCloud/live_api.go`, `iSolarCloud/api/live.go`, `iSolarCloud/api/web.go` and `cmd/dashboard_live_session.go`, covered by `iSolarCloud/live_test.go` and `cmd/dashboard_live_test.go`.

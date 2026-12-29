@@ -24,8 +24,8 @@ Scope: Temporary enhanced energy flow presentation in demand-driven sessions
 
 - **REQ-LIVE-011** — Only uniquely discovered type 14 devices with usable plant ID, device key, serial, UUID and device code belonging to the target qualify. Missing or conflicting evidence MUST exclude only that target.
 - **REQ-LIVE-012** — Reuse the active authenticated REST session, including its actual gateway, token and app key, for any of the six gateways in REQ-ADDON-013. Require no separate region setting or login. Never change gateway to obtain live support.
-- **REQ-LIVE-013** — On first eligible demand check support, obtain point metadata, obtain broker configuration, then request the subscription under REQ-API-040–044. Recheck demand before each operation and after awaits. Use the same sequence, MQTT protocol, packet decoding and point mapping for all six gateways.
-- **REQ-LIVE-014** — Require affirmative value 1 for both `is_support_live_data` and `is_support_second_level`. Numeric 1 and string "1" qualify. Log the two support flags and `second_level_switch` once per successful support response under REQ-XCUT-026 as 1, 0, missing (including null) or other. Treat `second_level_switch` as diagnostic only. Neither switch field (`second_level_switch` or `is_support_second_switch_set`) may block metadata lookup or subscription. Never enable a disabled switch or alter equipment settings. Apply these checks independently of region.
+- **REQ-LIVE-013** — On first eligible demand check support, obtain point metadata, obtain broker configuration, ensure temporary activation under REQ-LIVE-062, then request the subscription under REQ-API-040–044. Recheck demand before each operation and after awaits. Use the same sequence, MQTT protocol, packet decoding and point mapping for all six gateways.
+- **REQ-LIVE-014** — Require affirmative value 1 for both `is_support_live_data` and `is_support_second_level`. Numeric 1 and string "1" qualify. Log the two support flags and `second_level_switch` once per successful support response under REQ-XCUT-026 as 1, 0, missing (including null) or other. Only explicit numeric or string zero for `second_level_switch` triggers REQ-LIVE-062. Other values preserve normal setup. Ignore `is_support_second_switch_set`. Never alter equipment settings or switch off live data. Apply these checks independently of region.
 - **REQ-LIVE-015** — A negative or missing required support flag or explicit access denial MUST leave the standard view intact. Suppress further attempts for that target until regular rediscovery or process restart and require demand then. A transport failure is not negative capability evidence. Neither the region nor a rejected broker address alone establishes negative device capability.
 
 ## Sungrow transport
@@ -83,6 +83,7 @@ Scope: Temporary enhanced energy flow presentation in demand-driven sessions
 
 ## Recovery
 
+- **REQ-LIVE-062** — Automatically check closed devices on eligible demand only, before initial subscription, never during renewal. Use REQ-API-040 plant checks. If fully open, continue. If pending, only observe. If closed and idle, allow one plant-wide temporary activation attempt per continuous demand session, shared across viewers and retained across retries and session replacement. No repeat switch on failure. Poll counts at two-second intervals for up to three minutes until fully open. Abort on cancellation, invalid evidence, timeout or denial, retaining standard readings and bounded activation diagnostics under REQ-XCUT-026. Respect REQ-LIVE-008–010 and REQ-LIVE-015. Never actively deactivate.
 - **REQ-LIVE-050** — For transient setup, connection or subscription failures retry after sequential delays 15, 30, 60, 120, then 300 seconds repeatedly. Never retry without demand. REQ-LIVE-014–015 take precedence.
 - **REQ-LIVE-051** — Reset retry delay only on a fresh accepted reading. Repeated viewer signals MUST NOT restart backoff or create additional retries.
 - **REQ-LIVE-052** — Start the 45-second no-data watchdog when subscribed. On timeout, disconnect or invalidated subscription restore the regular display and recover with the same bounded schedule. A single invalid packet alone is not a disconnect.
@@ -107,4 +108,4 @@ Scope: Temporary enhanced energy flow presentation in demand-driven sessions
 - Starting a cloud lease just because the feature is enabled or a managed dashboard exists.
 - Using a viewer identifier as authorization, extending a session without fresh demand or silently restarting after the continuous-use limit.
 - Routing temporary data into normal MQTT sensor topics, Recorder, discovery, configuration or dashboards for other targets.
-- Sending broker credentials to a browser, changing device switches or relying on a server cancellation operation.
+- Sending broker credentials to a browser, changing device switches outside REQ-LIVE-062 or relying on a server cancellation operation.

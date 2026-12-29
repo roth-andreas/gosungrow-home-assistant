@@ -174,6 +174,9 @@ func testLiveGateway(t *testing.T, gateway, field, want string, denied bool) {
 	if err != nil {
 		t.Fatal(i, err)
 	}
+	if src.closed != (want == "0") {
+		t.Fatal("wrong activation decision")
+	}
 	if src.broker != "wss://api.isolarcloud.eu:18886/mqtt" {
 		t.Fatal("shared broker not selected")
 	}
@@ -361,5 +364,89 @@ func TestLiveIndependentInventory(t *testing.T) {
 		if got := verify(tc[0], tc[1]); got.PV || got.Grid || got.SOC || got.Battery || got.Reason == "" {
 			t.Fatal(got)
 		}
+	}
+}
+
+func TestLiveActivation(t *testing.T) {
+	const (
+		support  = `{"is_support_live_data":1,"live_data_remote_control_status":"1"}`
+		allowed  = `{"overFlag":"0"}`
+		closed   = `{"secondCount":1,"opened":0,"closed":"1","operationCount":0,"noSecondCount":0}`
+		pending  = `{"secondCount":"1","opened":0,"closed":0,"operationCount":1,"noSecondCount":0}`
+		open     = `{"secondCount":1,"opened":"1","closed":0,"operationCount":0,"noSecondCount":0}`
+		accepted = `{"code":"1"}`
+	)
+	for _, tc := range []struct {
+		name           string
+		replies        []string
+		wantSwitch, ok bool
+	}{
+		{"closed", []string{support, allowed, closed, accepted, pending, open}, true, true},
+		{"already_open", []string{support, allowed, open}, false, true},
+		{"pending", []string{support, allowed, pending, open}, false, true},
+		{"remote_disabled", []string{`{"is_support_live_data":1,"live_data_remote_control_status":0}`}, false, false},
+		{"restricted", []string{support, `{"overFlag":1}`}, false, false},
+		{"bad_counts", []string{support, allowed, `{"secondCount":1,"opened":1,"closed":1,"operationCount":0,"noSecondCount":0}`}, false, false},
+		{"denied", []string{support, allowed, closed, `{"code":6}`}, true, false},
+		{"cancel", []string{support, allowed, closed, accepted}, true, false},
+		{"timeout", []string{support, allowed, pending}, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sg := NewSunGro("https://gateway.isolarcloud.eu", t.TempDir())
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			calls, switches := 0, 0
+			replies := tc.replies
+			sg.ApiRoot = sg.ApiRoot.WithTransport(liveTransport(func(r *http.Request) (*http.Response, error) {
+				if calls >= len(replies) {
+					t.Fatal("unexpected call", r.URL.Path)
+				}
+				path := "/v1/devService/secondLevelData/getVariousCount"
+				switch calls {
+				case 0:
+					path = "/v1/commonService/checkSnSecondLevel"
+				case 1:
+					path = "/v1/devService/secondLevelData/getOverTimeFlagByuuidsOrPsId"
+				case 3:
+					if tc.wantSwitch {
+						path = "/v1/devService/secondLevelData/switchLiveData"
+						switches++
+					}
+				}
+				if r.Method != "POST" || r.URL.Path != path || r.Header.Get("x-random-secret-key") == "" {
+					t.Fatal(r.URL.Path)
+				}
+				body := `{"result_code":"1","result_msg":"success","req_serial_num":"fixture","result_data":` + replies[calls] + "}"
+				calls++
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+			}))
+			sg.NeedLogin = false
+			sg.Auth.Response.ResultData.Token = valueTypes.SetStringValue("test")
+			sg.Auth.Request.RequestCommon.Appkey = "fixture-key"
+			source := LiveSource{closed: true, device: LiveDevice{Plant: "plant_001"}, client: sg.LiveClient(nil)}
+			session := new(LiveActivation)
+			run := func() error {
+				return source.activate(ctx, session, func(string) {}, func(ctx context.Context) error {
+					if tc.name == "cancel" {
+						cancel()
+					}
+					if tc.name == "timeout" {
+						return context.DeadlineExceeded
+					}
+					return ctx.Err()
+				})
+			}
+			err := run()
+			if (err == nil) != tc.ok || calls != len(replies) || (switches == 1) != tc.wantSwitch {
+				t.Fatalf("calls=%d switches=%d err=%v", calls, switches, err)
+			}
+			if tc.name == "denied" {
+				calls = 0
+				replies = []string{support, allowed, closed}
+				if run() == nil || calls != 3 || switches != 1 {
+					t.Fatal("repeat activation")
+				}
+			}
+		})
 	}
 }

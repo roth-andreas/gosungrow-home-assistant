@@ -85,6 +85,10 @@ func LiveFailureDetails(err error) (string, string) {
 }
 
 type liveRequest struct {
+	Plant      string    `json:"ps_id,omitempty"`
+	PlantLevel string    `json:"is_ps_level,omitempty"`
+	UUIDs      *[]string `json:"uuid_list,omitempty"`
+	Operation  string    `json:"operation_type,omitempty"`
 	api.RequestCommon
 	Service    string `json:"service,omitempty"`
 	UUID       string `json:"uuid,omitempty"`
@@ -135,6 +139,7 @@ type liveConfig struct {
 	Key      string   `json:"mqtt_rsa_public_key"`
 }
 type LiveSource struct {
+	closed                     bool
 	client                     LiveClient
 	device                     LiveDevice
 	points                     map[int]bool
@@ -178,7 +183,7 @@ func (c LiveClient) Prepare(ctx context.Context, d LiveDevice, report func(live,
 	if err := c.call(ctx, "getSecondDataPoint", "metadata", req, &meta); err != nil {
 		return nil, err
 	}
-	source := &LiveSource{client: c, device: d, points: liveMetadata(meta.Points)}
+	source := &LiveSource{closed: liveFlag(support.Switch) == "0", client: c, device: d, points: liveMetadata(meta.Points)}
 	if len(source.points) == 0 {
 		return nil, liveFailure{"metadata", "no_compatible_points", ErrLiveUnsupported}
 	}

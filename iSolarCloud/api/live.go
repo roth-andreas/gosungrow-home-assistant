@@ -21,7 +21,13 @@ type liveEndpoint struct {
 
 func (e liveEndpoint) GetArea() AreaName     { return "AppService" }
 func (e liveEndpoint) GetName() EndPointName { return e.name }
-func (e liveEndpoint) GetUrl() EndPointUrl   { return SetUrl("/v1/commonService/" + e.name.String()) }
+func (e liveEndpoint) GetUrl() EndPointUrl {
+	switch e.name {
+	case "getOverTimeFlagByuuidsOrPsId", "getVariousCount", "switchLiveData":
+		return SetUrl("/v1/devService/secondLevelData/" + e.name.String())
+	}
+	return SetUrl("/v1/commonService/" + e.name.String())
+}
 func (e liveEndpoint) IsRequestValid() error { return nil }
 func (e liveEndpoint) RequestRef() any       { return e.request }
 
