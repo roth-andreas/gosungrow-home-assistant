@@ -118,6 +118,7 @@ type CmdMqtt struct {
 	currentSyncEndpoint string
 	plantTopologies     map[string]iSolarCloud.PlantTopology
 	plantInventories    map[string]iSolarCloud.PlantInventory
+	liveProof           map[string]iSolarCloud.LiveInventoryProof
 	treeDiscovery       iSolarCloud.PlantTreeDiscovery
 	deniedTreeParents   map[string]bool
 	rediscoveryPending  bool
@@ -518,6 +519,8 @@ func (c *CmdMqtt) Cron() error {
 	c.currentSyncEndpoint = "authentication"
 	c.Error = c.syncAttempt(c.Client.IsNewDay())
 	if c.Error != nil {
+		// Recoverable failures may return nil to the scheduler. Never reuse partial evidence.
+		c.liveProof = nil
 		if c.isTokenInvalidError(c.Error) {
 			cmds.Api.SunGrow.RequireAuthentication()
 		}
@@ -614,6 +617,9 @@ func (c *CmdMqtt) rediscover() error {
 }
 
 func (c *CmdMqtt) collectAndPublish(newDay bool) error {
+	if c.liveProof != nil {
+		c.liveProof = make(map[string]iSolarCloud.LiveInventoryProof)
+	}
 	c.collectionAttempt++
 	capture := &normalizedSourceCapture{}
 	if c.log.IsDebug() {
@@ -666,6 +672,10 @@ func (c *CmdMqtt) collectAndPublishBatch(batch mqttEndpointBatch, newDay bool, c
 		switch result.EndPointName.String() {
 		case "queryDeviceList":
 			id := queryDeviceList.Assert(result.Response.Data.EndPoint).Request.PsId.String()
+			if c.liveProof != nil && len(batch.Args) == 0 && c.treeDiscovery.Denied(id) {
+				rows := queryDeviceList.AssertResultData(result.Response.Data.EndPoint).PageList
+				c.liveProof[id] = iSolarCloud.VerifyLiveInventory(id, c.plantInventories[id], c.Client.SungrowDevices, rows)
+			}
 			details := data.Results["getPsDetail/"+id].Response.Data
 			if err := c.publishPlantSnapshot(&result.Response.Data, id, details, newDay); err != nil {
 				return err

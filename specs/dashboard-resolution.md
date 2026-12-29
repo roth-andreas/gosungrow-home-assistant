@@ -91,7 +91,7 @@ The ordered aliases below are normative; tokens are alternatives within `/` grou
 
 ## Temporary dashboard live data
 
-- **REQ-RES-024** — Apply REQ-RES-023 before temporary presentation. Keep rankings, verified scope, eligibility, units and direction intact. Allow a live value only for a comparable automatic source with the same target and meaning. Never substitute one device for an incomplete plant total.
+- **REQ-RES-024** — Apply REQ-RES-023 before temporary presentation. Keep rankings, verified scope, eligibility, units and direction intact. Allow a live value only for a comparable automatic source with the same target and meaning. Apply REQ-DATA-032 independently per metric, including automatic pinned defaults. Never substitute one device for an incomplete plant total.
 
 ## Prohibited behavior
 

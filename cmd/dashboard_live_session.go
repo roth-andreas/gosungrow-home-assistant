@@ -17,6 +17,7 @@ type liveResult struct {
 }
 type liveSession struct {
 	lastDiagnostic          string
+	decisions               [4]string
 	rejected                error
 	id                      string
 	owner                   *dashboardLive
@@ -79,6 +80,7 @@ func (s *liveSession) stop(status string) {
 		go func() { defer s.owner.workers.Done(); stream.Close() }()
 	}
 	s.current = liveResult{}
+	s.decisions = [4]string{}
 	s.data = nil
 	s.watch = time.Time{}
 	s.rejected = nil
@@ -297,17 +299,48 @@ func (s *liveSession) accept(snap cloud.LiveSnapshot, now time.Time) {
 	}
 	p := snap.Points
 	m := map[string]float64{}
-	if v, ok := p[13003]; ok && (s.binding.dc || s.binding.scope.pv) {
-		m["pv_power"] = v / 1000
-	}
-	if v, ok := p[13141]; ok && (s.binding.plant || s.binding.scope.soc) {
-		m["battery_soc"] = v
-	}
-	for name, ids := range map[string][2]int{"grid_power": {13149, 13121}, "battery_power": {13150, 13126}} {
-		a, aok := p[ids[0]]
-		b, bok := p[ids[1]]
-		if aok && bok && (s.binding.plant || name == "grid_power" && s.binding.scope.grid || name == "battery_power" && s.binding.scope.battery) {
-			m[name] = a/1000 - b/1000
+	b := s.binding
+	for i, metric := range []struct {
+		name                          string
+		positive, negative            int
+		device, topology, alternative bool
+	}{
+		{"pv_power", 13003, 0, b.scope.pv, b.dc, b.proof.PV},
+		{"battery_soc", 13141, 0, b.scope.soc, b.plant, b.proof.SOC},
+		{"grid_power", 13149, 13121, b.scope.grid, b.plant, b.proof.Grid},
+		{"battery_power", 13150, 13126, b.scope.battery, b.plant, b.proof.Battery},
+	} {
+		v, ok := p[metric.positive]
+		if metric.negative != 0 {
+			other, present := p[metric.negative]
+			ok = ok && present
+			v -= other
+		}
+		reason := b.proof.Reason
+		eligible := metric.device || metric.topology || metric.alternative
+		switch {
+		case !ok:
+			reason = "missing_live_inputs"
+		case metric.device:
+			reason = "device_scope"
+		case metric.topology:
+			reason = "topology_verified"
+		case metric.alternative:
+			reason = "inventory_verified"
+		case reason == "inventory_verified":
+			reason = "missing_query_points"
+		case reason == "":
+			reason = "coverage_unverified"
+		}
+		if s.decisions[i] != reason {
+			log.Printf("Dashboard live target=%s gateway=%s stage=source metric=%s eligible=%t reason=%s", s.id, s.client.Gateway(), metric.name, ok && eligible, reason)
+			s.decisions[i] = reason
+		}
+		if ok && eligible {
+			if metric.name != "battery_soc" {
+				v /= 1000
+			}
+			m[metric.name] = v
 		}
 	}
 	if len(m) == 0 {

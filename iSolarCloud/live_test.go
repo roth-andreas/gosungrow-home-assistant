@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/roth-andreas/gosungrow-home-assistant/iSolarCloud/AppService/getDeviceList"
+	"github.com/roth-andreas/gosungrow-home-assistant/iSolarCloud/AppService/queryDeviceList"
 	"github.com/roth-andreas/gosungrow-home-assistant/iSolarCloud/api"
 	"github.com/roth-andreas/gosungrow-home-assistant/iSolarCloud/api/GoStruct/valueTypes"
 )
@@ -326,6 +328,38 @@ func TestLiveDenialDiagnostics(t *testing.T) {
 		stage, reason := LiveFailureDetails(err)
 		if !errors.Is(err, ErrLiveUnsupported) || stage != "support" || reason != "access_denied" || count != 1 || sg.NeedLogin || sg.Error != nil {
 			t.Fatal("denial changed session or missing diagnosis")
+		}
+	}
+}
+
+func TestLiveIndependentInventory(t *testing.T) {
+	const hybrid = `{"ps_id":"p_1","ps_key":"k_1","device_type":14,"point_data":[{"point_id":13003},{"point_id":"p13141"},{"point_id":13149},{"point_id":13121},{"point_id":13150},{"point_id":13126}]}`
+	const adapter = `{"ps_id":"p_1","ps_key":"k_2","device_type":22}`
+	both := hybrid + "," + adapter
+	verify := func(discovery, query string) LiveInventoryProof {
+		t.Helper()
+		var devices getDeviceList.Devices
+		var rows []queryDeviceList.Device
+		if err := json.Unmarshal([]byte("["+discovery+"]"), &devices); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal([]byte("["+query+"]"), &rows); err != nil {
+			t.Fatal(err)
+		}
+		return VerifyLiveInventory("p_1", BuildPlantInventories(devices, nil)["p_1"], devices, rows)
+	}
+	for _, raw := range []string{hybrid, both} {
+		if got := verify(raw, raw); !got.PV || !got.Grid || !got.Battery || !got.SOC {
+			t.Fatalf("%+v", got)
+		}
+	}
+	if got := verify(both, strings.Replace(both, "13149", "13007", 1)); got.Grid || !got.PV || !got.Battery || !got.SOC {
+		t.Fatal(got)
+	}
+	multi := strings.Replace(both, ":22", ":14", 1)
+	for _, tc := range [][2]string{{both, hybrid}, {hybrid, both}, {both, hybrid + "," + hybrid}, {multi, multi}, {hybrid + "," + hybrid, hybrid}, {both, strings.Replace(both, "p_1", "p_2", 1)}, {both, strings.Replace(both, "k_1", "k_3", 1)}, {both, ""}} {
+		if got := verify(tc[0], tc[1]); got.PV || got.Grid || got.SOC || got.Battery || got.Reason == "" {
+			t.Fatal(got)
 		}
 	}
 }

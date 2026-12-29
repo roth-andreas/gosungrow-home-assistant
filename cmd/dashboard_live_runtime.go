@@ -16,6 +16,7 @@ type liveBinding struct {
 	dc     bool
 	plant  bool
 	scope  liveScope
+	proof  cloud.LiveInventoryProof
 }
 type liveRegistry struct {
 	client    cloud.LiveClient
@@ -52,7 +53,9 @@ func (l *dashboardLive) syncCycle(c *CmdMqtt) error {
 		l.invalid = false
 	}
 	l.Unlock()
+	c.liveProof = make(map[string]cloud.LiveInventoryProof)
 	err := c.Cron()
+	defer func() { c.liveProof = nil }()
 	reg := liveRegistry{client: cmds.Api.SunGrow.LiveClient((&cloudDenialLog{command: "mqtt run", operation: cloudLiveCollection}).report), devices: map[string]liveBinding{}, discovery: c.dashboardDiscovery}
 	seen := map[string]bool{}
 	for _, d := range c.Client.SungrowDevices {
@@ -66,7 +69,16 @@ func (l *dashboardLive) syncCycle(c *CmdMqtt) error {
 		if plant == "" || key == "" || d.DeviceType.Value() != 14 || d.Sn.String() == "" || d.UUID.Value() <= 0 || d.DeviceCode.Value() <= 0 {
 			continue
 		}
-		reg.devices[id] = liveBinding{device: cloud.LiveDevice{Plant: plant, Key: key, Serial: d.Sn.String(), UUID: strconv.FormatInt(d.UUID.Value(), 10), Code: d.DeviceCode.Value()}, plant: cloud.LivePlantCoverage(c.plantTopologies[plant], c.plantInventories[plant], key), dc: cloud.LivePlantDC(c.plantTopologies[plant], c.plantInventories[plant], key)}
+		var proof cloud.LiveInventoryProof
+		if c.treeDiscovery.Denied(plant) && !c.plantTopologies[plant].Complete {
+			proof = c.liveProof[plant]
+			if err != nil || c.liveProof == nil {
+				proof = cloud.LiveInventoryProof{Reason: "sync_failed"}
+			} else if proof.Reason == "" {
+				proof.Reason = "query_unavailable"
+			}
+		}
+		reg.devices[id] = liveBinding{proof: proof, device: cloud.LiveDevice{Plant: plant, Key: key, Serial: d.Sn.String(), UUID: strconv.FormatInt(d.UUID.Value(), 10), Code: d.DeviceCode.Value()}, plant: cloud.LivePlantCoverage(c.plantTopologies[plant], c.plantInventories[plant], key), dc: cloud.LivePlantDC(c.plantTopologies[plant], c.plantInventories[plant], key)}
 	}
 	l.Lock()
 	if !l.registry.client.SameSession(reg.client) {

@@ -203,7 +203,7 @@ Scope: Cross-subsystem executable examples
 - **REQ-ACC-244** — Browse historical diagrams during reception. Verify unchanged HA/Recorder requests, daily values, buckets and totals.
 - **REQ-ACC-245** — Pin a manual source, then make it unavailable. Verify no substitution, hidden warning or persisted source edit.
 - **REQ-ACC-246** — Verify live SOC uses the p13141 policy. Keep every directed route on regular sources. Omit live household load. Verify standard household display, no AC balance substitution and no formula mixing REST and live operands.
-- **REQ-ACC-247** — Provide incomplete or multiple producers. Verify no single-device plant total. Verify eligible sole-producer DC coverage separately.
+- **REQ-ACC-247** — Provide incomplete or multiple producers. Verify no single-device plant total. Verify eligible sole-producer DC coverage separately. For a denied tree test matching inventories with a single hybrid with and without WiNet-S, missing point pairs, mismatches, duplicates, additional inverters, failed sync, restored topology and loss of evidence. Verify independent partial transport, pinned defaults, manual protection, bounded redacted decision changes and unchanged recorder and regular aggregation.
 - **REQ-ACC-248** — Mix eligible and ineligible values. Verify partial status, clear attribution, measurement time, correct grid and battery signs and unchanged HA more-info target.
 - **REQ-ACC-249** — Use native mode or unavailable resources. Verify normal dashboard use and no live demand.
 - **REQ-ACC-250** — Verify admin delivery and a non-admin standard view without live requests on develop. Test broker topic ACLs. Deny a different target or channel operation. Verify no disclosure or privilege expansion and normal standard view.

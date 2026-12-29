@@ -6,6 +6,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/roth-andreas/gosungrow-home-assistant/iSolarCloud/AppService/getDeviceList"
+	"github.com/roth-andreas/gosungrow-home-assistant/iSolarCloud/AppService/queryDeviceList"
 )
 
 type LiveSnapshot struct {
@@ -176,4 +179,59 @@ func LivePlantDC(top PlantTopology, inv PlantInventory, key string) bool {
 		}
 	}
 	return false
+}
+
+// LiveInventoryProof contains no telemetry. It expires with the collection attempt.
+type LiveInventoryProof struct {
+	Reason                 string
+	PV, Grid, Battery, SOC bool
+}
+
+// VerifyLiveInventory compares independent plant-wide observations without
+// inferring parentage or promoting a selected-device query to a plant total.
+func VerifyLiveInventory(plant string, inv PlantInventory, discovered getDeviceList.Devices, rows []queryDeviceList.Device) LiveInventoryProof {
+	reject := func(reason string) LiveInventoryProof { return LiveInventoryProof{Reason: reason} }
+	if plant == "" || !inv.Available || inv.Conflict || len(inv.Devices) == 0 {
+		return reject("inventory_unverified")
+	}
+	seen := map[string]bool{}
+	for _, d := range discovered {
+		if d.PsId.String() == "" {
+			return reject("missing_plant")
+		}
+		if d.PsId.String() != plant {
+			continue
+		}
+		key := d.PsKey.String()
+		if key == "" || seen[key] || inv.Devices[key].DeviceType != d.DeviceType.Value() {
+			return reject("discovery_conflict")
+		}
+		seen[key] = true
+	}
+	if len(seen) != len(inv.Devices) || len(rows) != len(seen) {
+		return reject("inventory_incomplete")
+	}
+	points := map[string]bool{}
+	hybrid := false
+	for _, d := range rows {
+		key, kind := d.PsKey.String(), d.DeviceType.Value()
+		if d.PsId.String() != plant || !seen[key] || inv.Devices[key].DeviceType != kind {
+			return reject("query_conflict")
+		}
+		delete(seen, key)
+		if kind == 22 {
+			continue
+		}
+		if kind != 14 || hybrid {
+			return reject("additional_device")
+		}
+		hybrid = true
+		for _, p := range d.PointData {
+			points[strings.TrimPrefix(p.PointId.String(), "p")] = true
+		}
+	}
+	if !hybrid {
+		return reject("missing_hybrid")
+	}
+	return LiveInventoryProof{Reason: "inventory_verified", PV: points["13003"], SOC: points["13141"], Grid: points["13149"] && points["13121"], Battery: points["13150"] && points["13126"]}
 }

@@ -151,3 +151,53 @@ func TestLiveSafeFallbackLog(t *testing.T) {
 		t.Fatal("transient failure suppressed the device or invalidated REST")
 	}
 }
+
+func TestLiveProofDecisions(t *testing.T) {
+	var buf bytes.Buffer
+	prior := log.Writer()
+	log.SetOutput(&buf)
+	defer log.SetOutput(prior)
+	s := liveSession{binding: liveBinding{device: cloud.LiveDevice{Key: "private"}, proof: cloud.LiveInventoryProof{PV: true, Grid: true, Reason: "inventory_verified"}}}
+	now := time.Now()
+	points := map[int]float64{13003: 123456, 13141: 80, 13121: 1}
+	for i := 0; i < 3; i++ {
+		now = now.Add(time.Second)
+		s.accept(cloud.LiveSnapshot{Measured: now, Points: points}, now)
+		if len(s.data["metrics"].(map[string]float64)) != 1 || s.status != "partial" {
+			t.Fatal(s.data)
+		}
+	}
+	points[13149] = 0
+	now = now.Add(time.Second)
+	s.accept(cloud.LiveSnapshot{Measured: now, Points: points}, now)
+	if s.data["metrics"].(map[string]float64)["grid_power"] != -0.001 || strings.Count(buf.String(), "metric=") != 5 || strings.Contains(buf.String(), "private") || strings.Contains(buf.String(), "123.456") || !strings.Contains(buf.String(), "missing_query_points") {
+		t.Fatal(buf.String())
+	}
+	b := s.binding
+	b.proof = cloud.LiveInventoryProof{Reason: "sync_failed"}
+	s.bind(liveRegistry{}, b)
+	if s.data != nil {
+		t.Fatal("obsolete evidence")
+	}
+	now = now.Add(time.Second)
+	s.accept(cloud.LiveSnapshot{Measured: now, Points: points}, now)
+	if s.data != nil || !strings.Contains(buf.String(), "sync_failed") {
+		t.Fatal(buf.String())
+	}
+	b.proof = cloud.LiveInventoryProof{}
+	b.plant = true
+	s.bind(liveRegistry{}, b)
+	s.accept(cloud.LiveSnapshot{Measured: now, Points: points}, now)
+	if s.data == nil || !strings.Contains(buf.String(), "topology_verified") {
+		t.Fatal(buf.String())
+	}
+}
+
+func TestLiveRecoverableSyncDropsProof(t *testing.T) {
+	f := newMQTTRecoveryFixture(t)
+	f.dnsDown = true
+	f.command.liveProof = map[string]cloud.LiveInventoryProof{"test": {PV: true}}
+	if err := f.command.Cron(); err != nil || f.command.liveProof != nil {
+		t.Fatalf("recoverable sync retained evidence: %v", err)
+	}
+}
