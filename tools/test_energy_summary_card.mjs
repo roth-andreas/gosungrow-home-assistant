@@ -1214,3 +1214,36 @@ test("admin demand is visible, shared, transient and respects the restart barrie
   assert.equal(Object.keys(events).length,0); assert.equal(c._live,null);
   c.disconnectedCallback();
 });
+
+test("individual power formatting preserves precision until display", () => {
+  const card = new FlowCard();
+  card._locale = () => "de-DE";
+  for (const [value, expected] of [[0, "0 W"], [-0.0001, "0 W"], [-0.0525, "-53 W"],
+    [0.163, "163 W"], [0.9996, "1.000 W"], [1, "1,00 kW"], [-1, "-1,00 kW"]]) {
+    assert.equal(card._formatNumber(value, "kW"), expected);
+  }
+  assert.equal(card._formatNumber(1250, "W"), "1,25 kW");
+  assert.equal(card._formatNumber(0.25, "kWh"), "0,25 kWh");
+  assert.equal(card._formatNumber(27, "%"), "27 %");
+});
+
+test("flow uses container width and keeps strokes and moving dots outside rings", () => {
+  const card = new FlowCard();
+  assert.equal(card.getGridOptions().rows, "auto");
+  for (const width of [360, 699, 700, 940]) {
+    card.getBoundingClientRect = () => ({ width });
+    assert.equal(card._isCompact(), width < 700);
+    const layout = card._layout(card._isCompact());
+    for (const [key, edge] of Object.entries(layout.edges)) {
+      const html = card._renderEdge(key, edge, { numericValue: 6 }, layout);
+      const paths = [...html.matchAll(/(?:d|path)="M([\d.]+) ([\d.]+) L([\d.]+) ([\d.]+)"/g)];
+      assert.ok(paths.length >= 3);
+      for (const [match, x, y, u, v] of paths) {
+        const a = layout.nodes[edge.from], b = layout.nodes[edge.to];
+        const clearance = layout.radius + (match.startsWith("path") ? 9.54 : 5.3);
+        assert.ok(Math.hypot(x - a.x, y - a.y) >= clearance);
+        assert.ok(Math.hypot(u - b.x, v - b.y) >= clearance);
+      }
+    }
+  }
+});

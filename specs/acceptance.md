@@ -209,6 +209,8 @@ Scope: Cross-subsystem executable examples
 - **REQ-ACC-250** — Verify admin delivery and a non-admin standard view without live requests on develop. Test broker topic ACLs. Deny a different target or channel operation. Verify no disclosure or privilege expansion and normal standard view.
 - **REQ-ACC-251** — Switch en/de/sv/es. Verify status, time, pause and restart labels and accessible text.
 - **REQ-ACC-252** — Test compact and wide layouts with changing status. Verify no overlap, layout shifts or color-only cues.
+- **REQ-ACC-267** — Verify standard and live power displays for 0, −0.0001, −0.0525, 0.163, 0.9996 kW (0, 0, −53, 163, 1000 W), ±1 kW and larger, W inputs, missing readings and unchanged activity, kWh and SOC.
+- **REQ-ACC-268** — Check one to three columns, sidebar and zoom changes, 699/700 px card widths, all active paths, battery labels, status transitions, both themes and en/de/sv/es. Verify rounded endpoints outside node interiors, clear labels and crossings and non-overlapping section headings after resize.
 - **REQ-ACC-253** — Keep a wall tablet and second viewer active. At 30 minutes verify pause, cleanup and disabled restart even after reconnects or heartbeats.
 - **REQ-ACC-254** — Block restart for five minutes. Verify ongoing visibility alone cannot restart. Verify explicit restart and deliberate reopening separately after the pause.
 

@@ -109,6 +109,10 @@ The `gosungrow_live_data` option defaults to true. Use a trusted MQTT broker wit
 - Original GoSungrow reverse engineering and codebase: MickMake
 - Home Assistant app packaging and maintenance in this repository: [Andreas Roth](https://github.com/roth-andreas)
 
+## Dashboard power display
+
+Live Flow uses two of three available columns alongside Today and fills the available width on smaller screens. GoSungrow displays individual power readings below 1 kW in whole watts in both standard and live mode. Home Assistant sensor units, native charts, history and energy totals stay unchanged.
+
 ## Battery power in Live Flow
 
 The reading beside the battery icon is captioned **Battery power**. For automatic values calculated from directional flows, positive means net discharge and negative means net charge. The published legacy MQTT `battery_power` sensor uses the opposite sign. A manually selected battery sensor keeps its own value and sign.

@@ -114,8 +114,24 @@ class GoSungrowLiveChannel {
   }
 }
 
+function goSungrowPower(value, unit, locale) {
+  if (!Number.isFinite(value) || !["W", "kW"].includes(unit)) return null;
+  const watts = unit === "W" ? value : value * 1000;
+  if (Math.abs(watts) < 1000) {
+    const rounded = Math.sign(watts) * Math.round(Math.abs(watts));
+    return new Intl.NumberFormat(locale).format(rounded || 0) + " W";
+  }
+  return new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(watts / 1000) + " kW";
+}
+
 class GoSungrowEnergyFlowCard extends HTMLElement {
   connectedCallback() {
+    if (typeof ResizeObserver !== "undefined") {
+      this._sizeObserver = new ResizeObserver(() => {
+        if (this._compact !== this._isCompact()) this._render();
+      });
+      this._sizeObserver.observe(this);
+    }
     this._openedAt = Date.now();
     this._visibility = () => this._syncLive();
     document.addEventListener("visibilitychange", this._visibility);
@@ -131,6 +147,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
 
   disconnectedCallback() {
     document.removeEventListener("visibilitychange", this._visibility);
+    this._sizeObserver?.disconnect();
     this._observer?.disconnect();
     this._visible = false;
     this._leaveLive();
@@ -268,9 +285,8 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
 
   getGridOptions() {
     return {
-      rows: 6,
+      rows: "auto",
       columns: "full",
-      min_rows: 5,
       min_columns: 6,
     };
   }
@@ -289,7 +305,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
     const nodes = live?.nodes ?? this._nodeDisplays(flows);
 
     const edgeMarkup = Object.entries(layout.edges)
-      .map(([key, edge]) => this._renderEdge(key, edge, flows[key]))
+      .map(([key, edge]) => this._renderEdge(key, edge, flows[key], layout))
       .join("");
 
     const edgeLabels = Object.entries(layout.edges)
@@ -444,6 +460,9 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
           text-anchor: middle;
         }
 
+        .compact .node-label { font-size: 19px; }
+        .compact .node-chip text { font-size: 20px; }
+
         .node-chip rect {
           stroke-width: 1;
           filter: drop-shadow(0 1px 3px rgba(0,0,0,0.18));
@@ -501,7 +520,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
         }
 
         .route-pill text {
-          font-size: 9px;
+          font-size: 11px;
           font-weight: 700;
           text-anchor: middle;
           dominant-baseline: middle;
@@ -583,7 +602,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
   }
 
   _isCompact() {
-    const width = Math.max(this.clientWidth || 0, this.getBoundingClientRect?.().width || 0, window.innerWidth || 0);
+    const width = this.getBoundingClientRect?.().width || this.clientWidth || window.innerWidth;
     return width > 0 && width < 700;
   }
 
@@ -594,14 +613,14 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
         height: 560,
         radius: 40,
         nodes: {
-          solar: { x: 350, y: 122, label: this._label("node_pv", "PV"), ringClass: "solar-ring", labelY: 182, powerChip: { x: 350, y: 40, className: "node-chip-solar" } },
-          grid: { x: 154, y: 286, label: this._label("node_grid", "Grid"), ringClass: "grid-ring", labelY: 350, powerChip: { x: 94, y: 286, className: "node-chip-grid" } },
-          home: { x: 546, y: 286, label: this._label("node_home", "Home"), ringClass: "home-ring", labelY: 350, powerChip: { x: 606, y: 286, className: "node-chip-home" } },
-          battery: { x: 350, y: 442, label: this._label("node_battery", "Battery"), ringClass: "battery-ring", labelY: 516, powerChip: { x: 180, y: 442, className: "node-chip-battery" }, socChip: { x: 350, y: 492, className: "node-chip-soc" } },
+          solar: { x: 350, y: 122, label: this._label("node_pv", "PV"), ringClass: "solar-ring", labelX: 218, labelY: 46, powerChip: { x: 350, y: 40, className: "node-chip-solar" } },
+          grid: { x: 154, y: 286, label: this._label("node_grid", "Grid"), ringClass: "grid-ring", labelY: 350, powerChip: { x: 102, y: 205, className: "node-chip-grid" } },
+          home: { x: 546, y: 286, label: this._label("node_home", "Home"), ringClass: "home-ring", labelY: 350, powerChip: { x: 598, y: 205, className: "node-chip-home" } },
+          battery: { x: 350, y: 442, label: this._label("node_battery", "Battery"), ringClass: "battery-ring", labelY: 538, powerChip: { x: 180, y: 442, className: "node-chip-battery" }, socChip: { x: 350, y: 500, className: "node-chip-soc" } },
         },
         edges: {
           pv_to_grid_power: {
-            path: "M323 145 Q264 195 182 263",
+            from: "solar", to: "grid",
             labelX: 272,
             labelY: 216,
             edgeClass: "edge-solar-grid",
@@ -609,7 +628,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
             dotDur: "4.6s",
           },
           pv_to_load_power: {
-            path: "M377 145 Q436 195 518 263",
+            from: "solar", to: "home",
             labelX: 428,
             labelY: 216,
             edgeClass: "edge-solar-home",
@@ -617,7 +636,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
             dotDur: "4.2s",
           },
           pv_to_battery_power: {
-            path: "M350 164 C350 236 350 306 350 396",
+            from: "solar", to: "battery",
             labelX: 350,
             labelY: 286,
             edgeClass: "edge-solar-battery",
@@ -626,7 +645,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
             hideLabelWhenNodeReflectsFlow: { node: "battery", sign: -1, opposite: "battery_to_load_power" },
           },
           grid_to_load_power: {
-            path: "M194 286 L506 286",
+            from: "grid", to: "home",
             labelX: 350,
             labelY: 258,
             edgeClass: "edge-grid-home",
@@ -634,7 +653,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
             dotDur: "4.4s",
           },
           battery_to_load_power: {
-            path: "M378 420 Q447 356 518 308",
+            from: "battery", to: "home",
             labelX: 454,
             labelY: 352,
             edgeClass: "edge-battery-home",
@@ -651,49 +670,49 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
       height: 340,
       radius: 38,
       nodes: {
-          solar: { x: 470, y: 74, label: this._label("node_pv", "PV"), ringClass: "solar-ring", labelY: 136, powerChip: { x: 470, y: 20, className: "node-chip-solar" } },
+          solar: { x: 470, y: 74, label: this._label("node_pv", "PV"), ringClass: "solar-ring", labelX: 390, labelY: 25, powerChip: { x: 470, y: 20, className: "node-chip-solar" } },
           grid: { x: 190, y: 164, label: this._label("node_grid", "Grid"), ringClass: "grid-ring", labelY: 226, powerChip: { x: 104, y: 164, className: "node-chip-grid" } },
           home: { x: 750, y: 164, label: this._label("node_home", "Home"), ringClass: "home-ring", labelY: 226, powerChip: { x: 836, y: 164, className: "node-chip-home" } },
           battery: { x: 470, y: 244, label: this._label("node_battery", "Battery"), ringClass: "battery-ring", labelY: 328, powerChip: { x: 315, y: 244, className: "node-chip-battery" }, socChip: { x: 470, y: 300, className: "node-chip-soc" } },
       },
       edges: {
         pv_to_grid_power: {
-          path: "M439 88 Q351 104 221 150",
+          from: "solar", to: "grid",
           labelX: 350,
-          labelY: 128,
+          labelY: 78,
           edgeClass: "edge-solar-grid",
           pillClass: "pill-solar-grid",
           dotDur: "4.6s",
         },
         pv_to_load_power: {
-          path: "M501 88 Q589 104 719 150",
+          from: "solar", to: "home",
           labelX: 590,
-          labelY: 128,
+          labelY: 78,
           edgeClass: "edge-solar-home",
           pillClass: "pill-solar-home",
           dotDur: "4.2s",
         },
         pv_to_battery_power: {
-          path: "M470 112 C470 150 470 190 470 226",
+          from: "solar", to: "battery",
           labelX: 470,
-          labelY: 160,
+          labelY: 137,
           edgeClass: "edge-solar-battery",
           pillClass: "pill-solar-battery",
           dotDur: "4.8s",
           hideLabelWhenNodeReflectsFlow: { node: "battery", sign: -1, opposite: "battery_to_load_power" },
         },
         grid_to_load_power: {
-          path: "M228 164 L712 164",
-          labelX: 470,
-          labelY: 168,
+          from: "grid", to: "home",
+          labelX: 338,
+          labelY: 164,
           edgeClass: "edge-grid-home",
           pillClass: "pill-grid-home",
           dotDur: "4.4s",
         },
         battery_to_load_power: {
-          path: "M501 231 Q610 190 719 178",
+          from: "battery", to: "home",
           labelX: 604,
-          labelY: 208,
+          labelY: 234,
           edgeClass: "edge-battery-home",
           pillClass: "pill-battery-home",
           dotDur: "4.9s",
@@ -792,7 +811,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
     }[status]);
   }
 
-  _renderEdge(key, edge, display) {
+  _renderEdge(key, edge, display, layout) {
     if (!display) return "";
     const magnitude = Math.abs(display.numericValue);
     const active = magnitude > 0.01;
@@ -800,12 +819,27 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
     const opacity = active ? 0.96 : 0;
     const color = this._edgeColor(edge.edgeClass);
 
+    const start = layout.nodes[edge.from];
+    const end = layout.nodes[edge.to];
+    const dx = end.x - start.x, dy = end.y - start.y;
+    const length = Math.hypot(dx, dy);
+    const path = inset => {
+      const t = (layout.radius + 2 + inset) / length;
+      return `M${start.x + dx*t} ${start.y + dy*t} L${end.x - dx*t} ${end.y - dy*t}`;
+    };
+    const stroke = path(Math.max(2, width / 2));
+    const dot = Math.max(4.5, width * 0.9);
+    const bridge = edge.from === "grid"
+      ? `<path d="${stroke}" stroke="var(--card-background-color, #1f1f1f)" stroke-width="${Math.max(4, width) + 6}"></path>`
+      : "";
+
     return `
-      <path class="edge-base" data-edge="${key}" d="${edge.path}"></path>
-      <path class="edge-active ${edge.edgeClass}" data-edge="${key}" d="${edge.path}" style="stroke-width:${width};opacity:${opacity};"></path>
+      ${bridge}
+      <path class="edge-base" data-edge="${key}" d="${stroke}"></path>
+      <path class="edge-active ${edge.edgeClass}" data-edge="${key}" d="${stroke}" style="stroke-width:${width};opacity:${opacity};"></path>
       <g class="edge-dot${active ? " active" : ""}" data-edge="${key}">
-        <circle r="${Math.max(4.5, width * 0.9)}" fill="${color}">
-          <animateMotion dur="${edge.dotDur || "4.5s"}" repeatCount="indefinite" rotate="auto" path="${edge.path}" keyPoints="0;1" keyTimes="0;1"></animateMotion>
+        <circle r="${dot}" fill="${color}">
+          <animateMotion dur="${edge.dotDur || "4.5s"}" repeatCount="indefinite" rotate="auto" path="${path(dot)}" keyPoints="0;1" keyTimes="0;1"></animateMotion>
         </circle>
       </g>
     `;
@@ -875,7 +909,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
         <circle class="node-ring ${node.ringClass}" cx="${node.x}" cy="${node.y}" r="${radius}"></circle>
         <circle class="node-fill" cx="${node.x}" cy="${node.y}" r="${radius - 2}"></circle>
         ${iconMarkup}
-        <text class="node-label" data-node-label="${key}" x="${node.x}" y="${node.labelY}">${this._escape(node.label)}</text>
+        <text class="node-label" data-node-label="${key}" x="${node.labelX ?? node.x}" y="${node.labelY}">${this._escape(node.label)}</text>
       </g>
       ${chips}
       ${batteryDetails}
@@ -886,7 +920,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
     if (!chip || !text) {
       return "";
     }
-    const width = Math.max(72, text.length * 7.2);
+    const width = this._compact ? Math.max(100, text.length * 12 + 16) : Math.max(72, text.length * 7.2 + 12);
     return `
       <g class="node-chip ${chip.className}" data-node="${nodeKey}" data-chip="${chipType}" transform="translate(${chip.x} ${chip.y})">
         <rect x="${-width / 2}" y="-13" width="${width}" height="26" rx="13"></rect>
@@ -1030,6 +1064,8 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
   }
 
   _formatNumber(value, unit) {
+    const power = goSungrowPower(value, unit, this._locale());
+    if (power) return power;
     if (unit === "%") {
       return `${new Intl.NumberFormat(this._locale(), {
         minimumFractionDigits: 0,
@@ -2321,6 +2357,8 @@ class GoSungrowSourceMappingCard extends HTMLElement {
   _formatLiveValue(entityID) {
     const state = this._state(entityID);
     if (!state) return this._label("unavailable", "Unavailable");
+    const power = goSungrowPower(goSungrowFiniteNumber(state.state), state.attributes?.unit_of_measurement, this._hass?.locale?.language || this._hass?.language);
+    if (power) return power;
     if (typeof this._hass?.formatEntityState === "function") {
       try { return this._hass.formatEntityState(state); } catch (_) { /* fall through to raw HA state */ }
     }

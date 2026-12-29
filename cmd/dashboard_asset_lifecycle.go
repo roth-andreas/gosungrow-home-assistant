@@ -559,8 +559,10 @@ var dashboardNativeEntityLabels = map[string]string{
 
 func nativeDashboardEntitiesCard(card map[string]any, order []string, title string, locale dashboardLocaleBundle) (map[string]any, error) {
 	ret := map[string]any{"type": "entities", "title": title}
-	if layout, ok := card["layout_options"]; ok {
-		ret["layout_options"] = layout
+	for _, key := range []string{"layout_options", "grid_options"} {
+		if layout, ok := card[key]; ok {
+			ret[key] = layout
+		}
 	}
 	entities, _ := card["entities"].(map[string]any)
 	rows := make([]any, 0, len(order))

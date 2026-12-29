@@ -14,9 +14,9 @@ views:
             heading: Live Flow
             icon: mdi:solar-power
           - type: custom:gosungrow-energy-flow-card-v2
-            layout_options:
-              grid_columns: full
-              grid_rows: 6
+            grid_options:
+              columns: full
+              rows: auto
             entities:
               solar_power: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_pv_power
               load_power: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_load_power
