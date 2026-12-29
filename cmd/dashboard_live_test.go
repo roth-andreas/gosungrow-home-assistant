@@ -52,27 +52,43 @@ func TestLiveSessions(t *testing.T) {
 		}
 	}
 }
-func TestLiveTemporaryMetrics(t *testing.T) {
-	now := time.Now()
-	s := liveSession{binding: liveBinding{scope: liveScope{grid: true, battery: true, soc: true}}}
-	snap := cloud.LiveSnapshot{Measured: now, Received: now, Points: map[int]float64{13003: 1000, 13149: 100, 13121: 600, 13126: 500, 13150: 0, 13141: 2.2, 13119: 33}}
-	s.accept(snap, now)
-	m := s.data["metrics"].(map[string]float64)
-	if len(m) != 3 || m["grid_power"] != -.5 || m["battery_power"] != -.5 || m["battery_soc"] != 2.2 {
-		t.Fatal(m)
+func TestLiveDiagram(t *testing.T) {
+	for _, tc := range []struct {
+		name                           string
+		pv, ac, in, out, ch, dis, home float64
+		routes                         map[string]float64
+	}{
+		{"export", 98, 83, 0, 33, 0, 0, .05, map[string]float64{"pv_to_grid_power": .033, "pv_to_load_power": .05}},
+		{"charging", 300, 170, 0, 0, 130, 0, .17, map[string]float64{"pv_to_battery_power": .13}},
+		{"night", 0, 100, 50, 0, 0, 110, .15, map[string]float64{"battery_to_load_power": .1, "grid_to_load_power": .05}},
+		{"negative AC", 0, -40, 100, 0, 35, 0, .06, nil},
+		{"mixed", 200, 300, 0, 0, 0, 110, .3, nil},
+		{"zero", 0, 0, 0, 0, 0, 0, 0, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := map[int]float64{13003: tc.pv, 13011: tc.ac, 13149: tc.in, 13121: tc.out, 13126: tc.ch, 13150: tc.dis, 13141: 80}
+			m := liveDiagram(p)
+			if m == nil || m["load_power"] != tc.home || m["grid_power"] != (tc.in-tc.out)/1000 || m["battery_power"] != (tc.dis-tc.ch)/1000 {
+				t.Fatal(m)
+			}
+			for k, want := range tc.routes {
+				if m[k] != want {
+					t.Fatal(m)
+				}
+			}
+			if tc.routes == nil {
+				for k, v := range m {
+					if strings.Contains(k, "_to_") && v != 0 {
+						t.Fatal(m)
+					}
+				}
+			}
+		})
 	}
-	snap.Points = map[int]float64{13003: 1000, 13149: 90}
-	s.binding.dc = true
-	s.accept(snap, now.Add(time.Second))
-	if len(s.data["metrics"].(map[string]float64)) != 3 || s.watch.Sub(now) != 45*time.Second {
-		t.Fatal("replay")
-	}
-	snap.Measured = now.Add(time.Second)
-	snap.Received = snap.Measured
-	s.accept(snap, snap.Measured)
-	m = s.data["metrics"].(map[string]float64)
-	if len(m) != 1 || m["pv_power"] != 1 {
-		t.Fatal(m)
+	for _, p := range []map[int]float64{{13011: -10}, {13149: 1, 13121: 1}, {13126: 1, 13150: 1}, {13003: -1}} {
+		if liveDiagram(p) != nil {
+			t.Fatal(p)
+		}
 	}
 }
 func TestDashboardLiveActivation(t *testing.T) {
@@ -157,42 +173,51 @@ func TestLiveProofDecisions(t *testing.T) {
 	prior := log.Writer()
 	log.SetOutput(&buf)
 	defer log.SetOutput(prior)
-	s := liveSession{binding: liveBinding{device: cloud.LiveDevice{Key: "private"}, proof: cloud.LiveInventoryProof{PV: true, Grid: true, Reason: "inventory_verified"}}}
+	s := liveSession{binding: liveBinding{device: cloud.LiveDevice{Key: "private"}, proof: cloud.LiveInventoryProof{PV: true, Grid: true, SOC: true, Battery: true, Reason: "inventory_verified"}}}
 	now := time.Now()
-	points := map[int]float64{13003: 123456, 13141: 80, 13121: 1}
-	for i := 0; i < 3; i++ {
+	points := map[int]float64{13003: 123456, 13011: 100, 13141: 80, 13121: 1, 13149: 0, 13150: 0, 13126: 0}
+	send := func() {
 		now = now.Add(time.Second)
-		s.accept(cloud.LiveSnapshot{Measured: now, Points: points}, now)
-		if len(s.data["metrics"].(map[string]float64)) != 1 || s.status != "partial" {
-			t.Fatal(s.data)
-		}
+		s.accept(cloud.LiveSnapshot{Measured: now, Received: now, Points: points}, now)
 	}
-	points[13149] = 0
-	now = now.Add(time.Second)
-	s.accept(cloud.LiveSnapshot{Measured: now, Points: points}, now)
-	if s.data["metrics"].(map[string]float64)["grid_power"] != -0.001 || strings.Count(buf.String(), "metric=") != 5 || strings.Contains(buf.String(), "private") || strings.Contains(buf.String(), "123.456") || !strings.Contains(buf.String(), "missing_query_points") {
+	send()
+	send()
+	if s.data != nil || strings.Count(buf.String(), "metric=") != 5 || !strings.Contains(buf.String(), "missing_query_points") {
 		t.Fatal(buf.String())
+	}
+	s.binding.proof.AC = true
+	send()
+	if s.status != "live" || s.data["schema"] != 2 || s.data["metrics"].(map[string]float64)["load_power"] != .099 {
+		t.Fatal(s.data)
+	}
+	for id, v := range points {
+		delete(points, id)
+		send()
+		if s.data != nil || s.status != "standard" {
+			t.Fatal(id)
+		}
+		points[id] = v
+		send()
+		if s.data == nil {
+			t.Fatal(id)
+		}
 	}
 	b := s.binding
 	b.proof = cloud.LiveInventoryProof{Reason: "sync_failed"}
 	s.bind(liveRegistry{}, b)
-	if s.data != nil {
-		t.Fatal("obsolete evidence")
-	}
-	now = now.Add(time.Second)
-	s.accept(cloud.LiveSnapshot{Measured: now, Points: points}, now)
+	send()
 	if s.data != nil || !strings.Contains(buf.String(), "sync_failed") {
 		t.Fatal(buf.String())
 	}
 	b.proof = cloud.LiveInventoryProof{}
 	b.plant = true
+	b.dc = true
 	s.bind(liveRegistry{}, b)
-	s.accept(cloud.LiveSnapshot{Measured: now, Points: points}, now)
-	if s.data == nil || !strings.Contains(buf.String(), "topology_verified") {
+	send()
+	if s.data == nil || !strings.Contains(buf.String(), "topology_verified") || strings.Contains(buf.String(), "private") || strings.Contains(buf.String(), "123.456") {
 		t.Fatal(buf.String())
 	}
 }
-
 func TestLiveRecoverableSyncDropsProof(t *testing.T) {
 	f := newMQTTRecoveryFixture(t)
 	f.dnsDown = true

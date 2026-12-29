@@ -1167,6 +1167,12 @@ test("admin demand is visible, shared, transient and respects the restart barrie
     display_decision:"normal", source_kind:"device", reason:"verified"};
   const cfg = {entities:{battery_soc:"sensor.soc"}, live_data:{schema:1,enabled:true},
     source_policy:{mapping_id:"source-0123456789ab",metrics:{p13141:policy}}};
+  for (const [key,metric] of Object.entries({solar_power:"pv_power",grid_power:"grid_power",battery_power:"battery_power",load_power:"load_power"})) {
+    const entity = "sensor."+key;
+    cfg.entities[key]=entity;
+    hass.states[entity]={state:"9",attributes:{unit_of_measurement:"kW"}};
+    cfg.source_policy.metrics[metric]={...policy,entity_id:entity};
+  }
   const cards = [new FlowCard(),new FlowCard()];
   for (const card of cards) {
     card.isConnected = true; card.connectedCallback(); card._visible = true;
@@ -1178,13 +1184,18 @@ test("admin demand is visible, shared, transient and respects the restart barrie
   await flush(); assert.equal(calls.length, 1);
   const c = cards[0];
   const send = (kind, body, retain=false) => events[prefix+kind]({topic:prefix+kind, retain, payload: JSON.stringify({schema:1,...body})});
-  const data = {metrics:{battery_soc:2.2},measured_at:new Date(time-1000).toISOString(),received_at:new Date(time).toISOString()};
-  send("data", data, true); assert.equal(c._liveCount,0);
+  const data = {schema:2,metrics:{battery_soc:2.2,pv_power:1,grid_power:-0.3,battery_power:0,load_power:0.6,pv_to_grid_power:0.3,pv_to_load_power:0.6},measured_at:new Date(time-1000).toISOString(),received_at:new Date(time).toISOString()};
+  send("data", data, true); assert.equal(c._showLive,false);
+  send("data", {...data,schema:1}); assert.equal(c._showLive,false);
+  send("data", {...data,metrics:{battery_soc:42}}); assert.equal(c._showLive,false);
   send("data", data);
-  assert.match(c.shadowRoot.innerHTML,/Teilweise Live/);
-  assert.equal(c._liveNodes({}).batterySoc.numericValue,2.2);
+  assert.match(c.shadowRoot.innerHTML,/• Live/);
+  assert.equal(c._liveDiagram().nodes.home.numericValue,0.6);
+  assert.equal(c._liveDiagram().flows.pv_to_grid_power.numericValue,0.3);
+  assert.doesNotMatch(c.shadowRoot.innerHTML,/data-edge="pv_to_battery_power"/);
+  assert.equal(c._liveDiagram().nodes.batterySoc.numericValue,2.2);
   assert.equal(hass.states["sensor.soc"].state,"80");
-  policy.selection_origin = "manual"; assert.equal(c._liveNodes({}).batterySoc,undefined);
+  policy.selection_origin = "manual"; assert.equal(c._liveDiagram(),null);
   policy.selection_origin = "automatic";
   for (const [fn,ms] of [...timers]) if (ms===30000) await fn();
   assert.equal(calls.length,2);

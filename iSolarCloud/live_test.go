@@ -333,7 +333,7 @@ func TestLiveDenialDiagnostics(t *testing.T) {
 }
 
 func TestLiveIndependentInventory(t *testing.T) {
-	const hybrid = `{"ps_id":"p_1","ps_key":"k_1","device_type":14,"point_data":[{"point_id":13003},{"point_id":"p13141"},{"point_id":13149},{"point_id":13121},{"point_id":13150},{"point_id":13126}]}`
+	const hybrid = `{"ps_id":"p_1","ps_key":"k_1","device_type":14,"point_data":[{"point_id":13003},{"point_id":13011},{"point_id":"p13141"},{"point_id":13149},{"point_id":13121},{"point_id":13150},{"point_id":13126}]}`
 	const adapter = `{"ps_id":"p_1","ps_key":"k_2","device_type":22}`
 	both := hybrid + "," + adapter
 	verify := func(discovery, query string) LiveInventoryProof {
@@ -349,7 +349,7 @@ func TestLiveIndependentInventory(t *testing.T) {
 		return VerifyLiveInventory("p_1", BuildPlantInventories(devices, nil)["p_1"], devices, rows)
 	}
 	for _, raw := range []string{hybrid, both} {
-		if got := verify(raw, raw); !got.PV || !got.Grid || !got.Battery || !got.SOC {
+		if got := verify(raw, raw); !got.AC || !got.PV || !got.Grid || !got.Battery || !got.SOC {
 			t.Fatalf("%+v", got)
 		}
 	}

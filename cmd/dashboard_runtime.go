@@ -54,7 +54,6 @@ func dashboardFailureDetail(err error) (string, string) {
 }
 
 type dashboardCoordinator struct {
-	liveScopes    map[string]liveScope
 	mu            sync.RWMutex
 	targets       []haDashboardTarget
 	discovery     *dashboardDiscovery
@@ -228,13 +227,6 @@ func (c *CmdMqtt) startDashboardRuntime(ctx context.Context) func() {
 			attemptOptions := opts
 			discovery := runtime.snapshotDiscovery()
 			attemptOptions.discovery = discovery
-			attemptOptions.onLiveScope = func(scopes map[string]liveScope) {
-				runtime.mu.Lock()
-				defer runtime.mu.Unlock()
-				if runtime.discovery == discovery {
-					runtime.liveScopes = scopes
-				}
-			}
 			attemptOptions.onTargetsVerified = func(targets []haDashboardTarget) { runtime.acceptDiscovery(discovery, targets) }
 			attemptOptions.AvailabilityDriven = available
 			if available {

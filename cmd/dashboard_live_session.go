@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"math"
 	"time"
 
 	cloud "github.com/roth-andreas/gosungrow-home-assistant/iSolarCloud"
@@ -17,7 +18,7 @@ type liveResult struct {
 }
 type liveSession struct {
 	lastDiagnostic          string
-	decisions               [4]string
+	decisions               [5]string
 	rejected                error
 	id                      string
 	owner                   *dashboardLive
@@ -80,7 +81,7 @@ func (s *liveSession) stop(status string) {
 		go func() { defer s.owner.workers.Done(); stream.Close() }()
 	}
 	s.current = liveResult{}
-	s.decisions = [4]string{}
+	s.decisions = [5]string{}
 	s.data = nil
 	s.watch = time.Time{}
 	s.rejected = nil
@@ -297,64 +298,90 @@ func (s *liveSession) accept(snap cloud.LiveSnapshot, now time.Time) {
 	if !snap.Measured.After(s.measured) || now.Sub(snap.Measured) >= 45*time.Second || snap.Measured.After(now) {
 		return
 	}
-	p := snap.Points
-	m := map[string]float64{}
-	b := s.binding
+	s.measured = snap.Measured
+	p, b := snap.Points, s.binding
+	complete := true
 	for i, metric := range []struct {
-		name                          string
-		positive, negative            int
-		device, topology, alternative bool
+		name                  string
+		ids                   []int
+		topology, alternative bool
 	}{
-		{"pv_power", 13003, 0, b.scope.pv, b.dc, b.proof.PV},
-		{"battery_soc", 13141, 0, b.scope.soc, b.plant, b.proof.SOC},
-		{"grid_power", 13149, 13121, b.scope.grid, b.plant, b.proof.Grid},
-		{"battery_power", 13150, 13126, b.scope.battery, b.plant, b.proof.Battery},
+		{"pv_power", []int{13003}, b.plant && b.dc, b.proof.PV},
+		{"battery_soc", []int{13141}, b.plant, b.proof.SOC},
+		{"grid_power", []int{13149, 13121}, b.plant, b.proof.Grid},
+		{"battery_power", []int{13150, 13126}, b.plant, b.proof.Battery},
+		{"load_power", []int{13011, 13149, 13121}, b.plant, b.proof.AC && b.proof.Grid},
 	} {
-		v, ok := p[metric.positive]
-		if metric.negative != 0 {
-			other, present := p[metric.negative]
-			ok = ok && present
-			v -= other
-		}
 		reason := b.proof.Reason
-		eligible := metric.device || metric.topology || metric.alternative
-		switch {
-		case !ok:
-			reason = "missing_live_inputs"
-		case metric.device:
-			reason = "device_scope"
-		case metric.topology:
+		ok := metric.topology || metric.alternative
+		if metric.topology {
 			reason = "topology_verified"
-		case metric.alternative:
-			reason = "inventory_verified"
-		case reason == "inventory_verified":
+		} else if reason == "inventory_verified" && !ok {
 			reason = "missing_query_points"
-		case reason == "":
+		} else if reason == "" {
 			reason = "coverage_unverified"
 		}
-		if s.decisions[i] != reason {
-			log.Printf("Dashboard live target=%s gateway=%s stage=source metric=%s eligible=%t reason=%s", s.id, s.client.Gateway(), metric.name, ok && eligible, reason)
+		for _, id := range metric.ids {
+			if _, present := p[id]; !present {
+				ok = false
+				reason = "missing_live_inputs"
+				break
+			}
+		}
+		if reason != s.decisions[i] {
+			log.Printf("Dashboard live target=%s gateway=%s stage=source metric=%s eligible=%t reason=%s", s.id, s.client.Gateway(), metric.name, ok, reason)
 			s.decisions[i] = reason
 		}
-		if ok && eligible {
-			if metric.name != "battery_soc" {
-				v /= 1000
-			}
-			m[metric.name] = v
-		}
+		complete = complete && ok
 	}
-	if len(m) == 0 {
-		s.note("source", "no_eligible_metrics")
+	var m map[string]float64
+	if complete {
+		m = liveDiagram(p)
+	}
+	if m == nil {
+		if complete {
+			s.note("source", "inconsistent_power")
+		} else {
+			s.note("source", "incomplete_diagram")
+		}
+		if s.data != nil {
+			s.data = nil
+			s.transition("standard")
+		}
 		return
 	}
 	s.attempts = 0
 	s.watch = now.Add(45*time.Second - now.Sub(snap.Measured))
-	s.measured = snap.Measured
-	s.data = map[string]any{"schema": 1, "measured_at": snap.Measured, "received_at": snap.Received, "metrics": m}
+	s.data = map[string]any{"schema": 2, "measured_at": snap.Measured, "received_at": snap.Received, "metrics": m}
 	s.rejected = nil
-	if s.status != "partial" {
+	if s.status != "live" {
 		s.note("measurements", "receiving")
 	}
-	s.status = "partial"
+	s.status = "live"
 	s.publish()
+}
+
+// All seven inputs belong to one validated measurement. Keep the AC and DC
+// sides distinct and leave ambiguous paths absent.
+func liveDiagram(p map[int]float64) map[string]float64 {
+	pv, ac, in, out, ch, dis := p[13003], p[13011], p[13149], p[13121], p[13126], p[13150]
+	home := ac + in - out
+	if pv < 0 || in < 0 || out < 0 || ch < 0 || dis < 0 || home < 0 || math.IsInf(home, 0) || (in > 0 && out > 0) || (ch > 0 && dis > 0) {
+		return nil
+	}
+	m := map[string]float64{"pv_power": pv / 1000, "load_power": home / 1000, "grid_power": (in - out) / 1000, "battery_power": (dis - ch) / 1000, "battery_soc": p[13141]}
+	if ac >= 0 {
+		m["grid_to_load_power"] = in / 1000
+		if pv > 0 && dis == 0 {
+			m["pv_to_load_power"] = (ac - out) / 1000
+			m["pv_to_grid_power"] = out / 1000
+			if in == 0 {
+				m["pv_to_battery_power"] = ch / 1000
+			}
+		}
+		if pv == 0 && dis > 0 {
+			m["battery_to_load_power"] = (ac - out) / 1000
+		}
+	}
+	return m
 }

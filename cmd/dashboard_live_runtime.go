@@ -15,7 +15,6 @@ type liveBinding struct {
 	device cloud.LiveDevice
 	dc     bool
 	plant  bool
-	scope  liveScope
 	proof  cloud.LiveInventoryProof
 }
 type liveRegistry struct {
@@ -120,7 +119,6 @@ func (l *dashboardLive) run(ctx context.Context) {
 			id := dashboardSourceMappingID(target)
 			b, ok := reg.devices[id]
 			if ok && (target.DeviceType == 0 || target.DeviceType == 14) && !registered[id] && b.device.Plant == target.PsID && b.device.Key == target.PsKey {
-				b.scope = l.runtime.liveScopes[id]
 				valid[id] = b
 			} else {
 				delete(valid, id)

@@ -183,8 +183,8 @@ func LivePlantDC(top PlantTopology, inv PlantInventory, key string) bool {
 
 // LiveInventoryProof contains no telemetry. It expires with the collection attempt.
 type LiveInventoryProof struct {
-	Reason                 string
-	PV, Grid, Battery, SOC bool
+	Reason                     string
+	PV, Grid, Battery, SOC, AC bool
 }
 
 // VerifyLiveInventory compares independent plant-wide observations without
@@ -233,5 +233,5 @@ func VerifyLiveInventory(plant string, inv PlantInventory, discovered getDeviceL
 	if !hybrid {
 		return reject("missing_hybrid")
 	}
-	return LiveInventoryProof{Reason: "inventory_verified", PV: points["13003"], SOC: points["13141"], Grid: points["13149"] && points["13121"], Battery: points["13150"] && points["13126"]}
+	return LiveInventoryProof{Reason: "inventory_verified", AC: points["13011"], PV: points["13003"], SOC: points["13141"], Grid: points["13149"] && points["13121"], Battery: points["13150"] && points["13126"]}
 }

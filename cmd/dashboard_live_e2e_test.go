@@ -99,12 +99,12 @@ func smokeDashboardChannel(t *testing.T, ws *haWSClient, app *cmdHassio.Mqtt, br
 		packets <- payload.Metrics["pv_power"]
 	}))
 	defer broker.Unsubscribe(prefix + "data")
-	session := liveSession{id: id, owner: &dashboardLive{broker: app}, binding: liveBinding{dc: true}, blocked: map[string]bool{}}
+	session := liveSession{id: id, owner: &dashboardLive{broker: app}, binding: liveBinding{dc: true, plant: true}, blocked: map[string]bool{}}
 	now := time.Now()
 	session.demand(liveSignal{viewerID, now})
 	for i := 1; i <= 100; i++ {
 		at := now.Add(time.Duration(i) * time.Millisecond)
-		session.accept(cloud.LiveSnapshot{Measured: at, Received: at, Points: map[int]float64{13003: float64(i)}}, at)
+		session.accept(cloud.LiveSnapshot{Measured: at, Received: at, Points: map[int]float64{13003: float64(i), 13011: 0, 13149: 0, 13121: 0, 13150: 0, 13126: 0, 13141: 25}}, at)
 		select {
 		case n := <-packets:
 			if n != float64(i)/1000 {

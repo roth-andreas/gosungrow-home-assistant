@@ -86,7 +86,7 @@ class GoSungrowLiveChannel {
     if (this.closed || event?.topic !== this.prefix + kind || event.retain || event.retained) return;
     let msg;
     try { msg = JSON.parse(event.payload); } catch { return; }
-    if (msg?.schema !== 1) return;
+    if (msg?.schema !== (kind === "data" ? 2 : 1)) return;
     if (kind === "status") {
       if (msg.status === "standard" && "paused_until" in msg) {
         const until = goSungrowInstant(msg.paused_until);
@@ -99,10 +99,13 @@ class GoSungrowLiveChannel {
     }
     const at = goSungrowInstant(msg.measured_at), received = goSungrowInstant(msg.received_at);
     const now = Date.now();
-    if (!(at > this.last && at <= received && received <= now && now - at < 45000) ||
-        !msg.metrics || !Object.keys(msg.metrics).length ||
-        !Object.entries(msg.metrics).every(([key, n]) => ["pv_power", "battery_power", "grid_power", "battery_soc"].includes(key)
-          && Number.isFinite(n) && (key !== "battery_soc" || (n >= 0 && n <= 100)))) return;
+    if (!(at > this.last && at <= received && received <= now && now - at < 45000)) return;
+    const required = ["pv_power","grid_power","battery_power","battery_soc","load_power"];
+    const routes = ["pv_to_load_power","pv_to_grid_power","pv_to_battery_power","grid_to_load_power","battery_to_load_power"];
+    if (!required.every(key => Number.isFinite(msg.metrics?.[key])) ||
+        !Object.entries(msg.metrics).every(([key,n]) => (required.includes(key) || routes.includes(key)) &&
+          Number.isFinite(n) && (n >= 0 || key === "battery_power" || key === "grid_power")) ||
+        msg.metrics.battery_soc > 100) return;
     this.data = msg.metrics;
     this.last = at;
     clearTimeout(this.expiry);
@@ -178,42 +181,47 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
     cards.forEach(card => card._syncLive());
   }
 
-  _liveNodes(regular) {
+  _liveDiagram() {
     const channel = this._live;
-    const nodes = {...regular};
-    this._liveCount = 0;
-    if (!channel?.data || Date.now() - channel.last >= 45000) return nodes;
-    for (const [node, key] of Object.entries({solar:"solar_power", grid:"grid_power", battery:"battery_power", batterySoc:"battery_soc"})) {
-      const metric = goSungrowFlowMetrics[key];
+    if (!channel?.data || Date.now() - channel.last >= 45000) return null;
+    const nodes = {}, flows = {};
+    const nodeKeys = {solar_power:"solar",load_power:"home",grid_power:"grid",battery_power:"battery",battery_soc:"batterySoc"};
+    for (const [key,metric] of Object.entries(goSungrowFlowMetrics)) {
       const policy = this._config.source_policy.metrics?.[metric];
       const entity = this._config.entities[key];
       const auto = this._config.automatic_entities?.[key];
+      if ((auto && auto !== entity) || policy?.selection_origin === "manual" ||
+          (policy && goSungrowSourceDecision(this._config, metric, entity, true) !== "normal")) return null;
+      const node = nodeKeys[key];
       const soc = key === "battery_soc";
       const value = channel.data[soc ? key : metric];
+      if (!node) {
+        if (Number.isFinite(value)) flows[key] = this._displayFromValue(value, "kW", null, true);
+        continue;
+      }
       if (!Number.isFinite(value) || policy?.selection_origin !== "automatic" ||
-          (auto && auto !== entity) || goSungrowSourceDecision(this._config, metric, entity, true) !== "normal" ||
-          !(policy.source_kind === "device" || policy.source_kind === "plant_direct" || (node === "solar" && policy.source_kind === "plant_canonical"))) continue;
+          !(policy.source_kind === "device" || policy.source_kind === "plant_direct" ||
+            (node === "solar" && policy.source_kind === "plant_canonical"))) return null;
       const direct = this._entityDisplay(key);
       const state = this._hass.states[entity];
       if (!direct.available || (soc ? direct.unit !== "%" : !this._validPowerDisplay(direct)) ||
-          Date.parse(state.last_updated || state.last_changed) > channel.last) continue;
+          Date.parse(state.last_updated || state.last_changed) > channel.last) return null;
       const display = this._displayFromValue(value, soc ? "%" : "kW", null, true);
       display.formatted = "• " + display.formatted;
       nodes[node] = display;
-      if (node === "battery") nodes.batteryStatus = this._batteryDirectionStatus({}, display);
-      this._liveCount++;
     }
-    return nodes;
+    nodes.batteryStatus = this._batteryDirectionStatus({}, nodes.battery);
+    return {nodes, flows};
   }
 
   _liveIndicator() {
     const c = this._live;
     if (!c) return "";
-    const status = c.pause ? "pause" : c.data ? (this._liveCount ? "partial" : "standard") : c.status;
-    const time = this._liveCount ? " · " + new Date(c.last).toLocaleTimeString(this._locale()) : "";
+    const status = c.pause ? "pause" : c.data ? (this._showLive ? "live" : "standard") : c.status;
+    const time = this._showLive ? " · " + new Date(c.last).toLocaleTimeString(this._locale()) : "";
     const label = this._escape(this._label("live_" + status, status) + time);
     const button = c.pause ? `<button type="button" class="live-restart" ${Date.now() < c.pause ? "disabled" : ""}>${this._escape(this._label("live_restart", "Restart live data"))}</button>` : "";
-    return `<div class="live-strip"><span role="status">${this._liveCount ? "• " : ""}${label}</span>${button}</div>`;
+    return `<div class="live-strip"><span role="status" title="${this._showLive ? this._escape(this._label("live_calculated", "Calculated home and flows")) : ""}">${this._showLive ? "• " : ""}${label}</span>${button}</div>`;
   }
 
 
@@ -275,16 +283,17 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
     const compact = this._isCompact();
     this._compact = compact;
     const layout = this._layout(compact);
-    const flows = this._flowDisplays();
-    const regular = this._nodeDisplays(flows);
-    const nodes = this._liveNodes(regular);
+    const live = this._liveDiagram();
+    this._showLive = Boolean(live);
+    const flows = live?.flows ?? this._flowDisplays();
+    const nodes = live?.nodes ?? this._nodeDisplays(flows);
 
     const edgeMarkup = Object.entries(layout.edges)
       .map(([key, edge]) => this._renderEdge(key, edge, flows[key]))
       .join("");
 
     const edgeLabels = Object.entries(layout.edges)
-      .map(([key, edge]) => this._renderEdgeLabel(key, edge, flows[key], regular, flows))
+      .map(([key, edge]) => this._renderEdgeLabel(key, edge, flows[key], nodes, flows))
       .join("");
 
     const nodeMarkup = Object.entries(layout.nodes)
@@ -784,6 +793,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
   }
 
   _renderEdge(key, edge, display) {
+    if (!display) return "";
     const magnitude = Math.abs(display.numericValue);
     const active = magnitude > 0.01;
     const width = active ? 3.4 + Math.min(magnitude, 6) * 1.2 : 0;
@@ -802,6 +812,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
   }
 
   _renderEdgeLabel(key, edge, display, nodes, flows) {
+    if (!display) return "";
     if (this._compact) {
       return "";
     }
@@ -1068,7 +1079,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
       en: {
         live_connecting: "Connecting …",
         live_live: "Live",
-        live_partial: "Partly live",
+        live_calculated: "Home consumption and flows are calculated",
         live_standard: "Standard",
         live_stale: "Standard · Live interrupted",
         live_pause: "Live display paused",
@@ -1087,7 +1098,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
       sv: {
         live_connecting: "Ansluter …",
         live_live: "Live",
-        live_partial: "Delvis live",
+        live_calculated: "Husförbrukning och energiflöden beräknas",
         live_standard: "Standard",
         live_stale: "Standard · Live avbruten",
         live_pause: "Livevisning pausad",
@@ -1106,7 +1117,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
       de: {
         live_connecting: "Verbinde …",
         live_live: "Live",
-        live_partial: "Teilweise Live",
+        live_calculated: "Hausverbrauch und Energieflüsse sind berechnet",
         live_standard: "Standard",
         live_stale: "Standard · Live unterbrochen",
         live_pause: "Live-Anzeige pausiert",
@@ -1125,7 +1136,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
       es: {
         live_connecting: "Conectando …",
         live_live: "En vivo",
-        live_partial: "Parcialmente en vivo",
+        live_calculated: "Consumo del hogar y flujos calculados",
         live_standard: "Estándar",
         live_stale: "Estándar · En vivo interrumpido",
         live_pause: "Vista en vivo pausada",

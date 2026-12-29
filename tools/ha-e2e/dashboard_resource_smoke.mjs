@@ -253,6 +253,12 @@ async function verifyBrowser() {
             entity_id: entities.battery_soc, selection_origin: "automatic", verification: "verified",
             display_decision: "normal", source_kind: "plant_direct", reason: "fixture"
           }}};
+          for (const [key,metric] of Object.entries({solar_power:"pv_power",grid_power:"grid_power",battery_power:"battery_power",load_power:"load_power"})) {
+            const entity = "sensor."+key;
+            entities[key]=entity;
+            states[entity]={state:"9",attributes:{unit_of_measurement:"kW"}};
+            source_policy.metrics[metric]={...source_policy.metrics.p13141,entity_id:entity};
+          }
           card.setConfig({entities, source_policy, live_data: {schema: 1, enabled: true}});
           const admin = {
             states, locale: {language:"de"}, user:{is_admin:false}, services:{mqtt:{publish:{}}},
@@ -279,9 +285,9 @@ async function verifyBrowser() {
             topic:prefix+kind, retain:false, payload: JSON.stringify({schema:1,...body})
           });
           const stamp = new Date().toISOString();
-          send("data", {measured_at:stamp,received_at:stamp,metrics:{battery_soc:42}});
+          send("data", {schema:2,measured_at:stamp,received_at:stamp,metrics:{battery_soc:42,pv_power:2,grid_power:0,battery_power:-1,load_power:0.9,pv_to_load_power:0.9,pv_to_battery_power:1}});
           await frame();
-          if (!root.querySelector(".live-strip").textContent.includes("Teilweise Live") ||
+          if (!root.querySelector(".live-strip").textContent.includes("• Live") ||
               !root.querySelector('[data-chip="soc"]').textContent.includes("42") || top() !== initialTop)
             throw new Error("Incorrect live overlay at " + width);
           send("status", {status:"standard",paused_until:new Date(Date.now()+300000).toISOString()});

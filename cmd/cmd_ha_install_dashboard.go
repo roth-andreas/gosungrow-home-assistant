@@ -43,7 +43,6 @@ const (
 
 type haDashboardInstallOptions struct {
 	liveData           bool
-	onLiveScope        func(map[string]liveScope)
 	AssetDir           string
 	HomeAssistantDir   string
 	HomeAssistantWSURL string
@@ -485,12 +484,9 @@ func reconcileManagedDashboardWithAssetRoots(parent context.Context, targets []h
 	}
 	stage = "source_mapping"
 	config, sourceOverrides, remapReport := composeDashboardSources(config, currentConfig, persistedOverrides, targets, states, opts.DashboardURLPath, localeBundle)
-	scopes := configureLiveCards(config, opts.liveData)
+	configureLiveCards(config, opts.liveData)
 	if remapReport.SourcePolicyError != nil {
 		return fmt.Errorf("compose dashboard source policies: %w", remapReport.SourcePolicyError)
-	}
-	if opts.onLiveScope != nil {
-		opts.onLiveScope(scopes)
 	}
 	diagnostics.DashboardRefsFound = remapReport.TotalRefs
 	diagnostics.RemappedRefs = len(remapReport.Remapped)
