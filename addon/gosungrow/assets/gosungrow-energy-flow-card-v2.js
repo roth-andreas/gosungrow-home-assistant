@@ -114,9 +114,16 @@ class GoSungrowLiveChannel {
   }
 }
 
+function goSungrowWatts(value, unit) {
+  if (unit === "W") return value;
+  if (unit === "kW") return value * 1000;
+  if (unit === "MW") return value * 1e6;
+  return NaN;
+}
+
 function goSungrowPower(value, unit, locale) {
-  if (!Number.isFinite(value) || !["W", "kW"].includes(unit)) return null;
-  const watts = unit === "W" ? value : value * 1000;
+  const watts = goSungrowWatts(value, unit);
+  if (!Number.isFinite(watts)) return null;
   if (Math.abs(watts) < 1000) {
     const rounded = Math.sign(watts) * Math.round(Math.abs(watts));
     return new Intl.NumberFormat(locale).format(rounded || 0) + " W";
@@ -362,7 +369,8 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
 
         .edge-base {
           fill: none;
-          stroke: rgba(148, 163, 184, 0.18);
+          stroke: var(--secondary-text-color, #89919b);
+          stroke-opacity: 0.52;
           stroke-width: 4;
           stroke-linecap: round;
         }
@@ -811,12 +819,16 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
     }[status]);
   }
 
+  _activeWatts(display) {
+    if (!this._validPowerDisplay(display)) return 0;
+    const watts = Math.abs(goSungrowWatts(display.numericValue, display.unit));
+    return Math.round(watts) >= 1 ? watts : 0;
+  }
+
   _renderEdge(key, edge, display, layout) {
-    if (!display) return "";
-    const magnitude = Math.abs(display.numericValue);
-    const active = magnitude > 0.01;
+    const magnitude = this._activeWatts(display) / 1000;
+    const active = magnitude > 0;
     const width = active ? 3.4 + Math.min(magnitude, 6) * 1.2 : 0;
-    const opacity = active ? 0.96 : 0;
     const color = this._edgeColor(edge.edgeClass);
 
     const start = layout.nodes[edge.from];
@@ -833,11 +845,13 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
       ? `<path d="${stroke}" stroke="var(--card-background-color, #1f1f1f)" stroke-width="${Math.max(4, width) + 6}"></path>`
       : "";
 
-    return `
+    const base = `
       ${bridge}
-      <path class="edge-base" data-edge="${key}" d="${stroke}"></path>
-      <path class="edge-active ${edge.edgeClass}" data-edge="${key}" d="${stroke}" style="stroke-width:${width};opacity:${opacity};"></path>
-      <g class="edge-dot${active ? " active" : ""}" data-edge="${key}">
+      <path class="edge-base" data-edge="${key}" d="${stroke}"></path>`;
+    if (!active) return base;
+    return `${base}
+      <path class="edge-active ${edge.edgeClass}" data-edge="${key}" d="${stroke}" style="stroke-width:${width};opacity:0.96;"></path>
+      <g class="edge-dot active" data-edge="${key}">
         <circle r="${dot}" fill="${color}">
           <animateMotion dur="${edge.dotDur || "4.5s"}" repeatCount="indefinite" rotate="auto" path="${path(dot)}" keyPoints="0;1" keyTimes="0;1"></animateMotion>
         </circle>
@@ -846,14 +860,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
   }
 
   _renderEdgeLabel(key, edge, display, nodes, flows) {
-    if (!display) return "";
-    if (this._compact) {
-      return "";
-    }
-    const active = Math.abs(display.numericValue) > 0.01;
-    if (!active) {
-      return "";
-    }
+    if (this._compact || !this._activeWatts(display)) return "";
     if (this._isRedundantEdgeLabel(edge, display, nodes, flows)) {
       return "";
     }
@@ -1037,10 +1044,9 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
       return fallback;
     }
 
-    const normalized = Math.abs(value) < 0.005 ? 0 : value;
     return {
-      formatted: this._formatNumber(normalized, unit || fallback?.unit || ""),
-      numericValue: normalized,
+      formatted: this._formatNumber(value, unit || fallback?.unit || ""),
+      numericValue: value,
       unit: unit || fallback?.unit || "",
       available: true,
     };

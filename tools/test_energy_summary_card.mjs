@@ -357,7 +357,7 @@ test("issue 15 discharge and charging retain battery identity in both layouts", 
     assert.doesNotMatch(html, /class="route-pill pill-solar-battery"/);
     assert.doesNotMatch(html, /class="route-pill pill-battery-home"/);
     assert.match(html, /edge-active edge-battery-home[^>]*opacity:0\.96/);
-    assert.match(html, /edge-active edge-solar-battery[^>]*opacity:0;/);
+    assert.doesNotMatch(html, /edge-active edge-solar-battery/);
     const layout = card._layout(compact);
     assert.ok(layout.nodes.battery.powerChip.x < layout.nodes.battery.x - layout.radius);
 
@@ -1192,8 +1192,17 @@ test("admin demand is visible, shared, transient and respects the restart barrie
   assert.match(c.shadowRoot.innerHTML,/• Live/);
   assert.equal(c._liveDiagram().nodes.home.numericValue,0.6);
   assert.equal(c._liveDiagram().flows.pv_to_grid_power.numericValue,0.3);
-  assert.doesNotMatch(c.shadowRoot.innerHTML,/data-edge="pv_to_battery_power"/);
+  assert.match(c.shadowRoot.innerHTML, /class="edge-base" data-edge="pv_to_battery_power"/);
+  assert.doesNotMatch(c.shadowRoot.innerHTML, /edge-active edge-solar-battery/);
+  assert.equal(c._liveDiagram().flows.pv_to_battery_power, undefined);
   assert.equal(c._liveDiagram().nodes.batterySoc.numericValue,2.2);
+  time += 1000;
+  send("data", {...data, measured_at: new Date(time - 1000).toISOString(), received_at: new Date(time).toISOString(), metrics: {
+    battery_soc: 16, pv_power: 0, grid_power: 0.001, battery_power: 0.153, load_power: 0.154,
+    grid_to_load_power: 0.001, battery_to_load_power: 0.153,
+  }});
+  const { grid, home, battery } = c._liveDiagram().nodes;
+  assert.deepEqual([grid.formatted, home.formatted, battery.formatted], ["• 1 W", "• 154 W", "• 153 W"]);
   assert.equal(hass.states["sensor.soc"].state,"80");
   policy.selection_origin = "manual"; assert.equal(c._liveDiagram(),null);
   policy.selection_origin = "automatic";
@@ -1235,7 +1244,7 @@ test("flow uses container width and keeps strokes and moving dots outside rings"
     assert.equal(card._isCompact(), width < 700);
     const layout = card._layout(card._isCompact());
     for (const [key, edge] of Object.entries(layout.edges)) {
-      const html = card._renderEdge(key, edge, { numericValue: 6 }, layout);
+      const html = card._renderEdge(key, edge, { numericValue: 6, available: true, unit: "kW" }, layout);
       const paths = [...html.matchAll(/(?:d|path)="M([\d.]+) ([\d.]+) L([\d.]+) ([\d.]+)"/g)];
       assert.ok(paths.length >= 3);
       for (const [match, x, y, u, v] of paths) {
@@ -1245,5 +1254,26 @@ test("flow uses container width and keeps strokes and moving dots outside rings"
         assert.ok(Math.hypot(u - b.x, v - b.y) >= clearance);
       }
     }
+  }
+});
+
+test("flow retains five paths and activates at the first displayed watt", () => {
+  for (const compact of [false, true]) {
+    const card = createBatteryFlowCard(compact);
+    assert.equal(card.shadowRoot.innerHTML.match(/class="edge-base"/g).length, 5);
+    const layout = card._layout(compact);
+    const key = "grid_to_load_power";
+    const edge = layout.edges[key];
+    for (const watts of [null, 0, 0.49, 0.5, 1, 5, 10, 1500]) {
+      for (const unit of ["W", "kW"]) {
+        const value = unit === "W" ? watts : watts / 1000;
+        const display = watts === null ? undefined : card._displayFromValue(value, unit, null, true);
+        const html = card._renderEdge(key, edge, display, layout);
+        assert.match(html, /class="edge-base"/);
+        assert.equal(html.includes("animateMotion"), watts >= 0.5);
+        assert.equal(Boolean(card._renderEdgeLabel(key, edge, display, {}, {})), !compact && watts >= 0.5);
+      }
+    }
+    assert.equal(card._displayFromValue(-0.001, "kW", null, true).formatted, "-1 W");
   }
 });
