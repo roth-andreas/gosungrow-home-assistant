@@ -79,13 +79,13 @@ dashboard:
   heading_battery: Batterie
   heading_daily_energy: Tagesenergie
   heading_solar_allocation: Solare Verteilung
-  heading_load_sources: Lastquellen
+  heading_load_sources: Verbrauchsquellen
   heading_grid_exchange: Netzaustausch
   heading_battery_flow: Batteriefluss
   heading_battery_soc: Batterie-SOC
   heading_energy_summary: Energieübersicht
   name_pv_yield: PV-Ertrag
-  name_pv_to_load: PV zu Last
+  name_pv_to_load: PV zu Haus
   name_pv_to_battery: PV zu Batterie
   name_pv_to_grid: PV zu Netz
   name_feed_in: Einspeisung
@@ -94,17 +94,19 @@ dashboard:
   name_consumption: Verbrauch
   name_to_grid: Ins Netz
   name_from_grid: Aus dem Netz
-  name_to_battery: In Batterie
-  name_from_battery: Aus Batterie
-  name_grid_to_load: Netz zu Last
+  name_to_battery: In die Batterie
+  name_from_battery: Aus der Batterie
+  name_grid_to_load: Netz zu Haus
+  name_battery_to_load: Batterie zu Haus
   name_grid_to_battery: Netz zu Batterie
   today_pv_to_home: Direkt ins Haus
-  today_pv_to_battery: In den Akku
+  today_pv_to_battery: In die Batterie
   today_from_solar: Direkt von Solar
-  today_from_battery: Aus dem Akku
+  today_from_battery: Aus der Batterie
   today_battery_level: Ladestand
   today_not_assigned: Nicht zugeordnet
   chart_period: Letzte 24 Stunden
+  chart_last_change: Letzte Änderung
   chart_unavailable: Verlauf nicht verfügbar
   name_grid_net: Netz Netto
   name_battery_soc: Batterie-SOC
@@ -117,7 +119,6 @@ dashboard:
   statistics_unavailable: Statistik nicht verfügbar
   no_statistics: Noch keine Statistik
   name_pv: PV
-  name_load: Last
   name_grid: Netz
   name_battery: Batterie
 flow_card:
@@ -126,7 +127,7 @@ flow_card:
   node_home: Haus
   node_battery: Batterie
   battery_power_caption: "Batterieleistung"
-  battery_status_charging: "Akku wird geladen"
+  battery_status_charging: "Batterie wird geladen"
   battery_status_discharging: "Entlädt"
   battery_status_idle: "Inaktiv"
   battery_status_balanced: "Ausgeglichene Flüsse"

@@ -14,6 +14,8 @@ const (
 	dashboardLocaleDir = "dashboard-locales"
 )
 
+var dashboardLanguages = []string{"en", "de", "sv", "es"}
+
 type dashboardLocaleBundle struct {
 	Dashboard map[string]string `yaml:"dashboard"`
 	FlowCard  map[string]string `yaml:"flow_card"`
@@ -88,13 +90,13 @@ var defaultDashboardLocaleBundle = dashboardLocaleBundle{
 		"heading_battery":          "Battery",
 		"heading_daily_energy":     "Daily Energy",
 		"heading_solar_allocation": "Solar Allocation",
-		"heading_load_sources":     "Load Sources",
+		"heading_load_sources":     "Consumption Sources",
 		"heading_grid_exchange":    "Grid Exchange",
 		"heading_battery_flow":     "Battery Flow",
 		"heading_battery_soc":      "Battery SOC",
 		"heading_energy_summary":   "Energy Summary",
 		"name_pv_yield":            "PV Yield",
-		"name_pv_to_load":          "PV To Load",
+		"name_pv_to_load":          "PV To Home",
 		"name_pv_to_battery":       "PV To Battery",
 		"name_pv_to_grid":          "PV To Grid",
 		"name_feed_in":             "Feed-in",
@@ -105,7 +107,8 @@ var defaultDashboardLocaleBundle = dashboardLocaleBundle{
 		"name_from_grid":           "From Grid",
 		"name_to_battery":          "To Battery",
 		"name_from_battery":        "From Battery",
-		"name_grid_to_load":        "Grid To Load",
+		"name_grid_to_load":        "Grid To Home",
+		"name_battery_to_load":     "Battery To Home",
 		"name_grid_to_battery":     "Grid To Battery",
 		"name_grid_net":            "Grid Net",
 		"today_pv_to_home":         "Direct To Home",
@@ -115,6 +118,7 @@ var defaultDashboardLocaleBundle = dashboardLocaleBundle{
 		"today_battery_level":      "Battery Level",
 		"today_not_assigned":       "Not assigned",
 		"chart_period":             "Last 24 hours",
+		"chart_last_change":        "Last change",
 		"chart_unavailable":        "History unavailable",
 		"name_battery_soc":         "Battery SOC",
 		"name_battery_power":       "Battery Power",
@@ -126,7 +130,6 @@ var defaultDashboardLocaleBundle = dashboardLocaleBundle{
 		"statistics_unavailable":   "Statistics unavailable",
 		"no_statistics":            "No statistics yet",
 		"name_pv":                  "PV",
-		"name_load":                "Load",
 		"name_grid":                "Grid",
 		"name_battery":             "Battery",
 	},
@@ -225,6 +228,38 @@ func mergeDashboardLocale(base dashboardLocaleBundle, override dashboardLocaleBu
 		}
 	}
 	return ret
+}
+
+// dashboardViewTitles maps every supported translation of a prototype view
+// title to its translation in the current bundle.
+func dashboardViewTitles(assetDir string, current dashboardLocaleBundle) (map[string]string, error) {
+	ret := make(map[string]string)
+	for _, language := range dashboardLanguages {
+		bundle, _, err := localizedDashboardBundle(assetDir, language)
+		if err != nil {
+			return nil, err
+		}
+		for key, title := range bundle.Dashboard {
+			if strings.HasPrefix(key, "view_") {
+				ret[title] = current.Dashboard[key]
+			}
+		}
+	}
+	return ret, nil
+}
+
+// relocalizeDashboardViewTitle updates the prototype part of a saved title.
+// With several targets the plant name precedes it.
+func relocalizeDashboardViewTitle(saved string, viewTitles map[string]string) string {
+	for title, localized := range viewTitles {
+		if saved == title {
+			return localized
+		}
+		if strings.HasSuffix(saved, " "+title) {
+			return strings.TrimSuffix(saved, title) + localized
+		}
+	}
+	return saved
 }
 
 func dashboardReplacementMap(bundle dashboardLocaleBundle) map[string]string {

@@ -174,7 +174,7 @@ func TestDashboardFallbackPreservesBestRankAndVerifiedViewOrder(t *testing.T) {
 		old := map[string]any{"views": []any{map[string]any{"title": "Saved title", "path": "saved-path"}}}
 		state.DashboardHash, _ = hashCanonicalJSON(old)
 		desired := map[string]any{"views": []any{map[string]any{"title": "Changed label", "path": "new-path"}}}
-		if !preserveDashboardViews(desired, old, state, got.targets) || !reflect.DeepEqual(desired, old) {
+		if !preserveDashboardViews(desired, old, state, got.targets, nil) || !reflect.DeepEqual(desired, old) {
 			t.Fatalf("verified saved views lost: %v", desired)
 		}
 	}

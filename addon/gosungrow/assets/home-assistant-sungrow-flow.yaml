@@ -71,6 +71,7 @@ views:
               rows: auto
             labels:
               period: Last 24 hours
+              last_change: Last change
               unavailable: History unavailable
             hours_to_show: 24
             refresh_interval: 60
@@ -80,8 +81,9 @@ views:
                 color: "#e8a200"
                 fill: true
               - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_load_power
-                name: Load
+                name: Consumption
                 color: "#87919a"
+                wide: true
               - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_grid_power
                 name: Grid
                 color: "#3b86f0"
@@ -101,6 +103,7 @@ views:
               rows: auto
             labels:
               period: Last 24 hours
+              last_change: Last change
               unavailable: History unavailable
             hours_to_show: 24
             refresh_interval: 120
@@ -121,6 +124,7 @@ views:
               rows: auto
             labels:
               period: Last 24 hours
+              last_change: Last change
               unavailable: History unavailable
             hours_to_show: 24
             refresh_interval: 300
@@ -131,7 +135,7 @@ views:
                 color: "#e8a200"
                 fill: true
               - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13116
-                name: PV To Load
+                name: PV To Home
                 color: "#b86e00"
                 dotted: true
               - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13174
@@ -166,7 +170,6 @@ views:
               month: 12
               year: 5
             labels:
-              title: Energy Summary
               period_day: Day
               period_month: Month
               period_year: Year
@@ -210,7 +213,7 @@ views:
                 name: PV
                 color: "#e8a200"
               - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_load_power
-                name: Load
+                name: Consumption
                 color: "#87919a"
               - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_grid_power
                 name: Grid
@@ -232,7 +235,7 @@ views:
             refresh_interval: 60
             entities:
               - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_pv_to_load_power
-                name: PV To Load
+                name: PV To Home
                 color: "#e8a200"
               - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_pv_to_battery_power
                 name: PV To Battery
@@ -244,7 +247,7 @@ views:
       - type: grid
         cards:
           - type: heading
-            heading: Load Sources
+            heading: Consumption Sources
             icon: mdi:home-lightning-bolt-outline
           - type: history-graph
             layout_options:
@@ -254,13 +257,13 @@ views:
             refresh_interval: 60
             entities:
               - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_pv_to_load_power
-                name: PV To Load
+                name: PV To Home
                 color: "#e8a200"
               - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_battery_to_load_power
-                name: Battery To Load
+                name: Battery To Home
                 color: "#16a765"
               - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_grid_to_load_power
-                name: Grid To Load
+                name: Grid To Home
                 color: "#3b86f0"
 
       - type: grid
@@ -279,7 +282,7 @@ views:
                 name: Grid Net
                 color: "#87919a"
               - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_grid_to_load_power
-                name: Grid To Load
+                name: Grid To Home
                 color: "#3b86f0"
               - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_pv_to_grid_power
                 name: PV To Grid
@@ -342,7 +345,7 @@ views:
                 name: PV Yield
                 color: "#e8a200"
               - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13116
-                name: PV To Load
+                name: PV To Home
                 color: "#b86e00"
               - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13174
                 name: PV To Battery

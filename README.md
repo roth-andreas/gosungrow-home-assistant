@@ -115,6 +115,8 @@ Live Flow uses two of three available columns alongside Today and fills the avai
 
 Today shows where the solar yield went and where the consumption came from. A gray part marks energy that the source readings do not explain. Sungrow reports battery charging and inverter output only as totals. GoSungrow therefore counts solar first when it assigns them to routes.
 
+Charts on the Overview show the time of the last change. Live Flow can be newer in live mode, so values may differ. In Aggregates, select a value to show only that series. Phones show the latest periods when not all bars fit.
+
 ## Battery power in Live Flow
 
 The reading inside the battery circle is the battery power. The charge level and direction are shown next to it, and the ring around the circle shows the charge level. For automatic values calculated from directional flows, positive means net discharge and negative means net charge. The published legacy MQTT `battery_power` sensor uses the opposite sign. A manually selected battery sensor keeps its own value and sign.

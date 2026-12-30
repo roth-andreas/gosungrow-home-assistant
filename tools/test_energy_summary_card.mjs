@@ -487,7 +487,7 @@ test("battery caption and direction localize, fall back, and escape custom text"
 test("Live Flow renders localized battery charging, discharge, and explicit labels", () => {
   const labels = [
     ["en-US", "Battery charging", "Discharging"],
-    ["de-DE", "Akku wird geladen", "Entlädt"],
+    ["de-DE", "Batterie wird geladen", "Entlädt"],
     ["sv-SE", "Batteriet laddas", "Urladdar"],
     ["es-ES", "Cargando la batería", "Descargando"],
     ["fr-FR", "Battery charging", "Discharging"],
@@ -981,6 +981,36 @@ test("daily recorder max is preferred for accumulating daily sensors", () => {
   const monthChart = chartFor(card, "month", rows);
   assert.deepEqual(values(monthChart), [27]);
   assert.equal(card._headlineStatValue("month", entityID).value, 27);
+});
+
+test("a value carried over midnight does not replace the day's own total", () => {
+  const day = (date, max, state) => ({ ...maxRow(date, max), state });
+  const total = (...rows) => values(chartFor(createCard("2026-05-18T12:00:00.000Z", 3), "day", rows));
+  assert.deepEqual(total(day("2026-05-16", 1.9, 1.9), day("2026-05-17", 1.9, 1.2)), [1.9, 1.2, 3]);
+  assert.deepEqual(total(day("2026-05-16", 1.9, 1.9), day("2026-05-17", 2, 0)), [1.9, 0, 3], "late increment and an empty day");
+  assert.deepEqual(total(day("2026-05-16", 1.9, 1.9), day("2026-05-17", 5, 5)), [1.9, 5, 3]);
+  assert.deepEqual(total(day("2026-05-15", 1.9, 1.9), day("2026-05-17", 1.9, 1.2)), [1.9, 1.9, 3], "no preceding day");
+  assert.deepEqual(total(day("2026-05-16", 8, 0.1), day("2026-05-17", 6, 0.1)), [8, 6, 3], "reset before midnight");
+  assert.deepEqual(total(maxRow("2026-05-16", 1.9), maxRow("2026-05-17", 1.9)), [1.9, 1.9, 3], "no closing state");
+  const card = createCard("2026-05-18T12:00:00.000Z", 3);
+  const rows = [day("2026-05-16", 1.9, 1.9), day("2026-05-17", 1.9, 1.2)];
+  for (const period of ["month", "year"]) assert.equal(values(chartFor(card, period, rows))[0].toFixed(1), "6.1");
+});
+
+test("aggregate bars stay readable and axis values are localized", () => {
+  const card = createCard("2026-05-18T12:00:00.000Z", 3);
+  const chart = (series, buckets) => ({ buckets: Array.from({ length: buckets }, (_, key) => ({ key })), series: Array.from({ length: series }, () => ({ values: Array.from({ length: buckets }, (_, key) => key) })) });
+  card._width = () => 330;
+  const narrow = card._fittingChart(chart(6, 14));
+  assert.ok(narrow.buckets.length >= 5 && narrow.buckets.length < 14);
+  assert.equal(narrow.buckets.at(-1).key, 13);
+  assert.deepEqual([...narrow.series[0].values], [...narrow.buckets].map(({ key }) => key));
+  assert.equal(card._fittingChart(chart(1, 14)).buckets.length, 14);
+  card._hass.locale = { language: "de-DE" };
+  assert.equal(card._formatAxis(1000, 2000), "1.000");
+  assert.equal(card._formatAxis(2.5, 5), "2,5");
+  assert.equal(card._formatAxis(0.25, 1), "0,25");
+  assert.match(card._renderMetric({ key: "production", label: "x", display: "1", available: true }), /<button[^>]*aria-pressed="false"/);
 });
 
 test("month boundary keeps previous month total and starts current month from live day", () => {
@@ -1495,6 +1525,20 @@ test("history chart holds values, breaks gaps, converts units and splits the sig
   body = render(card);
   assert.match(body, /Grid<\/span><span class="value">2\.00 kW/);
   assert.match(body, /PV<\/span><span class="value">0 W/);
+});
+
+test("history chart keeps a covered source visible and names the last change", () => {
+  const now = Date.parse("2026-05-16T12:00:00Z"), at = (hours) => new Date(now - hours * 3600000).toISOString();
+  const states = { "sensor.home": { state: "2", attributes: { unit_of_measurement: "kW" }, last_updated: at(1) }, "sensor.grid": { state: "2", attributes: { unit_of_measurement: "kW" }, last_updated: at(2) } };
+  const card = chartCard([{ entity: "sensor.home", name: "Consumption", color: "#87919a", wide: true }, { entity: "sensor.grid", name: "Grid", color: "#3b86f0" }], {}, states, now);
+  let body = render(card);
+  assert.ok(body.indexOf('class="line wide"') < body.indexOf('style="stroke:#3b86f0"'));
+  assert.equal(body.match(/class="line wide"/g).length, 1);
+  assert.ok(body.includes(`Last change ${card._time(now - 3600000, now)}`));
+  states["sensor.home"].last_updated = states["sensor.grid"].last_updated = at(48);
+  assert.match(render(card), /Last change [A-Z][a-z]{2}/);
+  states["sensor.home"].last_updated = states["sensor.grid"].last_updated = undefined;
+  assert.doesNotMatch(render(card), /Last change/);
 });
 
 test("history chart fetches only its visible entities and reports missing history", async () => {

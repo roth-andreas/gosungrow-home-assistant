@@ -427,6 +427,11 @@ func reconcileManagedDashboardWithAssetRoots(parent context.Context, targets []h
 		currentConfig = nil
 	}
 
+	viewTitles, err := dashboardViewTitles(opts.AssetDir, localeBundle)
+	if err != nil {
+		return err
+	}
+
 	stage = "render"
 	templatePath := filepath.Join(opts.AssetDir, dashboardTemplateFile)
 	config, err := renderDashboardConfig(templatePath, opts.DashboardTitle, targets, localeBundle)
@@ -434,7 +439,7 @@ func reconcileManagedDashboardWithAssetRoots(parent context.Context, targets []h
 		return err
 	}
 	if opts.discovery != nil {
-		viewsVerified := !selection.keepViews || preserveDashboardViews(config, currentConfig, managedState, targets)
+		viewsVerified := !selection.keepViews || preserveDashboardViews(config, currentConfig, managedState, targets, viewTitles)
 		awaitingSavedViews = false
 		if !viewsVerified {
 			selection.reason = dashboardContinuityUnverified
@@ -932,6 +937,7 @@ func renderDashboardConfig(templatePath string, dashboardTitle string, targets [
 		return nil, fmt.Errorf("dashboard template %q does not contain any views", templatePath)
 	}
 
+	replacements := dashboardReplacementMap(localeBundle)
 	generatedViews := make([]any, 0, len(targets)*len(rawViews))
 	for _, target := range targets {
 		for _, rawView := range rawViews {
@@ -957,6 +963,9 @@ func renderDashboardConfig(templatePath string, dashboardTitle string, targets [
 				if prototypePath == "" {
 					prototypePath = dashboardSlug(prototypeTitle)
 				}
+				if localized, ok := replacements[prototypeTitle]; ok {
+					prototypeTitle = localized
+				}
 				viewMap["title"] = fmt.Sprintf("%s %s", target.ViewTitle, prototypeTitle)
 				viewMap["path"] = dashboardSlug(fmt.Sprintf("%s-%s", target.ViewPath, prototypePath))
 			}
@@ -968,7 +977,7 @@ func renderDashboardConfig(templatePath string, dashboardTitle string, targets [
 	template["title"] = dashboardTitle
 	template["views"] = generatedViews
 
-	localized := localizeDashboardValue(template, dashboardReplacementMap(localeBundle))
+	localized := localizeDashboardValue(template, replacements)
 	localized = injectFlowCardLabels(localized, localeBundle.FlowCard)
 	localizedTemplate, ok := localized.(map[string]any)
 	if !ok {

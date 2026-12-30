@@ -311,7 +311,7 @@ func dashboardViewPathConflict(config map[string]any) bool {
 	return false
 }
 
-func preserveDashboardViews(desired, current map[string]any, state *haDashboardState, targets []haDashboardTarget) bool {
+func preserveDashboardViews(desired, current map[string]any, state *haDashboardState, targets []haDashboardTarget, viewTitles map[string]string) bool {
 	newViews, _ := desired["views"].([]any)
 	oldViews, _ := current["views"].([]any)
 	if len(targets) == 0 || len(newViews) == 0 || len(newViews) != len(oldViews) || len(newViews)%len(targets) != 0 {
@@ -355,7 +355,8 @@ func preserveDashboardViews(desired, current map[string]any, state *haDashboardS
 	}
 	for i, raw := range newViews {
 		view := raw.(map[string]any) // Rendering already validated the view shape.
-		view["path"], view["title"] = savedViews[i]["path"], savedViews[i]["title"]
+		view["path"] = savedViews[i]["path"]
+		view["title"] = relocalizeDashboardViewTitle(stringValue(savedViews[i]["title"]), viewTitles)
 	}
 	return true
 }

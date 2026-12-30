@@ -46,7 +46,7 @@ func TestDashboardInjectsLocalizedBatteryChargingLabel(t *testing.T) {
 		name, language, dir, locale, label string
 	}{
 		{"English", "en-US", assetDir, "en", "Battery charging"},
-		{"German", "de-DE", assetDir, "de", "Akku wird geladen"},
+		{"German", "de-DE", assetDir, "de", "Batterie wird geladen"},
 		{"Swedish", "sv-SE", assetDir, "sv", "Batteriet laddas"},
 		{"Spanish", "es-ES", assetDir, "es", "Cargando la batería"},
 		{"unsupported locale", "fr-FR", assetDir, "en", "Battery charging"},
@@ -194,14 +194,14 @@ func TestDashboardHistoryChartColors(t *testing.T) {
 	}
 	const solar, solarDetail, battery, discharge, gridImport, export, neutral = "#e8a200", "#b86e00", "#16a765", "#0e7c7b", "#3b86f0", "#8b67e0", "#87919a"
 	expected := map[string][]string{
-		"Power Balance":    {solar, neutral, gridImport, battery},
-		"Battery":          {battery},
-		"Daily Energy":     {solar, solarDetail, battery, export, gridImport},
-		"Solar Allocation": {solar, battery, export},
-		"Load Sources":     {solar, battery, gridImport},
-		"Grid Exchange":    {neutral, gridImport, export},
-		"Battery Flow":     {neutral, battery, gridImport, discharge},
-		"Battery SOC":      {battery},
+		"Power Balance":       {solar, neutral, gridImport, battery},
+		"Battery":             {battery},
+		"Daily Energy":        {solar, solarDetail, battery, export, gridImport},
+		"Solar Allocation":    {solar, battery, export},
+		"Consumption Sources": {solar, battery, gridImport},
+		"Grid Exchange":       {neutral, gridImport, export},
+		"Battery Flow":        {neutral, battery, gridImport, discharge},
+		"Battery SOC":         {battery},
 	}
 	charts := 0
 	for _, view := range dashboard.Views {
@@ -236,6 +236,96 @@ func TestDashboardHistoryChartColors(t *testing.T) {
 	for name, color := range map[string]string{"solar": solar, "battery": battery, "gridImport": gridImport, "gridExport": export, "home": neutral} {
 		if !strings.Contains(string(card), name+`: "`+color+`"`) {
 			t.Errorf("Live Flow does not use %s for %s", color, name)
+		}
+	}
+}
+
+func TestDashboardTemplateTextsAreTranslated(t *testing.T) {
+	assetDir := filepath.Join("..", "addon", "gosungrow", "assets")
+	raw, err := os.ReadFile(filepath.Join(assetDir, dashboardTemplateFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var template map[string]any
+	if err := yaml.Unmarshal(raw, &template); err != nil {
+		t.Fatal(err)
+	}
+	english := make(map[string]string)
+	for key, text := range defaultDashboardLocaleBundle.Dashboard {
+		english[text] = key
+	}
+	var visit func(value any, labels bool)
+	visit = func(value any, labels bool) {
+		switch typed := value.(type) {
+		case []any:
+			for _, entry := range typed {
+				visit(entry, false)
+			}
+		case map[string]any:
+			for key, entry := range typed {
+				if text, ok := entry.(string); ok && (labels || key == "title" || key == "heading" || key == "name") && english[text] == "" {
+					t.Errorf("%s %q has no translation key", key, text)
+				}
+				visit(entry, key == "labels")
+			}
+		}
+	}
+	visit(template["views"], false)
+
+	for _, language := range dashboardLanguages {
+		bundle, locale, err := localizedDashboardBundle(assetDir, language)
+		if err != nil || locale != language {
+			t.Fatalf("locale %q = %q, %v", language, locale, err)
+		}
+		translated := make(map[string]string)
+		for key, text := range defaultDashboardLocaleBundle.Dashboard {
+			got := bundle.Dashboard[key]
+			if previous, ok := translated[text]; ok && previous != got {
+				t.Errorf("%s: %q has the translations %q and %q", language, text, previous, got)
+			}
+			translated[text] = got
+		}
+	}
+}
+
+func TestDashboardViewTitlesFollowTheLanguage(t *testing.T) {
+	assetDir := filepath.Join("..", "addon", "gosungrow", "assets")
+	german, _, err := localizedDashboardBundle(assetDir, "de")
+	if err != nil {
+		t.Fatal(err)
+	}
+	titles, err := dashboardViewTitles(assetDir, german)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for saved, want := range map[string]string{
+		"Overview": "Übersicht", "Agregat": "Agregat", "Aggregat": "Aggregate", "Fuentes de datos": "Datenquellen", "Trends": "Trends",
+		"Roof Data Sources": "Roof Datenquellen", "My view": "My view", "RoofOverview": "RoofOverview",
+	} {
+		if got := relocalizeDashboardViewTitle(saved, titles); got != want {
+			t.Errorf("title %q = %q, want %q", saved, got, want)
+		}
+	}
+
+	targets := []haDashboardTarget{{PsKey: "1_14_1_1", ViewTitle: "Roof", ViewPath: "roof"}, {PsKey: "2_14_1_1", ViewTitle: "Barn", ViewPath: "barn"}}
+	template := filepath.Join(assetDir, dashboardTemplateFile)
+	old, err := renderDashboardConfig(template, defaultDashboardTitle, targets, defaultDashboardLocaleBundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	desired, err := renderDashboardConfig(template, defaultDashboardTitle, targets, german)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash, _ := hashCanonicalJSON(old)
+	state := &haDashboardState{TargetPsKeys: []string{"1_14_1_1", "2_14_1_1"}, DashboardHash: hash}
+	for _, stage := range []string{"rendered", "preserved"} {
+		if stage == "preserved" && !preserveDashboardViews(desired, old, state, targets, titles) {
+			t.Fatal("saved views were not preserved")
+		}
+		first, last := desired["views"].([]any)[0].(map[string]any), desired["views"].([]any)[7].(map[string]any)
+		if first["title"] != "Roof Übersicht" || first["path"] != "roof-overview" || last["title"] != "Barn Datenquellen" || last["path"] != "barn-data-sources" {
+			t.Errorf("%s views: %v %v, %v %v", stage, first["title"], first["path"], last["title"], last["path"])
 		}
 	}
 }

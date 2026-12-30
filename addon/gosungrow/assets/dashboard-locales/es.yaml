@@ -85,7 +85,7 @@ dashboard:
   heading_battery_soc: Carga de batería (SOC)
   heading_energy_summary: Resumen energético
   name_pv_yield: Rendimiento FV
-  name_pv_to_load: FV a Consumo
+  name_pv_to_load: FV a Casa
   name_pv_to_battery: FV a Batería
   name_pv_to_grid: FV a Red
   name_feed_in: Inyección a la red
@@ -96,8 +96,9 @@ dashboard:
   name_from_grid: De la red
   name_to_battery: A la batería
   name_from_battery: De la batería
-  name_grid_to_load: Red a Consumo
-  name_grid_to_battery: Red a batería
+  name_grid_to_load: Red a Casa
+  name_battery_to_load: Batería a Casa
+  name_grid_to_battery: Red a Batería
   today_pv_to_home: Directo a casa
   today_pv_to_battery: A la batería
   today_from_solar: Directo del sol
@@ -105,6 +106,7 @@ dashboard:
   today_battery_level: Nivel de batería
   today_not_assigned: Sin asignar
   chart_period: Últimas 24 horas
+  chart_last_change: Último cambio
   chart_unavailable: Historial no disponible
   name_grid_net: Red neto
   name_battery_soc: Carga de batería (SOC)
@@ -117,7 +119,6 @@ dashboard:
   statistics_unavailable: Estadísticas no disponibles
   no_statistics: Sin estadísticas aún
   name_pv: Solar
-  name_load: Consumo
   name_grid: Red
   name_battery: Batería
 flow_card:

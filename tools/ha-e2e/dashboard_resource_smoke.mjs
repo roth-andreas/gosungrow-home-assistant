@@ -207,7 +207,7 @@ async function verifyBrowser() {
         await document.fonts.ready;
         const chargingLabels = [
           ["en-US", "Battery charging"],
-          ["de-DE", "Akku wird geladen"],
+          ["de-DE", "Batterie wird geladen"],
           ["sv-SE", "Batteriet laddas"],
           ["es-ES", "Cargando la batería"],
           ["fr-FR", "Battery charging"],

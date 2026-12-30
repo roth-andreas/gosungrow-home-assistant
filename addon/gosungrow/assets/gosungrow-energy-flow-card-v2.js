@@ -858,7 +858,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
         node_home: "Haus",
         node_battery: "Batterie",
         battery_power_caption: "Batterieleistung",
-        battery_status_charging: "Akku wird geladen",
+        battery_status_charging: "Batterie wird geladen",
         battery_status_discharging: "Entlädt",
         battery_status_idle: "Inaktiv",
         battery_status_balanced: "Ausgeglichene Flüsse",
@@ -987,8 +987,14 @@ class GoSungrowEnergyTodayCard extends GoSungrowBaseCard {
     .head { display: flex; justify-content: space-between; gap: 8px; width: 100%; font-size: 16px; font-weight: 500; }
     .bar { display: flex; gap: 3px; height: 22px; margin-top: 8px; border-radius: 6px; overflow: hidden; background: var(--divider-color, #87919a55); }
     .bar i { border-radius: 3px; }
-    .parts { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 14px; margin-top: 10px; font-size: 14px; color: var(--secondary-text-color); }
+    section { container-type: inline-size; }
+    .parts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 12px; margin-top: 10px; font-size: 14px; color: var(--secondary-text-color); }
+    .parts.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .parts .value { display: block; font-size: 15px; }
+    @container (max-width: 330px) {
+      .parts, .parts.four { grid-template-columns: minmax(0, 1fr); }
+      .parts .value { float: right; }
+    }
     .swatch { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 6px; }
     .note { margin-bottom: 10px; }
   `;
@@ -1029,7 +1035,7 @@ class GoSungrowEnergyTodayCard extends GoSungrowBaseCard {
       <section>
         <button type="button" class="head" ${target(total)}><span>${this._escape(name)}</span><span class="value">${this._escape(text(total || {}))}</span></button>
         <div class="bar" aria-hidden="true">${parts.filter(({ value }) => value > 0).map(({ value, color }) => `<i style="width:${(value / length * 100).toFixed(2)}%;background:${color}"></i>`).join("")}</div>
-        ${total === parts[0] ? "" : `<div class="parts">${parts.map((part) => `
+        ${total === parts[0] ? "" : `<div class="parts${parts.length === 4 ? " four" : ""}">${parts.map((part) => `
           <button type="button" ${target(part)}><span class="swatch" style="background:${part.color}"></span>${this._escape(part.label)}<span class="value">${this._escape(text(part))}</span></button>`).join("")}</div>`}
       </section>`;
   }
@@ -1076,19 +1082,21 @@ class GoSungrowHistoryChartCard extends GoSungrowBaseCard {
   }
 
   static styles = `
-    .top { display: flex; justify-content: flex-end; font-size: 14px; color: var(--secondary-text-color); }
+    .top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; font-size: 14px; color: var(--secondary-text-color); }
     .chart { display: block; width: 100%; height: 220px; margin-top: 4px; touch-action: pan-y; }
     .chart text { font-size: 13px; fill: var(--secondary-text-color); }
     .grid { stroke: var(--divider-color, #87919a55); }
     .mark { stroke: var(--secondary-text-color); stroke-opacity: 0.6; }
     .cursor { stroke: var(--secondary-text-color); stroke-dasharray: 3 5; }
     .line { fill: none; stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; }
+    .line.wide { stroke-width: 6; stroke-opacity: 0.55; }
     .line.dotted { stroke-dasharray: 1 5; }
     .area { fill-opacity: 0.16; }
     .dot { stroke: var(--ha-card-background, var(--card-background-color, #fff)); stroke-width: 2; }
     .legend { display: grid; gap: 5px; margin-top: 12px; font-size: 15px; color: var(--secondary-text-color); }
     .legend button { display: flex; align-items: center; gap: 8px; width: 100%; }
     .legend i { flex: none; width: 16px; border-top: 3px solid; }
+    .legend i.wide { border-top-width: 6px; opacity: 0.55; }
     .legend i.dotted { border-top-style: dotted; }
     .legend .value { margin-left: auto; }
   `;
@@ -1275,11 +1283,20 @@ class GoSungrowHistoryChartCard extends GoSungrowBaseCard {
     this._render();
   }
 
+  // Home Assistant keeps the time of the last change, not of the last reading.
+  _lastChange(series) {
+    const times = series.filter(({ points }) => Number.isFinite(points[points.length - 1]?.value))
+      .map(({ entity }) => Date.parse(this._hass.states[entity]?.last_updated)).filter(Number.isFinite);
+    return times.length ? Math.max(...times) : NaN;
+  }
+
   _time(at, now) {
     const options = { hour: "2-digit", minute: "2-digit" };
     if (new Date(at).toDateString() !== new Date(now).toDateString()) options.weekday = "short";
     return new Intl.DateTimeFormat(this._locale(), options).format(at);
   }
+
+  _lineStyle({ dotted, wide }) { return wide ? "wide" : dotted ? "dotted" : ""; }
 
   _render() {
     if (!this.shadowRoot || !this._hass) return;
@@ -1298,12 +1315,13 @@ class GoSungrowHistoryChartCard extends GoSungrowBaseCard {
     const legend = series.map((entry) => {
       const value = this._valueAt(entry.points, at);
       const color = value < 0 && entry.negative_color || entry.color;
-      return `<button type="button" data-entity="${this._escape(entry.entity)}"><i class="${entry.dotted ? "dotted" : ""}" style="border-color:${this._escape(color)}"></i><span>${this._escape(title(entry))}</span><span class="value">${this._escape(this._format(value, unit))}</span></button>`;
+      return `<button type="button" data-entity="${this._escape(entry.entity)}"><i class="${this._lineStyle(entry)}" style="border-color:${this._escape(color)}"></i><span>${this._escape(title(entry))}</span><span class="value">${this._escape(this._format(value, unit))}</span></button>`;
     }).join("");
     const label = cursor === undefined ? this._label("period", "Last 24 hours") : this._time(cursor, end);
+    const changed = this._lastChange(series);
     this._paint(`
       ${this._failed ? `<div class="note" role="status">${this._escape(this._label("unavailable", "History unavailable"))}</div>` : ""}
-      <div class="top"><span>${this._escape(unit ? `${unit}, ${label}` : label)}</span></div>
+      <div class="top"><span>${Number.isFinite(changed) ? this._escape(`${this._label("last_change", "Last change")} ${this._time(changed, end)}`) : ""}</span><span>${this._escape(unit ? `${unit}, ${label}` : label)}</span></div>
       ${this._chart(series, unit, start, end, cursor, series.map(title).join(", "))}
       <div class="legend">${legend}</div>`);
   }
@@ -1332,25 +1350,28 @@ class GoSungrowHistoryChartCard extends GoSungrowBaseCard {
       grid.push(`<text x="${position}" y="${height - 5}" text-anchor="middle">${this._escape(new Intl.DateTimeFormat(this._locale(), { hour: "2-digit", minute: "2-digit" }).format(tick))}</text>`);
     }
 
-    const areas = [], lines = [], dots = [];
+    const areas = [], wide = [], lines = [], dots = [];
     for (const entry of series) {
       const paths = entry.runs.map((run) => run.map(([at, value], index) => `${index ? "L" : "M"}${x(at)} ${y(value)}`).join(""));
       const color = this._escape(entry.color);
       if (entry.fill) entry.runs.forEach((run, index) => areas.push(`<path class="area" style="fill:${color}" d="${paths[index]}L${x(run[run.length - 1][0])} ${zero}L${x(run[0][0])} ${zero}Z"></path>`));
-      const draw = (stroke, clip = "") => `<path class="line${entry.dotted ? " dotted" : ""}" style="stroke:${this._escape(stroke)}" d="${paths.join("")}"${clip}></path>`;
-      if (paths.length) lines.unshift(entry.negative_color && low < 0 ? draw(entry.color, ` clip-path="url(#above)"`) + draw(entry.negative_color, ` clip-path="url(#below)"`) : draw(entry.color));
+      const draw = (stroke, clip = "") => `<path class="line ${this._lineStyle(entry)}" style="stroke:${this._escape(stroke)}" d="${paths.join("")}"${clip}></path>`;
+      if (paths.length) (entry.wide ? wide : lines).unshift(entry.negative_color && low < 0 ? draw(entry.color, ` clip-path="url(#above)"`) + draw(entry.negative_color, ` clip-path="url(#below)"`) : draw(entry.color));
       const value = this._valueAt(entry.points, cursor ?? end);
       if (paths.length && Number.isFinite(value)) dots.push(`<circle class="dot" style="fill:${this._escape(value < 0 && entry.negative_color || entry.color)}" cx="${x(cursor ?? end)}" cy="${y(value)}" r="4"></circle>`);
     }
     return `
       <svg class="chart" viewBox="0 0 ${width} ${height}" tabindex="0" role="img" aria-label="${this._escape(`${names}, ${this._label("period", "Last 24 hours")}`)}">
         <defs><clipPath id="above"><rect width="${width}" height="${zero}"></rect></clipPath><clipPath id="below"><rect y="${zero}" width="${width}" height="${height}"></rect></clipPath></defs>
-        ${grid.join("")}${areas.join("")}${lines.join("")}
+        ${grid.join("")}${areas.join("")}${wide.join("")}${lines.join("")}
         ${cursor === undefined ? "" : `<path class="cursor" d="M${x(cursor)} ${top}V${bottom}"></path>`}
         ${dots.join("")}
       </svg>`;
   }
 }
+
+const goSungrowSummaryMargin = { top: 16, right: 12, bottom: 34, left: 52 };
+const goSungrowSummaryBars = { minimumBar: 5, barGap: 1, groupGap: 8 };
 
 class GoSungrowEnergySummaryCard extends HTMLElement {
   static getStubConfig() {
@@ -1436,8 +1457,11 @@ class GoSungrowEnergySummaryCard extends HTMLElement {
 
     const period = this._period || "day";
     const values = this._metricDefinitions().map((metric) => this._metricDisplay(metric, period));
-    const chart = this._chartDisplay(period, values);
-    const title = this._label("title", this._config.title || "Energy Summary");
+    if (!values.some((metric) => metric.key === this._selected)) this._selected = "";
+    const chart = this._fittingChart(this._chartDisplay(period, values.filter((metric) => !this._selected || metric.key === this._selected)));
+    const title = this._label("title", this._config.title || "");
+    const focused = this.shadowRoot.activeElement;
+    const focus = ["data-period", "data-metric"].filter((name) => focused?.hasAttribute?.(name)).map((name) => `[${name}="${focused.getAttribute(name)}"]`)[0];
     const status = this._statisticsStatus(period);
 
     this.shadowRoot.innerHTML = `
@@ -1468,7 +1492,7 @@ class GoSungrowEnergySummaryCard extends HTMLElement {
         .title {
           min-width: 0;
           color: var(--primary-text-color);
-          font-size: 0.96rem;
+          font-size: 16px;
           font-weight: 650;
           overflow: hidden;
           text-overflow: ellipsis;
@@ -1496,7 +1520,7 @@ class GoSungrowEnergySummaryCard extends HTMLElement {
           border: 0;
           border-radius: 7px;
           font: inherit;
-          font-size: 0.82rem;
+          font-size: 14px;
           font-weight: 650;
           cursor: pointer;
         }
@@ -1513,12 +1537,24 @@ class GoSungrowEnergySummaryCard extends HTMLElement {
           gap: 10px;
         }
 
-        .metric {
+        button.metric {
+          height: auto;
+          text-align: left;
+          white-space: normal;
           min-width: 0;
           padding: 12px;
           border-radius: 8px;
           background: rgba(148, 163, 184, 0.09);
           border: 1px solid rgba(148, 163, 184, 0.1);
+        }
+
+        button.metric[aria-pressed="true"] {
+          border-color: var(--primary-text-color);
+        }
+
+        button:focus-visible {
+          outline: 2px solid var(--primary-color);
+          outline-offset: 2px;
         }
 
         .metric-name {
@@ -1527,7 +1563,7 @@ class GoSungrowEnergySummaryCard extends HTMLElement {
           gap: 7px;
           min-width: 0;
           color: var(--secondary-text-color);
-          font-size: 0.78rem;
+          font-size: 14px;
           font-weight: 600;
         }
 
@@ -1541,7 +1577,7 @@ class GoSungrowEnergySummaryCard extends HTMLElement {
         .metric-value {
           margin-top: 8px;
           color: var(--primary-text-color);
-          font-size: 1.22rem;
+          font-size: 20px;
           font-weight: 750;
           line-height: 1.1;
           font-variant-numeric: tabular-nums;
@@ -1550,7 +1586,7 @@ class GoSungrowEnergySummaryCard extends HTMLElement {
 
         .metric-value.unavailable {
           color: var(--secondary-text-color);
-          font-size: 0.9rem;
+          font-size: 15px;
           font-weight: 650;
           white-space: normal;
         }
@@ -1558,7 +1594,7 @@ class GoSungrowEnergySummaryCard extends HTMLElement {
         .status {
           margin-top: 10px;
           color: var(--secondary-text-color);
-          font-size: 0.78rem;
+          font-size: 14px;
         }
 
         .chart-wrap {
@@ -1628,7 +1664,7 @@ class GoSungrowEnergySummaryCard extends HTMLElement {
 
         .tooltip-title {
           margin-bottom: 7px;
-          font-size: 0.78rem;
+          font-size: 14px;
           font-weight: 750;
         }
 
@@ -1638,7 +1674,7 @@ class GoSungrowEnergySummaryCard extends HTMLElement {
           align-items: center;
           gap: 7px;
           min-width: 0;
-          font-size: 0.76rem;
+          font-size: 13px;
           line-height: 1.45;
         }
 
@@ -1675,7 +1711,7 @@ class GoSungrowEnergySummaryCard extends HTMLElement {
           gap: 6px;
           min-width: 0;
           color: var(--secondary-text-color);
-          font-size: 0.76rem;
+          font-size: 13px;
           font-weight: 600;
         }
 
@@ -1697,8 +1733,8 @@ class GoSungrowEnergySummaryCard extends HTMLElement {
       <ha-card>
         <div class="summary">
           <div class="topbar">
-            <div class="title">${this._escape(title)}</div>
-            <div class="periods" role="tablist" aria-label="${this._escape(title)}">
+            ${title ? `<div class="title">${this._escape(title)}</div>` : ""}
+            <div class="periods" role="tablist">
               ${this._renderPeriodButton("day", period)}
               ${this._renderPeriodButton("month", period)}
               ${this._renderPeriodButton("year", period)}
@@ -1724,7 +1760,15 @@ class GoSungrowEnergySummaryCard extends HTMLElement {
         this._ensureStatistics();
       });
     });
+    this.shadowRoot.querySelectorAll("button[data-metric]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const key = button.getAttribute("data-metric");
+        this._selected = key === this._selected ? "" : key;
+        this._render();
+      });
+    });
     this._bindChartTooltip(chart);
+    if (focus) this.shadowRoot.querySelector(focus)?.focus();
   }
 
   _renderPeriodButton(period, activePeriod) {
@@ -1740,21 +1784,29 @@ class GoSungrowEnergySummaryCard extends HTMLElement {
   _renderMetric(metric) {
     const valueClass = metric.available ? "metric-value" : "metric-value unavailable";
     return `
-      <div class="metric">
+      <button type="button" class="metric" data-metric="${this._escape(metric.key)}" aria-pressed="${metric.key === this._selected}">
         <div class="metric-name">
           <span class="dot" style="background:${metric.color};"></span>
           <span>${this._escape(metric.label)}</span>
         </div>
         <div class="${valueClass}">${this._escape(metric.display)}</div>
         ${metric.warning ? `<div class="status">${this._escape(metric.warning)}</div>` : ""}
-      </div>
+      </button>
     `;
+  }
+
+  // Bars stay wide enough to compare. Older buckets give way first.
+  _fittingChart(chart) {
+    const { minimumBar, barGap, groupGap } = goSungrowSummaryBars;
+    const width = this._width() - goSungrowSummaryMargin.left - goSungrowSummaryMargin.right;
+    const count = Math.max(1, Math.floor(width / (chart.series.length * (minimumBar + barGap) - barGap + groupGap)));
+    return { buckets: chart.buckets.slice(-count), series: chart.series.map((series) => ({ ...series, values: series.values.slice(-count) })) };
   }
 
   _renderChart(chart) {
     const width = this._chartWidth = this._width();
     const height = 230;
-    const margin = { top: 16, right: 12, bottom: 34, left: 44 };
+    const margin = goSungrowSummaryMargin;
     const plotWidth = width - margin.left - margin.right;
     const plotHeight = height - margin.top - margin.bottom;
 
@@ -1777,15 +1829,14 @@ class GoSungrowEnergySummaryCard extends HTMLElement {
         const y = margin.top + plotHeight - (tick / yMax) * plotHeight;
         return `
           <line class="gridline" x1="${margin.left}" y1="${y.toFixed(1)}" x2="${width - margin.right}" y2="${y.toFixed(1)}"></line>
-          <text class="axis" x="${margin.left - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end">${this._escape(this._formatAxis(tick))}</text>
+          <text class="axis" x="${margin.left - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end">${this._escape(this._formatAxis(tick, yMax))}</text>
         `;
       })
       .join("");
 
     const groupWidth = plotWidth / Math.max(chart.buckets.length, 1);
-    const groupGap = Math.min(10, groupWidth * 0.18);
-    const barGap = 2;
-    const barWidth = Math.max(2, (groupWidth - groupGap - barGap * (chart.series.length - 1)) / chart.series.length);
+    const { barGap, groupGap } = goSungrowSummaryBars;
+    const barWidth = (groupWidth - groupGap - barGap * (chart.series.length - 1)) / chart.series.length;
     const bars = chart.buckets
       .map((bucket, bucketIndex) => {
         const groupX = margin.left + bucketIndex * groupWidth + groupGap / 2;
@@ -2174,7 +2225,7 @@ class GoSungrowEnergySummaryCard extends HTMLElement {
         .sort((a, b) => this._timeForStatisticStart(a.start) - this._timeForStatisticStart(b.start));
 
       if (numericRows.length > 0) {
-        const bucketRows = this._bucketRows(numericRows);
+        const bucketRows = this._dailyTotals(numericRows);
         numericRows.forEach((row, rowIndex) => {
           if (this._bucketKeyForStart("day", row.start) === todayKey) {
             return;
@@ -2221,15 +2272,17 @@ class GoSungrowEnergySummaryCard extends HTMLElement {
     bucket.values[entityID] = Number.isFinite(current) ? current + source.value : source.value;
   }
 
-  _bucketRows(rows) {
-    return rows.map((row) => {
-      if (Number.isFinite(row.max)) {
-        return row.max;
-      }
-      if (Number.isFinite(row.state)) {
-        return row.state;
-      }
-      return row.sum;
+  // A counter may still report the previous day shortly after midnight. The
+  // daily maximum then repeats that value and the closing state is the total.
+  _dailyTotals(rows) {
+    return rows.map(({ start, max, state, sum }, index) => {
+      if (!Number.isFinite(max)) return Number.isFinite(state) ? state : sum;
+      const previous = rows[index - 1];
+      const dayBefore = new Date(start);
+      dayBefore.setDate(dayBefore.getDate() - 1);
+      const carried = previous && this._bucketKeyForStart("day", previous.start) === this._bucketKey("day", dayBefore)
+        && state < max && max >= previous.state && max <= previous.state * 1.1;
+      return carried ? state : max;
     });
   }
 
@@ -2356,17 +2409,9 @@ class GoSungrowEnergySummaryCard extends HTMLElement {
     }
   }
 
-  _formatAxis(value) {
-    if (Math.abs(value) >= 1000) {
-      return `${(value / 1000).toFixed(1)}k`;
-    }
-    if (Math.abs(value) >= 100) {
-      return value.toFixed(0);
-    }
-    if (Math.abs(value) >= 10) {
-      return value.toFixed(1);
-    }
-    return value.toFixed(2);
+  _formatAxis(value, max) {
+    const digits = max >= 40 ? 0 : max >= 4 ? 1 : 2;
+    return new Intl.NumberFormat(this._locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value);
   }
 
   _niceMax(value) {

@@ -26,13 +26,13 @@ const SERIES_COLORS = {
   Battery: "#16a765",
   "Battery SOC": "#16a765",
   "PV Yield": "#e8a200",
-  "PV To Load": "#b86e00",
+  "PV To Home": "#b86e00",
   "PV To Battery": "#16a765",
   "Feed-in": "#8b67e0",
   "Grid Import": "#3b86f0",
   "PV To Grid": "#8b67e0",
-  "Battery To Load": "#16a765",
-  "Grid To Load": "#3b86f0",
+  "Battery To Home": "#16a765",
+  "Grid To Home": "#3b86f0",
 };
 
 const SCENARIOS = {
@@ -43,24 +43,24 @@ const SCENARIOS = {
     charts: {
       powerBalance: [
         series("PV", [2.4, 2.6, 2.8, 3.0, 3.0, 3.0, 2.8, 2.3, 1.5, 0.6, 0.0, 0.0, 0.0, 0.1, 0.1, 0.1, 0.0, 0.0, 0.1, 0.3, 1.2, 2.4, 2.7, 2.9]),
-        series("Load", [0.1, 0.1, 0.1, 0.3, 1.4, 0.2, 0.2, 0.2, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.2, 0.2, 2.0, 0.2, 0.2]),
+        series("Consumption", [0.1, 0.1, 0.1, 0.3, 1.4, 0.2, 0.2, 0.2, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.2, 0.2, 2.0, 0.2, 0.2]),
         series("Grid", [-2.3, -2.6, -2.7, -2.8, -2.5, -2.2, -1.8, -1.0, -0.3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -0.6, -2.2, -2.6, -2.8]),
         series("Battery", [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
       ],
       battery: [series("Battery SOC", [100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100])],
       dailyEnergy: [
         series("PV Yield", cumulative([0.3, 0.6, 0.8, 1.2, 1.2, 1.1, 0.9, 0.7, 0.6, 0.4, 0.3, 0.2, 0, 0, 0, 0, 0, 0, 0.2, 0.4, 0.7, 0.9, 0.8, 0.6])),
-        series("PV To Load", cumulative([0.05, 0.08, 0.1, 0.1, 0.09, 0.08, 0.07, 0.06, 0.05, 0.05, 0.05, 0.05, 0, 0, 0, 0, 0, 0, 0.05, 0.05, 0.08, 0.1, 0.12, 0.1])),
+        series("PV To Home", cumulative([0.05, 0.08, 0.1, 0.1, 0.09, 0.08, 0.07, 0.06, 0.05, 0.05, 0.05, 0.05, 0, 0, 0, 0, 0, 0, 0.05, 0.05, 0.08, 0.1, 0.12, 0.1])),
         series("PV To Battery", cumulative([0.2, 0.25, 0.3, 0.38, 0.38, 0.35, 0.3, 0.25, 0.2, 0.18, 0.16, 0.12, 0, 0, 0, 0, 0, 0, 0.06, 0.08, 0.1, 0.12, 0.12, 0.08])),
         series("Feed-in", cumulative([0.08, 0.14, 0.18, 0.2, 0.2, 0.18, 0.16, 0.14, 0.12, 0.1, 0.08, 0.08, 0, 0, 0, 0, 0, 0, 0.02, 0.04, 0.08, 0.12, 0.18, 0.22])),
         series("Grid Import", cumulative([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])),
       ],
       routeDetail: [
-        series("PV To Load", [0.08, 0.1, 0.12, 0.14, 0.12, 0.1, 0.09, 0.08, 0.07, 0.06, 0.05, 0.05, 0, 0, 0, 0, 0, 0, 0.04, 0.06, 0.08, 0.1, 0.18, 0.2]),
+        series("PV To Home", [0.08, 0.1, 0.12, 0.14, 0.12, 0.1, 0.09, 0.08, 0.07, 0.06, 0.05, 0.05, 0, 0, 0, 0, 0, 0, 0.04, 0.06, 0.08, 0.1, 0.18, 0.2]),
         series("PV To Battery", [0.2, 0.26, 0.3, 0.34, 0.34, 0.32, 0.28, 0.24, 0.2, 0.18, 0.15, 0.12, 0, 0, 0, 0, 0, 0, 0.04, 0.06, 0.08, 0.1, 0.1, 0.08]),
         series("PV To Grid", [2.0, 2.2, 2.3, 2.4, 2.5, 2.4, 2.2, 1.9, 1.4, 0.6, 0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.02, 0.08, 0.6, 2.1, 2.5, 2.8]),
-        series("Battery To Load", [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
-        series("Grid To Load", [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+        series("Battery To Home", [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+        series("Grid To Home", [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
       ],
     },
   },
@@ -71,24 +71,24 @@ const SCENARIOS = {
     charts: {
       powerBalance: [
         series("PV", [1.0, 1.2, 1.6, 2.1, 2.4, 2.6, 2.8, 2.9, 3.0, 2.8, 2.4, 1.9, 1.0, 0.4, 0.0, 0.0, 0.0, 0.0, 0.2, 0.6, 1.4, 2.1, 2.4, 2.6]),
-        series("Load", [0.2, 0.2, 0.3, 0.4, 1.0, 0.2, 0.2, 0.2, 0.15, 0.15, 0.15, 0.15, 0.15, 0.15, 0.1, 0.1, 0.1, 0.1, 0.12, 0.18, 0.25, 0.35, 0.45, 0.5]),
+        series("Consumption", [0.2, 0.2, 0.3, 0.4, 1.0, 0.2, 0.2, 0.2, 0.15, 0.15, 0.15, 0.15, 0.15, 0.15, 0.1, 0.1, 0.1, 0.1, 0.12, 0.18, 0.25, 0.35, 0.45, 0.5]),
         series("Grid", [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
         series("Battery", [-0.8, -1.0, -1.3, -1.6, -1.8, -2.0, -2.2, -2.3, -2.4, -2.2, -1.8, -1.5, -0.8, -0.2, 0, 0, 0, 0, -0.1, -0.3, -0.6, -1.0, -1.5, -1.8]),
       ],
       battery: [series("Battery SOC", [10, 12, 16, 22, 28, 35, 42, 48, 53, 58, 62, 66, 68, 68, 68, 68, 69, 70, 72, 76, 82, 88, 94, 96])],
       dailyEnergy: [
         series("PV Yield", cumulative([0.2, 0.25, 0.3, 0.38, 0.46, 0.5, 0.55, 0.55, 0.55, 0.5, 0.45, 0.4, 0.15, 0.05, 0, 0, 0, 0, 0.08, 0.12, 0.18, 0.22, 0.24, 0.22])),
-        series("PV To Load", cumulative([0.08, 0.09, 0.1, 0.12, 0.12, 0.12, 0.12, 0.12, 0.1, 0.08, 0.06, 0.06, 0.04, 0.02, 0, 0, 0, 0, 0.02, 0.04, 0.06, 0.08, 0.09, 0.1])),
+        series("PV To Home", cumulative([0.08, 0.09, 0.1, 0.12, 0.12, 0.12, 0.12, 0.12, 0.1, 0.08, 0.06, 0.06, 0.04, 0.02, 0, 0, 0, 0, 0.02, 0.04, 0.06, 0.08, 0.09, 0.1])),
         series("PV To Battery", cumulative([0.1, 0.14, 0.18, 0.2, 0.24, 0.26, 0.28, 0.28, 0.3, 0.28, 0.24, 0.2, 0.08, 0.02, 0, 0, 0, 0, 0.02, 0.04, 0.06, 0.08, 0.1, 0.1])),
         series("Feed-in", cumulative([0.02, 0.02, 0.02, 0.03, 0.04, 0.05, 0.06, 0.06, 0.06, 0.05, 0.04, 0.04, 0.01, 0, 0, 0, 0, 0, 0, 0.01, 0.01, 0.02, 0.03, 0.03])),
         series("Grid Import", cumulative([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])),
       ],
       routeDetail: [
-        series("PV To Load", [0.2, 0.25, 0.3, 0.35, 0.45, 0.6, 0.75, 0.9, 1.0, 0.9, 0.8, 0.7, 0.3, 0.1, 0, 0, 0, 0, 0.08, 0.12, 0.2, 0.4, 0.6, 0.9]),
+        series("PV To Home", [0.2, 0.25, 0.3, 0.35, 0.45, 0.6, 0.75, 0.9, 1.0, 0.9, 0.8, 0.7, 0.3, 0.1, 0, 0, 0, 0, 0.08, 0.12, 0.2, 0.4, 0.6, 0.9]),
         series("PV To Battery", [0.6, 0.8, 1.0, 1.2, 1.4, 1.7, 1.9, 2.1, 2.1, 2.0, 1.8, 1.6, 0.8, 0.2, 0, 0, 0, 0, 0.02, 0.08, 0.16, 0.3, 0.5, 0.8]),
         series("PV To Grid", [0.1, 0.12, 0.14, 0.16, 0.18, 0.2, 0.22, 0.2, 0.18, 0.16, 0.14, 0.12, 0.06, 0.02, 0, 0, 0, 0, 0, 0.02, 0.04, 0.06, 0.08, 0.1]),
-        series("Battery To Load", [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
-        series("Grid To Load", [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+        series("Battery To Home", [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+        series("Grid To Home", [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
       ],
     },
   },
@@ -99,24 +99,24 @@ const SCENARIOS = {
     charts: {
       powerBalance: [
         series("PV", [0.2, 0.1, 0.05, 0.02, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.05, 0.1, 0.2, 0.3]),
-        series("Load", [1.5, 1.7, 1.8, 1.9, 2.1, 2.2, 2.0, 1.8, 1.6, 1.4, 1.2, 1.0, 0.9, 0.8, 0.8, 0.9, 1.0, 1.0, 1.1, 1.2, 1.4, 1.6, 1.8, 1.9]),
+        series("Consumption", [1.5, 1.7, 1.8, 1.9, 2.1, 2.2, 2.0, 1.8, 1.6, 1.4, 1.2, 1.0, 0.9, 0.8, 0.8, 0.9, 1.0, 1.0, 1.1, 1.2, 1.4, 1.6, 1.8, 1.9]),
         series("Grid", [0.3, 0.3, 0.2, 0.2, 0.3, 0.4, 0.2, 0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.1, 0.2, 0.3]),
         series("Battery", [1.0, 1.2, 1.4, 1.6, 1.8, 1.8, 1.8, 1.7, 1.6, 1.4, 1.2, 1.0, 0.9, 0.8, 0.8, 0.9, 1.0, 1.0, 1.1, 1.2, 1.35, 1.5, 1.6, 1.6]),
       ],
       battery: [series("Battery SOC", [82, 80, 78, 76, 73, 70, 66, 62, 58, 54, 50, 46, 42, 39, 36, 34, 32, 31, 30, 30, 31, 32, 32, 32])],
       dailyEnergy: [
         series("PV Yield", cumulative([0.05, 0.06, 0.08, 0.1, 0.12, 0.14, 0.16, 0.18, 0.16, 0.14, 0.12, 0.1, 0.02, 0, 0, 0, 0, 0, 0, 0, 0.02, 0.04, 0.05, 0.05])),
-        series("PV To Load", cumulative([0.03, 0.04, 0.05, 0.06, 0.08, 0.1, 0.1, 0.1, 0.08, 0.08, 0.06, 0.05, 0.01, 0, 0, 0, 0, 0, 0, 0, 0.01, 0.02, 0.03, 0.03])),
+        series("PV To Home", cumulative([0.03, 0.04, 0.05, 0.06, 0.08, 0.1, 0.1, 0.1, 0.08, 0.08, 0.06, 0.05, 0.01, 0, 0, 0, 0, 0, 0, 0, 0.01, 0.02, 0.03, 0.03])),
         series("PV To Battery", cumulative([0.02, 0.02, 0.03, 0.04, 0.04, 0.04, 0.05, 0.06, 0.06, 0.05, 0.04, 0.03, 0.01, 0, 0, 0, 0, 0, 0, 0, 0.01, 0.02, 0.02, 0.02])),
         series("Feed-in", cumulative([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])),
         series("Grid Import", cumulative([0.02, 0.02, 0.02, 0.03, 0.04, 0.04, 0.04, 0.04, 0.03, 0.03, 0.02, 0.02, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.02, 0.02, 0.02, 0.02])),
       ],
       routeDetail: [
-        series("PV To Load", [0.15, 0.12, 0.1, 0.08, 0.06, 0.04, 0.02, 0.01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.01, 0.02, 0.04]),
+        series("PV To Home", [0.15, 0.12, 0.1, 0.08, 0.06, 0.04, 0.02, 0.01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.01, 0.02, 0.04]),
         series("PV To Battery", [0.05, 0.04, 0.04, 0.03, 0.03, 0.02, 0.02, 0.01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.01, 0.02]),
         series("PV To Grid", [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
-        series("Battery To Load", [1.2, 1.4, 1.6, 1.8, 1.9, 1.8, 1.7, 1.6, 1.5, 1.3, 1.1, 0.9, 0.8, 0.7, 0.7, 0.8, 0.9, 0.9, 1.0, 1.1, 1.2, 1.4, 1.5, 1.6]),
-        series("Grid To Load", [0.2, 0.3, 0.2, 0.1, 0.2, 0.4, 0.3, 0.2, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.2, 0.2, 0.3, 0.3]),
+        series("Battery To Home", [1.2, 1.4, 1.6, 1.8, 1.9, 1.8, 1.7, 1.6, 1.5, 1.3, 1.1, 0.9, 0.8, 0.7, 0.7, 0.8, 0.9, 0.9, 1.0, 1.1, 1.2, 1.4, 1.5, 1.6]),
+        series("Grid To Home", [0.2, 0.3, 0.2, 0.1, 0.2, 0.4, 0.3, 0.2, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.2, 0.2, 0.3, 0.3]),
       ],
     },
   },
@@ -127,24 +127,24 @@ const SCENARIOS = {
     charts: {
       powerBalance: [
         series("PV", [0.0, 0.0, 0.0, 0.0, 0.1, 0.2, 0.4, 0.6, 0.4, 0.2, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
-        series("Load", [2.2, 2.3, 2.5, 2.6, 2.8, 2.8, 2.8, 2.9, 2.8, 2.8, 2.6, 2.5, 2.4, 2.4, 2.3, 2.3, 2.2, 2.2, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7]),
+        series("Consumption", [2.2, 2.3, 2.5, 2.6, 2.8, 2.8, 2.8, 2.9, 2.8, 2.8, 2.6, 2.5, 2.4, 2.4, 2.3, 2.3, 2.2, 2.2, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7]),
         series("Grid", [2.2, 2.3, 2.5, 2.6, 2.7, 2.6, 2.4, 2.3, 2.4, 2.6, 2.6, 2.5, 2.4, 2.4, 2.3, 2.3, 2.2, 2.2, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7]),
         series("Battery", [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
       ],
       battery: [series("Battery SOC", [22, 22, 21, 20, 19, 19, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18])],
       dailyEnergy: [
         series("PV Yield", cumulative([0, 0, 0, 0.02, 0.04, 0.08, 0.12, 0.16, 0.12, 0.08, 0.04, 0.02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])),
-        series("PV To Load", cumulative([0, 0, 0, 0.02, 0.04, 0.06, 0.08, 0.08, 0.06, 0.05, 0.04, 0.02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])),
+        series("PV To Home", cumulative([0, 0, 0, 0.02, 0.04, 0.06, 0.08, 0.08, 0.06, 0.05, 0.04, 0.02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])),
         series("PV To Battery", cumulative([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])),
         series("Feed-in", cumulative([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])),
         series("Grid Import", cumulative([0.1, 0.14, 0.18, 0.2, 0.24, 0.28, 0.32, 0.36, 0.34, 0.32, 0.28, 0.26, 0.24, 0.24, 0.22, 0.22, 0.22, 0.22, 0.22, 0.22, 0.24, 0.26, 0.28, 0.3])),
       ],
       routeDetail: [
-        series("PV To Load", [0, 0, 0, 0.08, 0.1, 0.15, 0.2, 0.4, 0.35, 0.3, 0.2, 0.08, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+        series("PV To Home", [0, 0, 0, 0.08, 0.1, 0.15, 0.2, 0.4, 0.35, 0.3, 0.2, 0.08, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
         series("PV To Battery", [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
         series("PV To Grid", [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
-        series("Battery To Load", [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
-        series("Grid To Load", [2.2, 2.3, 2.5, 2.6, 2.8, 2.8, 2.8, 2.4, 2.4, 2.6, 2.6, 2.5, 2.4, 2.4, 2.3, 2.3, 2.2, 2.2, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7]),
+        series("Battery To Home", [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+        series("Grid To Home", [2.2, 2.3, 2.5, 2.6, 2.8, 2.8, 2.8, 2.4, 2.4, 2.6, 2.6, 2.5, 2.4, 2.4, 2.3, 2.3, 2.2, 2.2, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7]),
       ],
     },
   },
@@ -152,24 +152,24 @@ const SCENARIOS = {
 
 Object.values(SCENARIOS).forEach((scenario) => {
   scenario.charts.solarAllocation = [
-    cloneSeries(findSeries(scenario.charts.routeDetail, "PV To Load")),
+    cloneSeries(findSeries(scenario.charts.routeDetail, "PV To Home")),
     cloneSeries(findSeries(scenario.charts.routeDetail, "PV To Battery")),
     cloneSeries(findSeries(scenario.charts.routeDetail, "PV To Grid")),
   ];
   scenario.charts.loadSources = [
-    cloneSeries(findSeries(scenario.charts.routeDetail, "PV To Load")),
-    cloneSeries(findSeries(scenario.charts.routeDetail, "Battery To Load")),
-    cloneSeries(findSeries(scenario.charts.routeDetail, "Grid To Load")),
+    cloneSeries(findSeries(scenario.charts.routeDetail, "PV To Home")),
+    cloneSeries(findSeries(scenario.charts.routeDetail, "Battery To Home")),
+    cloneSeries(findSeries(scenario.charts.routeDetail, "Grid To Home")),
   ];
   scenario.charts.gridExchange = [
     cloneSeries(findSeries(scenario.charts.powerBalance, "Grid"), "Grid Net"),
-    cloneSeries(findSeries(scenario.charts.routeDetail, "Grid To Load")),
+    cloneSeries(findSeries(scenario.charts.routeDetail, "Grid To Home")),
     cloneSeries(findSeries(scenario.charts.routeDetail, "PV To Grid")),
   ];
   scenario.charts.batteryFlow = [
     cloneSeries(findSeries(scenario.charts.powerBalance, "Battery"), "Battery Power"),
     cloneSeries(findSeries(scenario.charts.routeDetail, "PV To Battery"), "Charge"),
-    cloneSeries(findSeries(scenario.charts.routeDetail, "Battery To Load"), "Discharge"),
+    cloneSeries(findSeries(scenario.charts.routeDetail, "Battery To Home"), "Discharge"),
   ];
 });
 
@@ -298,7 +298,7 @@ function renderView(state, scenario) {
     <div class="trends-grid">
       ${renderChartCard("Power Balance", "kW", scenario.charts.powerBalance)}
       ${renderChartCard("Solar Allocation", "kW", scenario.charts.solarAllocation)}
-      ${renderChartCard("Load Sources", "kW", scenario.charts.loadSources)}
+      ${renderChartCard("Consumption Sources", "kW", scenario.charts.loadSources)}
       ${renderChartCard("Grid Exchange", "kW", scenario.charts.gridExchange)}
       ${renderChartCard("Battery Flow", "kW", scenario.charts.batteryFlow)}
       ${renderChartCard("Battery SOC", "%", scenario.charts.battery)}
@@ -489,7 +489,7 @@ function mountHistoryCard(container, seriesList, unit) {
   const entities = seriesList.map(({ name, color }, index) => ({
     entity: `sensor.preview_series_${index}`, name, color, fill: index === 0,
     ...(name === "Grid" ? { negative_color: SERIES_COLORS["PV To Grid"] } : {}),
-    ...(name === "PV To Load" ? { dotted: true } : {}),
+    ...(name === "PV To Home" ? { dotted: true } : {}),
   }));
   const card = document.createElement("gosungrow-history-chart-card-v1");
   card.setConfig({ hours_to_show: 24, day_marker: unit === "kWh", entities });
