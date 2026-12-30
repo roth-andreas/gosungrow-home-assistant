@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log"
-	"maps"
 	"math"
 	"time"
 
@@ -69,8 +68,10 @@ func (s *liveSession) publish() {
 // message stamps each transmission so the card can derive the measurement age
 // without comparing its clock with the app clock.
 func (s *liveSession) message(sent time.Time) map[string]any {
-	msg := maps.Clone(s.data)
-	msg["sent_at"] = sent
+	msg := map[string]any{"sent_at": sent}
+	for key, value := range s.data {
+		msg[key] = value
+	}
 	return msg
 }
 func (s *liveSession) transition(status string) {
