@@ -17,6 +17,7 @@ const sandbox = {
         innerHTML: "",
         querySelectorAll: () => [],
         querySelector: () => null,
+        addEventListener: () => {},
       };
       return this.shadowRoot;
     }
@@ -330,7 +331,7 @@ function createBatteryFlowCard(compact = false, values = {}, units = {}) {
     ...values,
   };
   const entities = Object.fromEntries(Object.keys(readings).map((key) => [key, `sensor.${key}`]));
-  card._isCompact = () => compact;
+  card.getBoundingClientRect = () => ({ width: compact ? 390 : 940 });
   card.setConfig({ entities, automatic_entities: { ...entities } });
   card.hass = {
     locale: { language: "en-US" },
@@ -341,33 +342,41 @@ function createBatteryFlowCard(compact = false, values = {}, units = {}) {
   return card;
 }
 
+function routeLabel(html, key) {
+  return html.match(new RegExp(`class="route-pill[^"]*" data-edge="${key}"[\\s\\S]*?<text[^>]*>([^<]*)<`))?.[1];
+}
+
+function isActive(html, key) {
+  return new RegExp(`<g class="flow-\\w+" data-edge="${key}">\\s*<path class="edge-active"`).test(html);
+}
+
 function batteryDirection(card) {
   return card._batteryDirectionStatus(card._flowDisplays());
 }
 
-test("issue 15 discharge and charging retain battery identity in both layouts", () => {
+test("battery value, status and routes stay visible in both layouts", () => {
   for (const compact of [false, true]) {
     const card = createBatteryFlowCard(compact);
     let html = card.shadowRoot.innerHTML;
     assert.match(html, /aria-label="Battery power: 1\.80 kW; Discharging"/);
-    assert.match(html, />Battery power<\/text>/);
-    assert.match(html, />Discharging<\/text>/);
-    assert.match(html, /data-node="home" data-chip="power"[\s\S]*?>5\.17 kW<\/text>/);
-    assert.match(html, /data-node="battery" data-chip="soc"[\s\S]*?>100 %<\/text>/);
-    assert.doesNotMatch(html, /class="route-pill pill-solar-battery"/);
-    assert.doesNotMatch(html, /class="route-pill pill-battery-home"/);
-    assert.match(html, /edge-active edge-battery-home[^>]*opacity:0\.96/);
-    assert.doesNotMatch(html, /edge-active edge-solar-battery/);
-    const layout = card._layout(compact);
-    assert.ok(layout.nodes.battery.powerChip.x < layout.nodes.battery.x - layout.radius);
+    assert.match(html, /class="node-status"[^>]*>Discharging<\/text>/);
+    assert.match(html, /data-node="home" data-chip="power"[^>]*>5\.17 kW<\/text>/);
+    assert.match(html, /data-node="battery" data-chip="power"[^>]*>1\.80 kW<\/text>/);
+    assert.match(html, /data-chip="soc"[^>]*>Battery · 100 %<\/text>/);
+    assert.equal(routeLabel(html, "battery_to_load_power"), "1.80 kW");
+    assert.equal(routeLabel(html, "pv_to_battery_power"), undefined);
+    assert.ok(isActive(html, "battery_to_load_power"));
+    assert.ok(!isActive(html, "pv_to_battery_power"));
 
     card._hass.states["sensor.pv_to_battery_power"].state = "1.8";
     card._hass.states["sensor.battery_to_load_power"].state = "0";
     card.hass = card._hass;
     html = card.shadowRoot.innerHTML;
     assert.match(html, /aria-label="Battery power: -1\.80 kW; Battery charging"/);
-    assert.doesNotMatch(html, /class="route-pill pill-solar-battery"/);
-    assert.match(html, /edge-active edge-solar-battery[^>]*opacity:0\.96/);
+    assert.equal(routeLabel(html, "pv_to_battery_power"), "1.80 kW");
+    assert.equal(routeLabel(html, "battery_to_load_power"), undefined);
+    assert.ok(isActive(html, "pv_to_battery_power"));
+    assert.ok(!isActive(html, "battery_to_load_power"));
   }
 });
 
@@ -394,39 +403,65 @@ test("battery direction covers boundaries, simultaneous flows, and invalid live 
   }
 });
 
-test("battery labels retain distinct manual and simultaneous route values", () => {
+test("active route labels stay visible for any battery node value", () => {
   const card = createBatteryFlowCard();
   card._config.entities.battery_power = "sensor.manual_battery";
-  card._hass.states["sensor.manual_battery"] = { state: "-4.2", attributes: { unit_of_measurement: "kW" } };
-  card.hass = card._hass;
-  assert.match(card.shadowRoot.innerHTML, /aria-label="Battery power: -4\.20 kW; Discharging"/);
-  assert.match(card.shadowRoot.innerHTML, /class="route-pill pill-battery-home"/);
-  card._hass.states["sensor.manual_battery"].state = "unavailable";
-  card.hass = card._hass;
-  assert.match(card.shadowRoot.innerHTML, /class="route-pill pill-battery-home"/);
-  const simultaneous = createBatteryFlowCard(false, { pv_to_battery_power: 1, battery_to_load_power: 2 });
-  assert.match(simultaneous.shadowRoot.innerHTML, /class="route-pill pill-solar-battery"/);
-  assert.match(simultaneous.shadowRoot.innerHTML, /class="route-pill pill-battery-home"/);
-  for (const opposite of [null, "unknown"]) {
-    assert.match(createBatteryFlowCard(false, { pv_to_battery_power: opposite }).shadowRoot.innerHTML, /class="route-pill pill-battery-home"/);
+  for (const [state, power] of [["-4.2", "-4.20 kW"], ["1.8", "1.80 kW"], ["unavailable", "--"]]) {
+    card._hass.states["sensor.manual_battery"] = { state, attributes: { unit_of_measurement: "kW" } };
+    card.hass = card._hass;
+    assert.ok(card.shadowRoot.innerHTML.includes(`aria-label="Battery power: ${power}; Discharging"`));
+    assert.equal(routeLabel(card.shadowRoot.innerHTML, "battery_to_load_power"), "1.80 kW");
   }
-  assert.match(createBatteryFlowCard(false, {}, { pv_to_battery_power: "W" }).shadowRoot.innerHTML, /class="route-pill pill-battery-home"/);
+  const simultaneous = createBatteryFlowCard(true, { pv_to_battery_power: 1, battery_to_load_power: 2 }).shadowRoot.innerHTML;
+  assert.equal(routeLabel(simultaneous, "pv_to_battery_power"), "1.00 kW");
+  assert.equal(routeLabel(simultaneous, "battery_to_load_power"), "2.00 kW");
 });
 
-test("battery label suppression uses strict tolerance and retains unavailable nodes", () => {
+test("home ring shows route shares and leaves an unexplained rest neutral", () => {
   const card = createBatteryFlowCard();
-  const layout = card._layout(false);
-  const power = (value, available = true) => ({ numericValue: value, unit: "kW", available, formatted: `${value} kW` });
-  const flow = power(0.02);
-  const flows = { pv_to_battery_power: power(0), battery_to_load_power: flow };
-  const label = (node) => card._renderEdgeLabel("battery_to_load_power", layout.edges.battery_to_load_power, flow, { battery: node }, flows);
-  assert.equal(label(power(0.025)), "");
-  assert.notEqual(label(power(0.01)), "");
-  assert.notEqual(label(power(0.02, false)), "");
-  flows.pv_to_battery_power = power(0.01);
-  assert.equal(label(power(0.02)), "");
-  flows.pv_to_battery_power = power(0.011);
-  assert.notEqual(label(power(0.02)), "");
+  const watts = (value) => ({ numericValue: value, unit: "W", available: true });
+  const shares = (home, solar, battery, grid) => Array.from(card._ringSegments("home", { home }, {
+    pv_to_load_power: solar, battery_to_load_power: battery, grid_to_load_power: grid,
+  }), ({ color, start, share }) => [color, Math.round(start), Math.round(share)]);
+  assert.deepEqual(shares(watts(1000), watts(500), watts(300), watts(200)), [["solar", 0, 50], ["battery", 50, 30], ["import", 80, 20]]);
+  assert.deepEqual(shares(watts(1000), watts(500), watts(300), undefined), [["solar", 0, 50], ["battery", 50, 30]]);
+  assert.deepEqual(shares(watts(1000), watts(1000), watts(0), watts(1000)), [["solar", 0, 50], ["import", 50, 50]]);
+  assert.deepEqual(shares({ available: false, numericValue: NaN, unit: "" }, watts(500)), []);
+  const charge = (numericValue, available = true) => Array.from(card._ringSegments("battery", { batterySoc: { numericValue, available } }, {}), ({ share }) => share);
+  assert.deepEqual([charge(0), charge(64), charge(100), charge(NaN, false)], [[], [64], [100], []]);
+});
+
+test("grid status follows the displayed value and localizes", () => {
+  const expected = {
+    "en-US": ["Import", "Export", "Idle", "No value"], "de-DE": ["Bezug", "Einspeisung", "Inaktiv", "Kein Wert"],
+    "sv-SE": ["Import", "Export", "Inaktiv", "Inget värde"], "es-ES": ["Importación", "Exportación", "Inactiva", "Sin valor"],
+    "fr-FR": ["Import", "Export", "Idle", "No value"],
+  };
+  const card = createBatteryFlowCard();
+  card._config.automatic_entities.grid_power = "sensor.other";
+  for (const [language, labels] of Object.entries(expected)) {
+    card._hass.locale.language = language;
+    [0.027, -0.43, 0.0004, "unavailable"].forEach((value, index) => {
+      card._hass.states["sensor.grid_power"].state = String(value);
+      card.hass = card._hass;
+      assert.match(card.shadowRoot.innerHTML, new RegExp(`data-node="grid"[\\s\\S]*?class="node-status"[^>]*>${labels[index]}<`), `${language} ${value}`);
+    });
+  }
+  card._config.labels = { grid_status_unavailable: "Custom" };
+  card.hass = card._hass;
+  assert.match(card.shadowRoot.innerHTML, />Custom<\/text>/);
+});
+
+test("unrelated state updates leave the rendered diagram untouched", () => {
+  const card = createBatteryFlowCard();
+  let writes = 0, html = card.shadowRoot.innerHTML;
+  Object.defineProperty(card.shadowRoot, "innerHTML", { get: () => html, set: (value) => { writes++; html = value; } });
+  card._hass.states["sensor.unrelated"] = { state: "1", attributes: {} };
+  card.hass = card._hass;
+  assert.equal(writes, 0);
+  card._hass.states["sensor.battery_to_load_power"].state = "2.5";
+  card.hass = card._hass;
+  assert.equal(writes, 1);
 });
 
 test("battery caption and direction localize, fall back, and escape custom text", () => {
@@ -438,7 +473,7 @@ test("battery caption and direction localize, fall back, and escape custom text"
   ]) {
     card._hass.locale.language = locale;
     card.hass = card._hass;
-    assert.ok(card.shadowRoot.innerHTML.includes(`>${caption}</text>`));
+    assert.ok(card.shadowRoot.innerHTML.includes(`aria-label="${caption}: 1`));
     assert.ok(card.shadowRoot.innerHTML.includes(`>${direction}</text>`));
   }
   card._config.labels = { battery_power_caption: "<Custom battery>", battery_status_discharging: "Custom discharge" };
@@ -1192,8 +1227,8 @@ test("admin demand is visible, shared, transient and respects the restart barrie
   assert.match(c.shadowRoot.innerHTML,/• Live/);
   assert.equal(c._liveDiagram().nodes.home.numericValue,0.6);
   assert.equal(c._liveDiagram().flows.pv_to_grid_power.numericValue,0.3);
-  assert.match(c.shadowRoot.innerHTML, /class="edge-base" data-edge="pv_to_battery_power"/);
-  assert.doesNotMatch(c.shadowRoot.innerHTML, /edge-active edge-solar-battery/);
+  assert.match(c.shadowRoot.innerHTML, /data-edge="pv_to_battery_power"><path class="edge-base"/);
+  assert.ok(!isActive(c.shadowRoot.innerHTML, "pv_to_battery_power"));
   assert.equal(c._liveDiagram().flows.pv_to_battery_power, undefined);
   assert.equal(c._liveDiagram().nodes.batterySoc.numericValue,2.2);
   time += 1000;
@@ -1202,7 +1237,7 @@ test("admin demand is visible, shared, transient and respects the restart barrie
     grid_to_load_power: 0.001, battery_to_load_power: 0.153,
   }});
   const { grid, home, battery } = c._liveDiagram().nodes;
-  assert.deepEqual([grid.formatted, home.formatted, battery.formatted], ["• 1 W", "• 154 W", "• 153 W"]);
+  assert.deepEqual([grid.formatted, home.formatted, battery.formatted], ["1 W", "154 W", "153 W"]);
   assert.equal(hass.states["sensor.soc"].state,"80");
   policy.selection_origin = "manual"; assert.equal(c._liveDiagram(),null);
   policy.selection_origin = "automatic";
@@ -1236,22 +1271,27 @@ test("individual power formatting preserves precision until display", () => {
   assert.equal(card._formatNumber(27, "%"), "27 %");
 });
 
-test("flow uses container width and keeps strokes and moving dots outside rings", () => {
+test("flow keeps strokes outside nodes and labels on their connection at every width", () => {
   const card = new FlowCard();
   assert.equal(card.getGridOptions().rows, "auto");
-  for (const width of [360, 699, 700, 940]) {
+  for (const width of [320, 390, 699, 700, 940, 1366]) {
     card.getBoundingClientRect = () => ({ width });
-    assert.equal(card._isCompact(), width < 700);
-    const layout = card._layout(card._isCompact());
+    const layout = card._layout(card._width());
+    assert.equal(layout.compact, width < 700);
+    const { solar, home, grid, battery } = layout.nodes;
+    assert.ok(home.r > solar.r && solar.x === home.x && solar.y < home.y);
+    assert.ok(grid.x < home.x && battery.x > home.x && grid.y === battery.y);
+    assert.equal(grid.y > home.y, layout.compact);
+    for (const node of Object.values(layout.nodes)) assert.ok(node.x - node.r >= 0 && node.x + node.r <= width);
+    const strokeRadius = (2.5 + 6 * 0.9) / 2;
     for (const [key, edge] of Object.entries(layout.edges)) {
-      const html = card._renderEdge(key, edge, { numericValue: 6, available: true, unit: "kW" }, layout);
-      const paths = [...html.matchAll(/(?:d|path)="M([\d.]+) ([\d.]+) L([\d.]+) ([\d.]+)"/g)];
-      assert.ok(paths.length >= 3);
-      for (const [match, x, y, u, v] of paths) {
-        const a = layout.nodes[edge.from], b = layout.nodes[edge.to];
-        const clearance = layout.radius + (match.startsWith("path") ? 9.54 : 5.3);
-        assert.ok(Math.hypot(x - a.x, y - a.y) >= clearance);
-        assert.ok(Math.hypot(u - b.x, v - b.y) >= clearance);
+      const [x0, y0, x1, y1, x2, y2, x3, y3] = edge.path.match(/[\d.]+/g).map(Number);
+      for (let t = 0; t <= 1; t += 0.02) {
+        const at = (a, b, c, d) => (1 - t) ** 3 * a + 3 * (1 - t) ** 2 * t * b + 3 * (1 - t) * t ** 2 * c + t ** 3 * d;
+        const x = at(x0, x1, x2, x3), y = at(y0, y1, y2, y3);
+        for (const [name, node] of Object.entries(layout.nodes)) {
+          assert.ok(Math.hypot(x - node.x, y - node.y) >= node.r + strokeRadius, `${width} ${key} touches ${name}`);
+        }
       }
     }
   }
@@ -1260,20 +1300,21 @@ test("flow uses container width and keeps strokes and moving dots outside rings"
 test("flow retains five paths and activates at the first displayed watt", () => {
   for (const compact of [false, true]) {
     const card = createBatteryFlowCard(compact);
-    assert.equal(card.shadowRoot.innerHTML.match(/class="edge-base"/g).length, 5);
-    const layout = card._layout(compact);
+    assert.equal(card.shadowRoot.innerHTML.match(/<g[^>]* data-edge="\w+"><path class="edge-base"|<path class="edge-active"/g).length, 5);
     const key = "grid_to_load_power";
-    const edge = layout.edges[key];
+    const edge = card._layout(card._width()).edges[key];
     for (const watts of [null, 0, 0.49, 0.5, 1, 5, 10, 1500]) {
       for (const unit of ["W", "kW"]) {
         const value = unit === "W" ? watts : watts / 1000;
         const display = watts === null ? undefined : card._displayFromValue(value, unit, null, true);
-        const html = card._renderEdge(key, edge, display, layout);
-        assert.match(html, /class="edge-base"/);
-        assert.equal(html.includes("animateMotion"), watts >= 0.5);
-        assert.equal(Boolean(card._renderEdgeLabel(key, edge, display, {}, {})), !compact && watts >= 0.5);
+        const html = card._renderEdge(key, edge, display);
+        assert.equal(html.includes("edge-flow"), watts >= 0.5);
+        assert.equal(html.includes("edge-base"), !(watts >= 0.5));
+        assert.equal(Boolean(card._renderEdgeLabel(key, edge, display)), watts >= 0.5);
       }
     }
+    const speed = (watts) => Number(card._renderEdge(key, edge, card._displayFromValue(watts, "W", null, true)).match(/data-speed="([\d.]+)"/)[1]);
+    assert.ok(speed(100) < speed(1000) && speed(1000) < speed(5000));
     assert.equal(card._displayFromValue(-0.001, "kW", null, true).formatted, "-1 W");
   }
 });

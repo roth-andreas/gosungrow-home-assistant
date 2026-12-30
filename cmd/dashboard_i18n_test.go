@@ -3,6 +3,7 @@ package cmd
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -158,6 +159,74 @@ func TestAddonOptionTranslationParity(t *testing.T) {
 			if _, ok := candidate.Configuration[key]; !ok {
 				t.Fatalf("translation %q missing configuration key %q", entry.Name(), key)
 			}
+		}
+	}
+}
+
+func TestDashboardHistoryChartColors(t *testing.T) {
+	assetDir := filepath.Join("..", "addon", "gosungrow", "assets")
+	raw, err := os.ReadFile(filepath.Join(assetDir, "home-assistant-sungrow-flow.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dashboard struct {
+		Views []struct {
+			Sections []struct {
+				Cards []struct {
+					Type     string `yaml:"type"`
+					Heading  string `yaml:"heading"`
+					Entities any    `yaml:"entities"`
+				} `yaml:"cards"`
+			} `yaml:"sections"`
+		} `yaml:"views"`
+	}
+	if err := yaml.Unmarshal(raw, &dashboard); err != nil {
+		t.Fatal(err)
+	}
+	const solar, solarDetail, battery, discharge, gridImport, export, neutral = "#e8a200", "#b86e00", "#16a765", "#0e7c7b", "#3b86f0", "#8b67e0", "#87919a"
+	expected := map[string][]string{
+		"Power Balance":    {solar, neutral, gridImport, battery},
+		"Battery":          {battery},
+		"Daily Energy":     {solar, solarDetail, battery, export, gridImport},
+		"Solar Allocation": {solar, battery, export},
+		"Load Sources":     {solar, battery, gridImport},
+		"Grid Exchange":    {neutral, gridImport, export},
+		"Battery Flow":     {neutral, battery, discharge},
+		"Battery SOC":      {battery},
+	}
+	charts := 0
+	for _, view := range dashboard.Views {
+		for _, section := range view.Sections {
+			heading := ""
+			for _, card := range section.Cards {
+				if card.Type == "heading" {
+					heading = card.Heading
+				}
+				if card.Type != "history-graph" {
+					continue
+				}
+				charts++
+				var colors []string
+				for _, row := range card.Entities.([]any) {
+					colors = append(colors, stringValue(row.(map[string]any)["color"]))
+				}
+				if got, want := strings.Join(colors, " "), strings.Join(expected[heading], " "); got != want {
+					t.Errorf("%s colors = %q, want %q", heading, got, want)
+				}
+			}
+		}
+	}
+	if charts != 10 {
+		t.Fatalf("checked %d history charts, want 10", charts)
+	}
+
+	card, err := os.ReadFile(filepath.Join(assetDir, "gosungrow-energy-flow-card-v2.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, color := range map[string]string{"solar": solar, "battery": battery, "import": gridImport, "export": export, "home": neutral} {
+		if !strings.Contains(string(card), "--flow-"+name+": "+color+";") {
+			t.Errorf("Live Flow does not use %s for %s", color, name)
 		}
 	}
 }

@@ -236,12 +236,29 @@ async function verifyBrowser() {
             }
             const bounds = status.getBoundingClientRect();
             const canvas = status.ownerSVGElement.getBoundingClientRect();
-            const power = root.querySelector('[data-node="battery"][data-chip="power"]').getBoundingClientRect();
-            const icon = battery.querySelector(".node-ring").getBoundingClientRect();
+            const power = battery.querySelector('[data-chip="power"]').getBoundingClientRect();
+            const name = battery.querySelector('[data-chip="soc"]').getBoundingClientRect();
+            const ring = battery.querySelector(".node-ring").getBoundingClientRect();
             if (bounds.width <= 0 || bounds.left < canvas.left || bounds.bottom > canvas.bottom ||
-                bounds.right > icon.left || bounds.top < power.bottom) {
-              throw new Error(`Battery charging status clips or overlaps at ${layout} ${JSON.stringify({ bounds, canvas, power, icon })}`);
+                bounds.right > canvas.right || name.top < ring.bottom || bounds.top + 2 < name.bottom ||
+                power.left < ring.left || power.right > ring.right || power.bottom > ring.bottom) {
+              throw new Error(`Battery charging status clips or overlaps at ${layout} ${JSON.stringify({ bounds, canvas, power, name, ring })}`);
             }
+          }
+
+          // An active flow keeps moving through updates and only changes its speed.
+          const moving = () => card.shadowRoot.querySelector('[data-edge="pv_to_battery_power"] .edge-flow');
+          const motion = (path) => path.getAnimations().find((animation) => animation.animationName === "gosungrow-flow");
+          card.hass = { locale: { language: "de-DE" }, states };
+          const path = moving();
+          await motion(path).ready;
+          const rate = motion(path).playbackRate;
+          const elapsed = motion(path).currentTime;
+          states[entities.pv_to_battery_power].state = "4.80";
+          card.hass = { locale: { language: "de-DE" }, states };
+          await motion(path).ready;
+          if (moving() !== path || motion(path).playbackRate <= rate || motion(path).currentTime < elapsed) {
+            throw new Error(`Flow animation restarted at ${width}`);
           }
 
           // Use the real custom element and viewport with an isolated HA channel.

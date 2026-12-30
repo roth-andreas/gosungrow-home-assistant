@@ -19,19 +19,19 @@ const ENTITY_IDS = {
 };
 
 const SERIES_COLORS = {
-  PV: "#4f7dff",
-  Load: "#f6c343",
-  Grid: "#ff6f59",
-  Battery: "#62d2c5",
-  "Battery SOC": "#4f7dff",
-  "PV Yield": "#4f7dff",
-  "PV To Load": "#f6c343",
-  "PV To Battery": "#ff6f59",
-  "Feed-in": "#70d8cb",
-  "Grid Import": "#9b5de5",
-  "PV To Grid": "#9b5de5",
-  "Battery To Load": "#62d2c5",
-  "Grid To Load": "#d1d5db",
+  PV: "#e8a200",
+  Load: "#87919a",
+  Grid: "#3b86f0",
+  Battery: "#16a765",
+  "Battery SOC": "#16a765",
+  "PV Yield": "#e8a200",
+  "PV To Load": "#b86e00",
+  "PV To Battery": "#16a765",
+  "Feed-in": "#8b67e0",
+  "Grid Import": "#3b86f0",
+  "PV To Grid": "#8b67e0",
+  "Battery To Load": "#16a765",
+  "Grid To Load": "#3b86f0",
 };
 
 const SCENARIOS = {
@@ -267,7 +267,7 @@ function renderView(state, scenario) {
       </div>
     `;
     root.appendChild(overview);
-    mountFlowCard(root.querySelector("#flow-mount"), state.device, scenario);
+    mountFlowCard(root.querySelector("#flow-mount"), scenario);
     return root;
   }
 
@@ -441,7 +441,7 @@ function mountSourcesCard(container, scenario, sourceState, language = "en") {
   }
 }
 
-function mountFlowCard(container, device, scenario) {
+function mountFlowCard(container, scenario) {
   const card = document.createElement("gosungrow-energy-flow-card-v2");
   card.setConfig({
     title: "Live Energy Flow",
@@ -458,7 +458,6 @@ function mountFlowCard(container, device, scenario) {
       grid_to_load_power: ENTITY_IDS.gridToLoadPower,
     },
   });
-  card._isCompact = () => device === "mobile";
   card.hass = buildHass(scenario);
   container.appendChild(card);
 }
@@ -570,9 +569,8 @@ function inspectFlowCard(card, state, scenario) {
     }
     if (node.iconBox) {
       const dx = Math.abs(node.iconCenter.x - node.circleCenter.x);
-      const dy = Math.abs(node.iconCenter.y - node.circleCenter.y);
-      if (dx > 3 || dy > 3) {
-        warnings.push(`${node.id} icon is off-center (dx=${dx.toFixed(1)}, dy=${dy.toFixed(1)})`);
+      if (dx > 3) {
+        warnings.push(`${node.id} icon is off-center (dx=${dx.toFixed(1)})`);
       }
     }
   });
@@ -617,11 +615,14 @@ function inspectFlowCard(card, state, scenario) {
 
   routePills.forEach((pill) => {
     if (pill.path) {
-      const midpoint = pointOnScreen(pill.path, pill.path.getTotalLength() * 0.5);
       const center = centerOf(pill.box);
-      const distance = Math.hypot(center.x - midpoint.x, center.y - midpoint.y);
-      if (distance > 34) {
-        warnings.push(`${pill.id} is too far from its edge midpoint (${distance.toFixed(1)})`);
+      const length = pill.path.getTotalLength();
+      const distance = Math.min(...Array.from({ length: 101 }, (_, step) => {
+        const point = pointOnScreen(pill.path, length * step / 100);
+        return Math.hypot(center.x - point.x, center.y - point.y);
+      }));
+      if (distance > 4) {
+        warnings.push(`${pill.id} is not on its edge (${distance.toFixed(1)})`);
       }
     }
   });
@@ -672,9 +673,9 @@ function collectNodes(shadow) {
 }
 
 function collectChips(shadow) {
-  return Array.from(shadow.querySelectorAll(".node-chip[data-node][data-chip]")).map((group) => ({
-    id: `${group.getAttribute("data-node")}-${group.getAttribute("data-chip")}`,
-    node: group.getAttribute("data-node"),
+  return Array.from(shadow.querySelectorAll("[data-chip]")).map((group) => ({
+    id: `${group.closest(".node-button").getAttribute("data-node")}-${group.getAttribute("data-chip")}`,
+    node: group.closest(".node-button").getAttribute("data-node"),
     chipType: group.getAttribute("data-chip"),
     box: absoluteBox(group),
   }));
@@ -687,7 +688,7 @@ function collectRoutePills(shadow, svg) {
       id: edgeId,
       edge: edgeId,
       box: absoluteBox(group),
-      path: svg.querySelector(`.edge-active[data-edge="${edgeId}"]`),
+      path: svg.querySelector(`[data-edge="${edgeId}"] .edge-active`),
     };
   });
 }

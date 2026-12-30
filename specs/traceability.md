@@ -209,10 +209,10 @@ Artifact ownership identifies executable evidence; validation results must be re
 | `cmd/dashboard_semantic_matcher_test.go` | `REQ-RES-007`, `010`–`015`, `019`–`020`; `REQ-DOM-005`; `REQ-ACC-013`, `042` |
 | `cmd/dashboard_capability_pruner_test.go` | `REQ-DASH-011`–`013`; `REQ-ACC-014` |
 | `cmd/dashboard_source_mapping_test.go` | `REQ-SRC-001`–`016`, `026`, `REQ-DASH-027`; `REQ-ACC-015`–`017`, `019`, `031`, `042` |
-| `cmd/dashboard_i18n_test.go` | `REQ-DASH-014`–`016`; `REQ-CARD-020`; `REQ-ACC-018`, `059`. Generated charging labels in all four locales and English fallback |
+| `cmd/dashboard_i18n_test.go` | `REQ-DASH-010`, `014`–`016`; `REQ-CARD-020`, `026`, `028`; `REQ-ACC-018`, `059`, `275`–`276`. Chart colors, generated charging and grid status labels in all four locales and English fallback |
 | `tools/preview/gosungrow-source-mapping-card.test.cjs` | `REQ-SRC-017`–`025`; `REQ-CARD-001`–`002` |
-| `tools/test_energy_summary_card.mjs` | `REQ-CARD-003`–`020`; `REQ-ACC-020`–`022`, `058`–`059`: battery direction, route suppression, manual values, unavailable inputs, transitions, localization, and accessible identity |
-| Live Flow battery layout review (wide and compact) | `REQ-CARD-019`; `REQ-ACC-058`–`059`: browser review of caption, power, direction status, SOC, and active route labels without overlap, including all supported locales. The pinned browser smoke checks charging labels and English fallback in both layouts |
+| `tools/test_energy_summary_card.mjs` | `REQ-CARD-003`–`020`, `026`–`029`; `REQ-ACC-020`–`022`, `058`–`059`, `272`–`275`: layout, route labels, ring shares, grid and battery direction, manual values, unavailable inputs, transitions, localization, and accessible identity |
+| Live Flow battery layout review (wide and compact) | `REQ-CARD-019`; `REQ-ACC-058`–`059`: browser review of name, power, direction status, SOC, and active route labels without overlap, including all supported locales. The pinned browser smoke checks charging labels and English fallback in both layouts |
 | `tools/ha-e2e/dashboard_resource_smoke.mjs`, `tools/ha-e2e/local_route_bootstrap.mjs`, `tools/ha-e2e/local_route_bootstrap.sh` | `REQ-CARD-018`; `REQ-DASH-033`, `037`; `REQ-REL-011`, `013`; `REQ-ACC-033`, `036`, `038`. Chromium verifies that storage registration and read-back load the module without a YAML reload. |
 | `addon/gosungrow/recovery_policy_test.sh` | `REQ-ADDON-008`–`012`; `REQ-XCUT-019`, `021`; `REQ-ACC-028`, `038` |
 | `addon/gosungrow/configuration_test.sh` | `REQ-ADDON-001`–`002`, `013`, `015`–`016`; `REQ-CFG-003`; `REQ-PROD-004`; `REQ-XCUT-004`, `009`, `017`; `REQ-ACC-023`, `080`–`083` |
@@ -254,6 +254,8 @@ Status: approved specification scope. Verification below is planned, not evidenc
 | REQ-LIVE-012–017, REQ-LIVE-019, REQ-LIVE-054, REQ-API-042, REQ-API-044, REQ-XCUT-026 | Regional session reuse, broker selection and diagnostics in iSolarCloud and the dashboard live runtime. Synthetic API, transport, recovery and redaction tests under REQ-ACC-221, REQ-ACC-225 and REQ-ACC-259–266. |
 
 REQ-ACC-267, REQ-ACC-268 and REQ-ACC-269 cover REQ-CARD-022, REQ-CARD-003, REQ-CARD-006, REQ-CARD-007, REQ-CARD-024 and REQ-DASH-010 via tools/test_energy_summary_card.mjs and manual responsive Home Assistant verification.
+
+REQ-CARD-026, REQ-CARD-027, REQ-CARD-028 and REQ-CARD-029: the flow card in `addon/gosungrow/assets/gosungrow-energy-flow-card-v2.js` and chart colors in `addon/gosungrow/assets/home-assistant-sungrow-flow.yaml`. REQ-ACC-272 and REQ-ACC-273 also require the browser check in `tools/ha-e2e/dashboard_resource_smoke.mjs` and responsive review with the dashboard preview.
 
 REQ-LIVE-062, REQ-API-040 and REQ-ACC-270: `iSolarCloud/live_activation.go`, `iSolarCloud/live_api.go`, `iSolarCloud/api/live.go`, `iSolarCloud/api/web.go` and `cmd/dashboard_live_session.go`, covered by `iSolarCloud/live_test.go` and `cmd/dashboard_live_test.go`.
 

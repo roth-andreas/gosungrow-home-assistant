@@ -133,6 +133,10 @@ var defaultDashboardLocaleBundle = dashboardLocaleBundle{
 		"battery_status_idle":        "Idle",
 		"battery_status_balanced":    "Balanced flows",
 		"battery_status_unavailable": "Direction unavailable",
+		"grid_status_import":         "Import",
+		"grid_status_export":         "Export",
+		"grid_status_idle":           "Idle",
+		"grid_status_unavailable":    "No value",
 	},
 }
 

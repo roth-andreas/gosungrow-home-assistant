@@ -12,7 +12,7 @@ func nativeProjectionFixture(kind string) map[string]any {
 		template["entity"] = "sensor.shared"
 	} else {
 		template["hours_to_show"] = 24
-		template["entities"] = []any{map[string]any{"entity": "sensor.shared", "name": "Consumption"}, map[string]any{"entity": "sensor.shared", "name": "Production"}}
+		template["entities"] = []any{map[string]any{"entity": "sensor.shared", "name": "Consumption", "color": "#87919a"}, map[string]any{"entity": "sensor.shared", "name": "Production", "color": "#e8a200"}}
 		owned = map[string]any{"p13199": []any{"/entities/0/entity"}, "p13112": []any{"/entities/1/entity"}}
 	}
 	metrics := map[string]any{
@@ -38,6 +38,9 @@ func TestNativeProjectionWithholdsRestoresAndRebinds(t *testing.T) {
 				if !ok || len(rows.([]any)) != 1 || rows.([]any)[0].(map[string]any)["name"] != "Production" {
 					t.Fatalf("lost unrelated series: %#v", blocked)
 				}
+				if rows.([]any)[0].(map[string]any)["color"] != "#e8a200" {
+					t.Fatalf("withholding a series changed another color: %#v", rows)
+				}
 				paths := bindings["p13112"].([]any)
 				if paths[len(paths)-1] != "/cards/1/entities/0/entity" {
 					t.Fatalf("did not regenerate shifted rendered path: %#v", paths)
@@ -58,6 +61,11 @@ func TestNativeProjectionWithholdsRestoresAndRebinds(t *testing.T) {
 			}
 			if restored["type"] != kind || restored["title"] != "Energy" || restored["layout_options"] == nil {
 				t.Fatalf("did not restore native structure: %#v", restored)
+			}
+			if kind != "tile" {
+				if color, _ := getDashboardJSONPointer(restored, "/entities/0/color"); color != "#87919a" {
+					t.Fatalf("restored series lost its color: %#v", restored)
+				}
 			}
 			for _, raw := range paths["p13199"].([]any) {
 				if entity, ok := getDashboardJSONPointer(restored, raw.(string)); !ok || entity != "sensor.verified_daily" {

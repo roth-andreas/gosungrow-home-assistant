@@ -111,14 +111,14 @@ The `gosungrow_live_data` option defaults to true. Use a trusted MQTT broker wit
 
 ## Dashboard power display
 
-Live Flow uses two of three available columns alongside Today and fills the available width on smaller screens. GoSungrow displays individual power readings below 1 kW in whole watts in both standard and live mode. All five connections stay visible. A flow activates at the first displayed watt. Gray lines indicate zero or unavailable flow. Home Assistant sensor units, native charts, history and energy totals stay unchanged.
+Live Flow uses two of three available columns alongside Today and fills the available width on smaller screens. GoSungrow displays individual power readings below 1 kW in whole watts in both standard and live mode. All five connections stay visible. A flow activates at the first displayed watt. Gray lines indicate zero or unavailable flow. The ring around the home shows which share comes from solar, battery and grid. Solar is yellow, battery green, grid import blue and feed-in violet, both in Live Flow and in the history charts. Chart colors need Home Assistant 2026.6 or later. Older versions keep their own chart colors. Home Assistant sensor units, native charts, history and energy totals stay unchanged.
 
 ## Battery power in Live Flow
 
-The reading beside the battery icon is captioned **Battery power**. For automatic values calculated from directional flows, positive means net discharge and negative means net charge. The published legacy MQTT `battery_power` sensor uses the opposite sign. A manually selected battery sensor keeps its own value and sign.
+The reading inside the battery circle is the battery power. The charge level and direction are shown next to it, and the ring around the circle shows the charge level. For automatic values calculated from directional flows, positive means net discharge and negative means net charge. The published legacy MQTT `battery_power` sensor uses the opposite sign. A manually selected battery sensor keeps its own value and sign.
 
 Automatic node totals require every directional operand to be valid and have compatible power units. With incomplete flows, a verified direct source can supply the node; otherwise it stays unavailable. The legacy battery sensor is not used as an automatic fallback with the wrong sign. A missing manual source stays unavailable rather than falling back to another value.
 
-The direction text uses the solar-to-battery and battery-to-home flows independently of the selected battery reading. It shows Charging, Discharging, Idle, Balanced flows, or Direction unavailable. Matching route values are hidden when the other battery route is available and inactive; distinct active route values remain visible in the wide layout. Compact layouts retain battery information while omitting route labels.
+The direction text uses the solar-to-battery and battery-to-home flows independently of the selected battery reading. It shows Charging, Discharging, Idle, Balanced flows, or Direction unavailable. Every active connection shows its own value on all screen sizes, even when it equals the battery reading.
 
 When reporting a battery flow problem, capture the Live Flow display and the Data Sources selections for Battery power, Solar to battery power, and Battery to home power together. Include each selected entity ID, its current value and unit, whether it is automatic or manual, and the displayed battery value and direction. Use Home Assistant entity details to capture live values; avoid sharing credentials or tokens.

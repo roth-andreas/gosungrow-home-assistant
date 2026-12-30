@@ -122,3 +122,7 @@ flow_card:
   battery_status_idle: "Inaktiv"
   battery_status_balanced: "Ausgeglichene Flüsse"
   battery_status_unavailable: "Richtung nicht verfügbar"
+  grid_status_import: "Bezug"
+  grid_status_export: "Einspeisung"
+  grid_status_idle: "Inaktiv"
+  grid_status_unavailable: "Kein Wert"

@@ -122,3 +122,7 @@ flow_card:
   battery_status_idle: "Inactiva"
   battery_status_balanced: "Flujos equilibrados"
   battery_status_unavailable: "Dirección no disponible"
+  grid_status_import: "Importación"
+  grid_status_export: "Exportación"
+  grid_status_idle: "Inactiva"
+  grid_status_unavailable: "Sin valor"

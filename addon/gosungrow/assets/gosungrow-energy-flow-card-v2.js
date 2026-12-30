@@ -131,11 +131,86 @@ function goSungrowPower(value, unit, locale) {
   return new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(watts / 1000) + " kW";
 }
 
+// One color per quantity, shared with the history charts in the dashboard template.
+const goSungrowDashLength = 60;
+const goSungrowFlowStyles = `
+  :host {
+    display: block;
+    --flow-solar: #e8a200;
+    --flow-battery: #16a765;
+    --flow-import: #3b86f0;
+    --flow-export: #8b67e0;
+    --flow-home: #87919a;
+    --flow-surface: var(--ha-card-background, var(--card-background-color, #fff));
+  }
+  ha-card { display: block; overflow: hidden; }
+  .title { padding: 10px 12px 0; font-size: 15px; font-weight: 600; color: var(--primary-text-color); }
+  .stage { display: block; width: 100%; height: auto; }
+  text { text-anchor: middle; font-variant-numeric: tabular-nums; fill: var(--primary-text-color); }
+
+  .flow-solar, .node-solar { --flow-color: var(--flow-solar); }
+  .flow-battery, .node-battery { --flow-color: var(--flow-battery); }
+  .flow-import, .node-import { --flow-color: var(--flow-import); }
+  .flow-export, .node-export { --flow-color: var(--flow-export); }
+  .node-home { --flow-color: var(--flow-home); }
+
+  .edge-base, .edge-active, .edge-flow, .ring-share { fill: none; }
+  .edge-base { stroke: var(--secondary-text-color, #89919b); stroke-opacity: 0.52; stroke-width: 2; stroke-linecap: round; }
+  .edge-active, .edge-flow { stroke: var(--flow-color); stroke-linecap: round; transition: stroke-width 300ms ease; }
+  .edge-active { stroke-opacity: 0.42; }
+  .edge-flow { stroke-dasharray: 12 ${goSungrowDashLength - 12}; }
+  @keyframes gosungrow-flow { to { stroke-dashoffset: -${goSungrowDashLength}; } }
+  @media (prefers-reduced-motion: no-preference) {
+    .edge-flow { animation: gosungrow-flow 1s linear infinite; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .edge-active, .edge-flow { transition: none; }
+  }
+
+  .route-pill rect { fill: var(--flow-surface); }
+  .route-pill text { font-size: 14px; font-weight: 500; }
+  @supports (color: color-mix(in srgb, red, blue)) {
+    .route-pill text { fill: color-mix(in srgb, var(--flow-color) 55%, var(--primary-text-color)); }
+  }
+
+  .node-button[data-entity] { cursor: pointer; }
+  .node-ring { fill: var(--flow-surface); stroke: var(--divider-color, #87919a); stroke-width: 3; }
+  .node-button[data-node="home"] .node-ring, .node-button[data-node="battery"] .node-ring { stroke-width: 5; }
+  .ring-share { stroke: var(--flow-color); stroke-width: 5; }
+  .node-icon { fill: none; stroke: var(--flow-color); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .node-value { font-weight: 500; }
+  .node-value.idle, .node-status { fill: var(--secondary-text-color); }
+  .node-label { font-size: 15px; font-weight: 500; }
+  .node-status { font-size: 14px; }
+
+  .live-strip { display: flex; flex-wrap: wrap; min-height: 40px; align-items: center; justify-content: center; gap: 4px 10px; font-size: 14px; }
+  .live-restart { font: inherit; border: 1px solid currentColor; border-radius: 14px; padding: 5px 10px; color: var(--primary-color); background: transparent; cursor: pointer; }
+  .live-restart:disabled { opacity: 0.55; cursor: default; }
+`;
+
+// Update rendered DOM in place so running animations survive state changes.
+function goSungrowPatch(current, next) {
+  const before = [...current.childNodes], after = [...next.childNodes];
+  after.forEach((node, index) => {
+    const old = before[index];
+    if (!old) current.append(node);
+    else if (old.nodeName !== node.nodeName) old.replaceWith(node);
+    else if (old.nodeType !== Node.ELEMENT_NODE) {
+      if (old.nodeValue !== node.nodeValue) old.nodeValue = node.nodeValue;
+    } else {
+      for (const { name } of [...old.attributes]) if (!node.hasAttribute(name)) old.removeAttribute(name);
+      for (const { name, value } of node.attributes) if (old.getAttribute(name) !== value) old.setAttribute(name, value);
+      goSungrowPatch(old, node);
+    }
+  });
+  before.slice(after.length).forEach((node) => node.remove());
+}
+
 class GoSungrowEnergyFlowCard extends HTMLElement {
   connectedCallback() {
     if (typeof ResizeObserver !== "undefined") {
       this._sizeObserver = new ResizeObserver(() => {
-        if (this._compact !== this._isCompact()) this._render();
+        if (this._renderedWidth !== this._width()) this._render();
       });
       this._sizeObserver.observe(this);
     }
@@ -230,9 +305,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
       const state = this._hass.states[entity];
       if (!direct.available || (soc ? direct.unit !== "%" : !this._validPowerDisplay(direct)) ||
           Date.parse(state.last_updated || state.last_changed) > channel.last) return null;
-      const display = this._displayFromValue(value, soc ? "%" : "kW", null, true);
-      display.formatted = "• " + display.formatted;
-      nodes[node] = display;
+      nodes[node] = this._displayFromValue(value, soc ? "%" : "kW", null, true);
     }
     nodes.batteryStatus = this._batteryDirectionStatus({}, nodes.battery);
     return {nodes, flows};
@@ -276,6 +349,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
     this._syncLive();
     if (!this.shadowRoot) {
       this.attachShadow({ mode: "open" });
+      this.shadowRoot.addEventListener("click", (event) => this._handleClick(event));
     }
     this._render();
   }
@@ -287,7 +361,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
   }
 
   getCardSize() {
-    return 4;
+    return 9;
   }
 
   getGridOptions() {
@@ -303,429 +377,105 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
       return;
     }
 
-    const compact = this._isCompact();
-    this._compact = compact;
-    const layout = this._layout(compact);
+    this._renderedWidth = this._width();
+    const layout = this._layout(this._renderedWidth);
     const live = this._liveDiagram();
     this._showLive = Boolean(live);
     const flows = live?.flows ?? this._flowDisplays();
     const nodes = live?.nodes ?? this._nodeDisplays(flows);
+    const edges = Object.entries(layout.edges);
 
-    const edgeMarkup = Object.entries(layout.edges)
-      .map(([key, edge]) => this._renderEdge(key, edge, flows[key], layout))
-      .join("");
-
-    const edgeLabels = Object.entries(layout.edges)
-      .map(([key, edge]) => this._renderEdgeLabel(key, edge, flows[key], nodes, flows))
-      .join("");
-
-    const nodeMarkup = Object.entries(layout.nodes)
-      .map(([key, node]) => this._renderNode(key, node, nodes, layout))
-      .join("");
-
-    this.shadowRoot.innerHTML = `
-      <style>
-        :host {
-          display: block;
-        }
-
-        ha-card {
-          display: block;
-          overflow: hidden;
-          background: var(--card-background-color, #1f1f1f);
-          border-radius: var(--ha-card-border-radius, 12px);
-        }
-
-        .title {
-          padding: 10px 12px 0;
-          font-size: 0.94rem;
-          font-weight: 600;
-          color: var(--primary-text-color);
-        }
-
-        .shell {
-          padding: 10px 8px 8px;
-        }
-
-        .shell.compact {
-          padding: 8px 2px 6px;
-        }
-
-        svg {
-          display: block;
-          width: 100%;
-          height: auto;
-        }
-
-        .stage {
-          border-radius: 16px;
-          overflow: hidden;
-          background:
-            radial-gradient(circle at 50% 16%, rgba(255,255,255,0.04), transparent 32%),
-            linear-gradient(180deg, rgba(255,255,255,0.025), rgba(255,255,255,0.01)),
-            var(--card-background-color, #1f1f1f);
-          box-shadow: inset 0 1px 0 rgba(255,255,255,0.04);
-        }
-
-        .edge-base {
-          fill: none;
-          stroke: var(--secondary-text-color, #89919b);
-          stroke-opacity: 0.52;
-          stroke-width: 4;
-          stroke-linecap: round;
-        }
-
-        .edge-active {
-          fill: none;
-          stroke-linecap: round;
-          opacity: 0.95;
-          transition: stroke-width 180ms ease, opacity 180ms ease;
-        }
-
-        .edge-dot {
-          opacity: 0;
-        }
-
-        .edge-dot.active {
-          opacity: 1;
-        }
-
-        .edge-dot circle {
-          filter: drop-shadow(0 0 5px rgba(255,255,255,0.18));
-          stroke: rgba(255,255,255,0.28);
-          stroke-width: 1.2;
-        }
-
-        .edge-solar-home {
-          stroke: #f59e0b;
-        }
-
-        .edge-solar-grid {
-          stroke: #8b5cf6;
-        }
-
-        .edge-solar-battery {
-          stroke: #ec4899;
-        }
-
-        .edge-battery-home {
-          stroke: #14b8a6;
-        }
-
-        .edge-grid-home {
-          stroke: #cbd5e1;
-        }
-
-        .node-ring {
-          fill: rgba(15, 23, 42, 0.18);
-          stroke-width: 2.2;
-        }
-
-        .node-fill {
-          fill: rgba(15, 23, 42, 0.55);
-        }
-
-        .node-button {
-          cursor: pointer;
-        }
-
-        .node-button[role="presentation"] {
-          cursor: default;
-        }
-
-        .node-hit {
-          fill: transparent;
-        }
-
-        .solar-ring {
-          stroke: #f59e0b;
-        }
-
-        .home-ring {
-          stroke: #f59e0b;
-        }
-
-        .battery-ring {
-          stroke: #ec4899;
-        }
-
-        .grid-ring {
-          stroke: #60a5fa;
-        }
-
-        .node-icon {
-          fill: none;
-          stroke: rgba(255,255,255,0.92);
-          stroke-width: 2.1;
-          stroke-linecap: round;
-          stroke-linejoin: round;
-        }
-
-        .node-label {
-          fill: var(--secondary-text-color);
-          font-size: 11px;
-          font-weight: 450;
-          text-anchor: middle;
-        }
-
-        .compact .node-label { font-size: 19px; }
-        .compact .node-chip text { font-size: 20px; }
-
-        .node-chip rect {
-          stroke-width: 1;
-          filter: drop-shadow(0 1px 3px rgba(0,0,0,0.18));
-        }
-
-        .node-chip text {
-          font-size: 12px;
-          font-weight: 700;
-          text-anchor: middle;
-          dominant-baseline: middle;
-          font-variant-numeric: tabular-nums;
-        }
-
-        .node-chip-solar rect,
-        .node-chip-home rect {
-          fill: rgba(245, 158, 11, 0.18);
-          stroke: rgba(245, 158, 11, 0.42);
-        }
-
-        .node-chip-solar text,
-        .node-chip-home text {
-          fill: #fbbf24;
-        }
-
-        .node-chip-grid rect {
-          fill: rgba(96, 165, 250, 0.16);
-          stroke: rgba(96, 165, 250, 0.38);
-        }
-
-        .node-chip-grid text {
-          fill: #93c5fd;
-        }
-
-        .node-chip-battery rect {
-          fill: rgba(236, 72, 153, 0.16);
-          stroke: rgba(236, 72, 153, 0.38);
-        }
-
-        .node-chip-battery text {
-          fill: #f9a8d4;
-        }
-
-        .node-chip-soc rect {
-          fill: rgba(45, 212, 191, 0.16);
-          stroke: rgba(45, 212, 191, 0.38);
-        }
-
-        .node-chip-soc text {
-          fill: #99f6e4;
-        }
-
-        .route-pill rect {
-          stroke: rgba(255,255,255,0.08);
-          stroke-width: 1;
-        }
-
-        .route-pill text {
-          font-size: 11px;
-          font-weight: 700;
-          text-anchor: middle;
-          dominant-baseline: middle;
-        }
-
-        .route-pill.inactive {
-          opacity: 0.38;
-        }
-
-        .pill-solar-home rect {
-          fill: rgba(245, 158, 11, 0.18);
-        }
-
-        .pill-solar-home text {
-          fill: #fbbf24;
-        }
-
-        .pill-solar-grid rect {
-          fill: rgba(139, 92, 246, 0.18);
-        }
-
-        .pill-solar-grid text {
-          fill: #c4b5fd;
-        }
-
-        .pill-solar-battery rect {
-          fill: rgba(236, 72, 153, 0.18);
-        }
-
-        .pill-solar-battery text {
-          fill: #f9a8d4;
-        }
-
-        .pill-battery-home rect {
-          fill: rgba(20, 184, 166, 0.18);
-        }
-
-        .pill-battery-home text {
-          fill: #99f6e4;
-        }
-
-        .pill-grid-home rect {
-          fill: rgba(148, 163, 184, 0.16);
-        }
-
-        .pill-grid-home text {
-          fill: #e2e8f0;
-        }
-        .live-strip { display:flex; flex-wrap:wrap; min-height:40px; align-items:center; justify-content:center; gap:4px 10px; font-size:13px; }
-        .live-restart { font:inherit; border:1px solid currentColor; border-radius:14px; padding:5px 10px; color:var(--primary-color); background:transparent; cursor:pointer; }
-        .live-restart:disabled { opacity:.55; cursor:default; }
-      </style>
+    const markup = `
+      <style>${goSungrowFlowStyles}</style>
       <ha-card>
         ${this._config.title ? `<div class="title">${this._escape(this._config.title)}</div>` : ""}
         ${Object.entries(this._config.source_policy?.metrics || {}).filter(([, policy]) => policy.display_decision !== "normal").map(([metric, policy]) => `<div class="title" role="note">${this._escape(this._label(`source_metric_${metric}`, "Data Sources"))}: ${this._escape(this._label(policy.display_decision === "warned" ? "source_manual_unverified" : "source_withheld", policy.display_decision === "warned" ? "Unverified manual source. Review Data Sources." : "Source withheld. Review Data Sources."))}</div>`).join("")}
         ${this._liveIndicator()}
-        <div class="shell${compact ? " compact" : ""}">
-          <div class="stage">
-            <svg viewBox="0 0 ${layout.width} ${layout.height}" preserveAspectRatio="xMidYMid meet">
-              ${edgeMarkup}
-              ${edgeLabels}
-              ${nodeMarkup}
-            </svg>
-          </div>
+        <div class="shell${layout.compact ? " compact" : ""}">
+          <svg class="stage" viewBox="0 0 ${layout.width} ${layout.height}">
+            ${edges.map(([key, edge]) => this._renderEdge(key, edge, flows[key])).join("")}
+            ${Object.entries(layout.nodes).map(([key, node]) => this._renderNode(key, node, nodes, flows, layout)).join("")}
+            ${edges.map(([key, edge]) => this._renderEdgeLabel(key, edge, flows[key])).join("")}
+          </svg>
         </div>
       </ha-card>
     `;
+    if (markup === this._markup) return;
+    this._markup = markup;
 
-    if (this._live?.pause) this.shadowRoot.querySelector(".live-restart")?.addEventListener("click", () => this._restartLive(this._live.id));
-    this.shadowRoot.querySelectorAll(".node-button[data-entity]").forEach((node) => {
-      node.addEventListener("click", () => {
-        const entityId = node.getAttribute("data-entity");
-        if (!entityId) {
-          return;
-        }
-        this._fire("hass-more-info", { entityId });
-      });
+    if (this.shadowRoot.firstElementChild) {
+      const next = document.createElement("template");
+      next.innerHTML = markup;
+      goSungrowPatch(this.shadowRoot, next.content);
+    } else {
+      this.shadowRoot.innerHTML = markup;
+    }
+    this.shadowRoot.querySelectorAll(".edge-flow").forEach((path) => {
+      const motion = path.getAnimations?.().find((animation) => animation.animationName === "gosungrow-flow");
+      motion?.updatePlaybackRate(Number(path.dataset.speed) / goSungrowDashLength);
     });
   }
 
-  _isCompact() {
-    const width = this.getBoundingClientRect?.().width || this.clientWidth || window.innerWidth;
-    return width > 0 && width < 700;
+  _handleClick(event) {
+    if (event.target.closest(".live-restart")) {
+      if (this._live?.pause) this._restartLive(this._live.id);
+      return;
+    }
+    const entityId = event.target.closest(".node-button[data-entity]")?.getAttribute("data-entity");
+    if (entityId) this._fire("hass-more-info", { entityId });
   }
 
-  _layout(compact) {
-    if (compact) {
-      return {
-        width: 700,
-        height: 560,
-        radius: 40,
-        nodes: {
-          solar: { x: 350, y: 122, label: this._label("node_pv", "PV"), ringClass: "solar-ring", labelX: 218, labelY: 46, powerChip: { x: 350, y: 40, className: "node-chip-solar" } },
-          grid: { x: 154, y: 286, label: this._label("node_grid", "Grid"), ringClass: "grid-ring", labelY: 350, powerChip: { x: 102, y: 205, className: "node-chip-grid" } },
-          home: { x: 546, y: 286, label: this._label("node_home", "Home"), ringClass: "home-ring", labelY: 350, powerChip: { x: 598, y: 205, className: "node-chip-home" } },
-          battery: { x: 350, y: 442, label: this._label("node_battery", "Battery"), ringClass: "battery-ring", labelY: 538, powerChip: { x: 180, y: 442, className: "node-chip-battery" }, socChip: { x: 350, y: 500, className: "node-chip-soc" } },
-        },
-        edges: {
-          pv_to_grid_power: {
-            from: "solar", to: "grid",
-            labelX: 272,
-            labelY: 216,
-            edgeClass: "edge-solar-grid",
-            pillClass: "pill-solar-grid",
-            dotDur: "4.6s",
-          },
-          pv_to_load_power: {
-            from: "solar", to: "home",
-            labelX: 428,
-            labelY: 216,
-            edgeClass: "edge-solar-home",
-            pillClass: "pill-solar-home",
-            dotDur: "4.2s",
-          },
-          pv_to_battery_power: {
-            from: "solar", to: "battery",
-            labelX: 350,
-            labelY: 286,
-            edgeClass: "edge-solar-battery",
-            pillClass: "pill-solar-battery",
-            dotDur: "4.8s",
-            hideLabelWhenNodeReflectsFlow: { node: "battery", sign: -1, opposite: "battery_to_load_power" },
-          },
-          grid_to_load_power: {
-            from: "grid", to: "home",
-            labelX: 350,
-            labelY: 258,
-            edgeClass: "edge-grid-home",
-            pillClass: "pill-grid-home",
-            dotDur: "4.4s",
-          },
-          battery_to_load_power: {
-            from: "battery", to: "home",
-            labelX: 454,
-            labelY: 352,
-            edgeClass: "edge-battery-home",
-            pillClass: "pill-battery-home",
-            dotDur: "4.9s",
-            hideLabelWhenNodeReflectsFlow: { node: "battery", sign: 1, opposite: "pv_to_battery_power" },
-          },
-        },
-      };
-    }
+  _width() {
+    return Math.round(this.getBoundingClientRect?.().width || this.clientWidth || window.innerWidth || 940);
+  }
+
+  // The stage uses real pixels, so text keeps its size at every card width.
+  _layout(width) {
+    const compact = width < 700;
+    const height = compact ? 476 : 390;
+    const center = width / 2;
+    const r = compact ? 44 : 48;
+    const homeRadius = compact ? 58 : 66;
+    const baseline = compact ? height - 96 : height - 100;
+    const spread = compact ? center - 50 : Math.min(340, center - 80);
+    const solar = { x: center, y: 76, r };
+    const home = { x: center, y: compact ? 243 : baseline, r: homeRadius };
+    const grid = { x: center - spread, y: baseline, r };
+    const battery = { x: center + spread, y: baseline, r };
+
+    const gap = 7;
+    // Every connection is one cubic curve; its label sits on the curve at t.
+    const point = (coordinates) => coordinates.map((n) => n.toFixed(1)).join(" ");
+    const edge = (color, a, b, c, d, t = 0.5) => {
+      const at = (axis) => (1 - t) ** 3 * a[axis] + 3 * (1 - t) ** 2 * t * b[axis] + 3 * (1 - t) * t ** 2 * c[axis] + t ** 3 * d[axis];
+      return { color, path: `M${point(a)} C${point(b)} ${point(c)} ${point(d)}`, labelX: at(0), labelY: at(1) };
+    };
+    const straight = (color, a, d) => edge(color, a, a, d, d);
+    const fromSolar = (color, side, target) => edge(color,
+      [solar.x + side * (r + gap), solar.y],
+      [solar.x + (target.x - solar.x) * 0.75, solar.y],
+      [target.x, solar.y + (target.y - solar.y) * 0.2],
+      [target.x, target.y - r - gap]);
+    // On narrow cards the outer nodes reach home from below, side by side.
+    const toHome = (color, side, source) => {
+      const start = [source.x - side * (r + gap), source.y];
+      if (!compact) return straight(color, start, [home.x + side * (homeRadius + gap), home.y]);
+      const x = home.x + side * 24;
+      // Center the label between the outer node and the middle of the card.
+      const labelX = (source.x - side * r + center) / 2;
+      const t = 1 - Math.cbrt((labelX - x) / (start[0] - x));
+      return edge(color, start, [x, source.y], [x, source.y - 8], [x, home.y + Math.sqrt(homeRadius ** 2 - 24 ** 2) + gap], t);
+    };
 
     return {
-      width: 940,
-      height: 340,
-      radius: 38,
-      nodes: {
-          solar: { x: 470, y: 74, label: this._label("node_pv", "PV"), ringClass: "solar-ring", labelX: 390, labelY: 25, powerChip: { x: 470, y: 20, className: "node-chip-solar" } },
-          grid: { x: 190, y: 164, label: this._label("node_grid", "Grid"), ringClass: "grid-ring", labelY: 226, powerChip: { x: 104, y: 164, className: "node-chip-grid" } },
-          home: { x: 750, y: 164, label: this._label("node_home", "Home"), ringClass: "home-ring", labelY: 226, powerChip: { x: 836, y: 164, className: "node-chip-home" } },
-          battery: { x: 470, y: 244, label: this._label("node_battery", "Battery"), ringClass: "battery-ring", labelY: 328, powerChip: { x: 315, y: 244, className: "node-chip-battery" }, socChip: { x: 470, y: 300, className: "node-chip-soc" } },
-      },
+      compact, width, height,
+      nodes: { solar, grid, home, battery },
       edges: {
-        pv_to_grid_power: {
-          from: "solar", to: "grid",
-          labelX: 350,
-          labelY: 78,
-          edgeClass: "edge-solar-grid",
-          pillClass: "pill-solar-grid",
-          dotDur: "4.6s",
-        },
-        pv_to_load_power: {
-          from: "solar", to: "home",
-          labelX: 590,
-          labelY: 78,
-          edgeClass: "edge-solar-home",
-          pillClass: "pill-solar-home",
-          dotDur: "4.2s",
-        },
-        pv_to_battery_power: {
-          from: "solar", to: "battery",
-          labelX: 470,
-          labelY: 137,
-          edgeClass: "edge-solar-battery",
-          pillClass: "pill-solar-battery",
-          dotDur: "4.8s",
-          hideLabelWhenNodeReflectsFlow: { node: "battery", sign: -1, opposite: "battery_to_load_power" },
-        },
-        grid_to_load_power: {
-          from: "grid", to: "home",
-          labelX: 338,
-          labelY: 164,
-          edgeClass: "edge-grid-home",
-          pillClass: "pill-grid-home",
-          dotDur: "4.4s",
-        },
-        battery_to_load_power: {
-          from: "battery", to: "home",
-          labelX: 604,
-          labelY: 234,
-          edgeClass: "edge-battery-home",
-          pillClass: "pill-battery-home",
-          dotDur: "4.9s",
-          hideLabelWhenNodeReflectsFlow: { node: "battery", sign: 1, opposite: "pv_to_battery_power" },
-        },
+        pv_to_grid_power: fromSolar("export", -1, grid),
+        pv_to_load_power: straight("solar", [solar.x, solar.y + r + gap], [home.x, home.y - homeRadius - gap]),
+        pv_to_battery_power: fromSolar("battery", 1, battery),
+        grid_to_load_power: toHome("import", -1, grid),
+        battery_to_load_power: toHome("battery", 1, battery),
       },
     };
   }
@@ -825,181 +575,101 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
     return Math.round(watts) >= 1 ? watts : 0;
   }
 
-  _renderEdge(key, edge, display, layout) {
-    const magnitude = this._activeWatts(display) / 1000;
-    const active = magnitude > 0;
-    const width = active ? 3.4 + Math.min(magnitude, 6) * 1.2 : 0;
-    const color = this._edgeColor(edge.edgeClass);
-
-    const start = layout.nodes[edge.from];
-    const end = layout.nodes[edge.to];
-    const dx = end.x - start.x, dy = end.y - start.y;
-    const length = Math.hypot(dx, dy);
-    const path = inset => {
-      const t = (layout.radius + 2 + inset) / length;
-      return `M${start.x + dx*t} ${start.y + dy*t} L${end.x - dx*t} ${end.y - dy*t}`;
-    };
-    const stroke = path(Math.max(2, width / 2));
-    const dot = Math.max(4.5, width * 0.9);
-    const bridge = edge.from === "grid"
-      ? `<path d="${stroke}" stroke="var(--card-background-color, #1f1f1f)" stroke-width="${Math.max(4, width) + 6}"></path>`
-      : "";
-
-    const base = `
-      ${bridge}
-      <path class="edge-base" data-edge="${key}" d="${stroke}"></path>`;
-    if (!active) return base;
-    return `${base}
-      <path class="edge-active ${edge.edgeClass}" data-edge="${key}" d="${stroke}" style="stroke-width:${width};opacity:0.96;"></path>
-      <g class="edge-dot active" data-edge="${key}">
-        <circle r="${dot}" fill="${color}">
-          <animateMotion dur="${edge.dotDur || "4.5s"}" repeatCount="indefinite" rotate="auto" path="${path(dot)}" keyPoints="0;1" keyTimes="0;1"></animateMotion>
-        </circle>
-      </g>
-    `;
-  }
-
-  _renderEdgeLabel(key, edge, display, nodes, flows) {
-    if (this._compact || !this._activeWatts(display)) return "";
-    if (this._isRedundantEdgeLabel(edge, display, nodes, flows)) {
-      return "";
+  _renderEdge(key, edge, display) {
+    const kilowatts = this._activeWatts(display) / 1000;
+    if (!kilowatts) {
+      return `<g data-edge="${key}"><path class="edge-base" d="${edge.path}"></path></g>`;
     }
-    const width = Math.max(62, display.formatted.length * 6.8);
+    const width = (2.5 + Math.min(kilowatts, 6) * 0.9).toFixed(2);
+    const speed = (18 + 34 * Math.sqrt(kilowatts)).toFixed(1);
     return `
-      <g class="route-pill ${edge.pillClass}" data-edge="${key}" transform="translate(${edge.labelX} ${edge.labelY})">
-        <rect x="${-width / 2}" y="-11" width="${width}" height="22" rx="11"></rect>
-        <text x="0" y="1">${this._escape(display.formatted)}</text>
+      <g class="flow-${edge.color}" data-edge="${key}">
+        <path class="edge-active" d="${edge.path}" stroke-width="${width}"></path>
+        <path class="edge-flow" d="${edge.path}" stroke-width="${width}" data-speed="${speed}"></path>
+      </g>`;
+  }
+
+  _renderEdgeLabel(key, edge, display) {
+    if (!this._activeWatts(display)) return "";
+    const width = display.formatted.length * 7.2 + 8;
+    return `
+      <g class="route-pill flow-${edge.color}" data-edge="${key}" transform="translate(${edge.labelX.toFixed(1)} ${edge.labelY.toFixed(1)})">
+        <rect x="${(-width / 2).toFixed(1)}" y="-11" width="${width.toFixed(1)}" height="22" rx="11"></rect>
+        <text dy="5">${this._escape(display.formatted)}</text>
       </g>
     `;
   }
 
-  _isRedundantEdgeLabel(edge, display, nodes, flows) {
-    const rule = edge.hideLabelWhenNodeReflectsFlow;
-    if (!rule || !nodes) {
-      return false;
-    }
-
-    const nodeDisplay = nodes[rule.node];
-    const opposite = flows?.[rule.opposite];
-    if (![nodeDisplay, display, opposite].every((value) => this._validPowerDisplay(value)) ||
-        nodeDisplay.unit !== display.unit || opposite.unit !== display.unit ||
-        Math.abs(opposite.numericValue) > 0.01) {
-      return false;
-    }
-
-    const sign = Number.isFinite(rule.sign) ? rule.sign : 1;
-    const expectedNodeValue = display.numericValue * sign;
-    return Math.abs(nodeDisplay.numericValue - expectedNodeValue) < 0.01;
-  }
-
-  _renderNode(key, node, displays, layout) {
-    const radius = layout.radius;
+  _renderNode(key, node, displays, flows, layout) {
+    const { x, y, r } = node;
+    const display = displays[key];
     const entityId = this._entityIdForNode(key);
-    const iconLayout = this._iconLayout(key, node);
-    const iconMarkup = this._renderIcon(key, iconLayout.x, iconLayout.y, iconLayout.scale);
-    const batterySoc = displays.batterySoc;
-    const caption = this._label("battery_power_caption", "Battery power");
-    const batteryDetails = key === "battery" ? `
-      <text class="node-label" x="${node.powerChip.x}" y="${node.powerChip.y - 24}">${this._escape(caption)}</text>
-      <text class="node-label" x="${node.powerChip.x}" y="${node.powerChip.y + (this._compact ? 42 : 30)}">${this._escape(displays.batteryStatus)}</text>
-    ` : "";
-    const batteryIdentity = key === "battery" ?
-      `${caption}: ${displays.battery.formatted}; ${displays.batteryStatus}` : "";
-    const chips = [
-      this._renderNodeChip(key, "power", node.powerChip, displays[key].formatted),
-      key === "battery" ? this._renderNodeChip(key, "soc", node.socChip, batterySoc.formatted) : "",
-    ].join("");
-    return `
-      <g class="node-button" data-node="${key}" ${entityId ? `data-entity="${this._escape(entityId)}"` : key === "battery" ? "" : `role="presentation"`} ${key === "battery" ? `role="img" aria-label="${this._escape(batteryIdentity)}"` : ""}>
-        ${key === "battery" ? `<title>${this._escape(batteryIdentity)}</title>` : ""}
-        <circle class="node-hit" cx="${node.x}" cy="${node.y}" r="${radius + 18}"></circle>
-        <circle class="node-ring ${node.ringClass}" cx="${node.x}" cy="${node.y}" r="${radius}"></circle>
-        <circle class="node-fill" cx="${node.x}" cy="${node.y}" r="${radius - 2}"></circle>
-        ${iconMarkup}
-        <text class="node-label" data-node-label="${key}" x="${node.labelX ?? node.x}" y="${node.labelY}">${this._escape(node.label)}</text>
-      </g>
-      ${chips}
-      ${batteryDetails}
-    `;
-  }
+    const label = this._label({ solar: "node_pv", grid: "node_grid", home: "node_home", battery: "node_battery" }[key], key);
+    const color = key === "grid" ? (display.numericValue < 0 ? "export" : "import") : key;
+    const ring = this._ringSegments(key, displays, flows);
+    const size = Math.max(13.5, Math.min(key === "home" ? 23 : 17, (2 * r - 16) / (display.formatted.length * 0.56))).toFixed(1);
 
-  _renderNodeChip(nodeKey, chipType, chip, text) {
-    if (!chip || !text) {
-      return "";
+    let caption = "", details = "", identity = "";
+    if (key === "solar") {
+      caption = `<text class="node-label" data-node-label="solar" x="${x}" y="${y - r - 9}">${this._escape(label)}</text>`;
+    } else if (key === "home") {
+      caption = `<text class="node-label" data-node-label="home" x="${x}" y="${y + 40}">${this._escape(label)}</text>`;
+    } else {
+      const status = key === "battery" ? displays.batteryStatus : this._gridDirectionStatus(display);
+      const name = key === "battery" ? `${label} · ${displays.batterySoc.formatted}` : label;
+      // Long texts move inward at the card edge instead of being cut off.
+      const half = Math.max(name.length * 7.9, status.length * 7.2) / 2 + 4;
+      const textX = Math.max(half, Math.min(layout.width - half, x)).toFixed(1);
+      caption = `<text class="node-label" data-node-label="${key}"${key === "battery" ? ` data-chip="soc"` : ""} x="${textX}" y="${y + r + 21}">${this._escape(name)}</text>`;
+      details = `<text class="node-status" x="${textX}" y="${y + r + 40}">${this._escape(status)}</text>`;
+      if (key === "battery") identity = `${this._label("battery_power_caption", "Battery power")}: ${display.formatted}; ${status}`;
     }
-    const width = this._compact ? Math.max(100, text.length * 12 + 16) : Math.max(72, text.length * 7.2 + 12);
+    const lift = key === "home" ? -11 : 0;
     return `
-      <g class="node-chip ${chip.className}" data-node="${nodeKey}" data-chip="${chipType}" transform="translate(${chip.x} ${chip.y})">
-        <rect x="${-width / 2}" y="-13" width="${width}" height="26" rx="13"></rect>
-        <text x="0" y="1">${this._escape(text)}</text>
+      <g class="node-button node-${color}" data-node="${key}" ${entityId ? `data-entity="${this._escape(entityId)}"` : identity ? "" : `role="presentation"`} ${identity ? `role="img" aria-label="${this._escape(identity)}"` : ""}>
+        ${identity ? `<title>${this._escape(identity)}</title>` : ""}
+        <circle class="node-ring" cx="${x}" cy="${y}" r="${r - 2.5}"></circle>
+        ${ring.map(({ color: segment, start, share }) => `<circle class="ring-share flow-${segment}" cx="${x}" cy="${y}" r="${r - 2.5}" pathLength="100" stroke-dasharray="${share.toFixed(2)} ${(100 - share).toFixed(2)}" stroke-dashoffset="${(-start).toFixed(2)}" transform="rotate(-90 ${x} ${y})"></circle>`).join("")}
+        <g class="node-icon" transform="translate(${x - 13} ${y + lift - 29}) scale(1.083)">${this._nodeIcon(key)}</g>
+        <text class="node-value${this._activeWatts(display) ? "" : " idle"}" data-node="${key}" data-chip="power" x="${x}" y="${y + lift + (key === "home" ? 25 : 21)}" style="font-size:${size}px">${this._escape(display.formatted)}</text>
+        ${caption}
+        ${details}
       </g>
     `;
   }
 
-  _iconLayout(key, node) {
-    switch (key) {
-      case "solar":
-        return { x: node.x, y: node.y + 6, scale: 0.95 };
-      case "home":
-        return { x: node.x, y: node.y - 2, scale: 0.94 };
-      case "battery":
-        return { x: node.x, y: node.y + 3, scale: 0.92 };
-      case "grid":
-        return { x: node.x, y: node.y + 2, scale: 0.94 };
-      default:
-        return { x: node.x, y: node.y, scale: 0.92 };
+  // Home shows where its power comes from, battery its state of charge.
+  _ringSegments(key, displays, flows) {
+    if (key === "battery") {
+      const soc = displays.batterySoc;
+      return soc.available && soc.numericValue > 0 ? [{ color: "battery", start: 0, share: soc.numericValue }] : [];
     }
+    if (key !== "home" || !this._validPowerDisplay(displays.home)) return [];
+    const sources = [["solar", "pv_to_load_power"], ["battery", "battery_to_load_power"], ["import", "grid_to_load_power"]]
+      .map(([color, flow]) => ({ color, watts: this._activeWatts(flows[flow]) }))
+      .filter(({ watts }) => watts);
+    const total = Math.max(this._activeWatts(displays.home), sources.reduce((sum, { watts }) => sum + watts, 0));
+    let start = 0;
+    return sources.map(({ color, watts }) => {
+      const segment = { color, start, share: watts / total * 100 };
+      start += segment.share;
+      return segment;
+    });
   }
 
-  _renderIcon(key, x, y, scale = 1) {
-    const transform = `translate(${x} ${y}) scale(${scale})`;
-    switch (key) {
-      case "solar":
-        return `
-          <g class="node-icon" transform="${transform}">
-            <circle cx="0" cy="-14" r="5"></circle>
-            <line x1="-10" y1="-14" x2="-15" y2="-14"></line>
-            <line x1="10" y1="-14" x2="15" y2="-14"></line>
-            <line x1="0" y1="-24" x2="0" y2="-19"></line>
-            <path d="M-18 12 L-10 -8 H10 L18 12 Z"></path>
-            <line x1="-10" y1="-1" x2="10" y2="-1"></line>
-            <line x1="-14" y1="5" x2="14" y2="5"></line>
-            <line x1="-7" y1="-8" x2="-7" y2="11"></line>
-            <line x1="0" y1="-8" x2="0" y2="11"></line>
-            <line x1="7" y1="-8" x2="7" y2="11"></line>
-          </g>
-        `;
-      case "home":
-        return `
-          <g class="node-icon" transform="${transform}">
-            <path d="M-18 1 L0 -14 L18 1"></path>
-            <path d="M-13 1 V18 H13 V1"></path>
-            <path d="M2 -4 L-3 7 H3 L-2 18"></path>
-          </g>
-        `;
-      case "battery":
-        return `
-          <g class="node-icon" transform="${transform}">
-            <rect x="-12" y="-18" width="24" height="36" rx="4"></rect>
-            <rect x="-4" y="-24" width="8" height="6" rx="2"></rect>
-            <rect x="-5" y="-4" width="10" height="14" rx="2"></rect>
-          </g>
-        `;
-      case "grid":
-        return `
-          <g class="node-icon" transform="${transform}">
-            <path d="M0 -22 L-12 18"></path>
-            <path d="M0 -22 L12 18"></path>
-            <path d="M-8 -6 H8"></path>
-            <path d="M-10 6 H10"></path>
-            <path d="M-4 18 H4"></path>
-            <path d="M-12 18 H12"></path>
-            <path d="M-9 0 L0 -10 L9 0"></path>
-          </g>
-        `;
-      default:
-        return "";
-    }
+  _gridDirectionStatus(grid) {
+    const status = !this._validPowerDisplay(grid) ? "unavailable" :
+      !this._activeWatts(grid) ? "idle" : grid.numericValue > 0 ? "import" : "export";
+    return this._label(`grid_status_${status}`, status);
+  }
+
+  _nodeIcon(key) {
+    return {
+      solar: `<circle cx="12" cy="12" r="4.2"></circle><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"></path>`,
+      home: `<path d="M3.5 11.5 12 4l8.5 7.5M6 9.8V20h12V9.8M10 20v-5.5h4V20"></path>`,
+      battery: `<rect x="6.5" y="5" width="11" height="16" rx="2.5"></rect><path d="M10 2.8h4M12.6 9l-2.4 4h3.6l-2.4 4"></path>`,
+      grid: `<path d="M12 3 7 21M12 3l5 18M5 8.5h14M6.5 13h11M9.5 12l5.7 6M14.5 12l-5.7 6"></path>`,
+    }[key];
   }
 
   _entityIdForNode(key) {
@@ -1050,23 +720,6 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
       unit: unit || fallback?.unit || "",
       available: true,
     };
-  }
-
-  _edgeColor(edgeClass) {
-    switch (edgeClass) {
-      case "edge-solar-home":
-        return "#f59e0b";
-      case "edge-solar-grid":
-        return "#8b5cf6";
-      case "edge-solar-battery":
-        return "#ec4899";
-      case "edge-battery-home":
-        return "#14b8a6";
-      case "edge-grid-home":
-        return "#cbd5e1";
-      default:
-        return "#ffffff";
-    }
   }
 
   _formatNumber(value, unit) {
@@ -1136,6 +789,10 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
         battery_status_idle: "Idle",
         battery_status_balanced: "Balanced flows",
         battery_status_unavailable: "Direction unavailable",
+        grid_status_import: "Import",
+        grid_status_export: "Export",
+        grid_status_idle: "Idle",
+        grid_status_unavailable: "No value",
       },
       sv: {
         live_connecting: "Ansluter …",
@@ -1155,6 +812,10 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
         battery_status_idle: "Inaktiv",
         battery_status_balanced: "Balanserade flöden",
         battery_status_unavailable: "Riktning ej tillgänglig",
+        grid_status_import: "Import",
+        grid_status_export: "Export",
+        grid_status_idle: "Inaktiv",
+        grid_status_unavailable: "Inget värde",
       },
       de: {
         live_connecting: "Verbinde …",
@@ -1174,6 +835,10 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
         battery_status_idle: "Inaktiv",
         battery_status_balanced: "Ausgeglichene Flüsse",
         battery_status_unavailable: "Richtung nicht verfügbar",
+        grid_status_import: "Bezug",
+        grid_status_export: "Einspeisung",
+        grid_status_idle: "Inaktiv",
+        grid_status_unavailable: "Kein Wert",
       },
       es: {
         live_connecting: "Conectando …",
@@ -1193,6 +858,10 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
         battery_status_idle: "Inactiva",
         battery_status_balanced: "Flujos equilibrados",
         battery_status_unavailable: "Dirección no disponible",
+        grid_status_import: "Importación",
+        grid_status_export: "Exportación",
+        grid_status_idle: "Inactiva",
+        grid_status_unavailable: "Sin valor",
       },
     };
   }

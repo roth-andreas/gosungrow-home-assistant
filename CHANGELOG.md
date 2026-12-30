@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.0.0
+
+- Redesign Live Flow for phones, tablets and wide screens. Text keeps its size, connections no longer cross, and every active connection shows its value on all screen sizes.
+- The ring around the home shows the share of solar, battery and grid. The ring around the battery shows the charge level. The grid now shows import or export as text.
+- Flow animations continue smoothly when readings change and respect the reduced motion setting.
+- Use one color per quantity in Live Flow and the history charts. Chart colors need Home Assistant 2026.6 or later. Calculations, sensors, history and source selections stay unchanged.
+
 ## 3.4.0
 
 - Restore live synchronization for installations affected by HTTP 403 on the old iSolarCloud plant detail endpoint (#41). Existing MQTT endpoint settings and sensor IDs remain valid.

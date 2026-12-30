@@ -122,3 +122,7 @@ flow_card:
   battery_status_idle: "Inaktiv"
   battery_status_balanced: "Balanserade flöden"
   battery_status_unavailable: "Riktning ej tillgänglig"
+  grid_status_import: "Import"
+  grid_status_export: "Export"
+  grid_status_idle: "Inaktiv"
+  grid_status_unavailable: "Inget värde"

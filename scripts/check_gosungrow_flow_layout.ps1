@@ -45,6 +45,7 @@ $failures = @()
 
 foreach ($scenario in $scenarios) {
     foreach ($device in $devices) {
+        $windowSize = if ($device -eq "mobile") { "500,1100" } else { "1600,1100" }
         $url = "$($previewUri.AbsoluteUri)?view=overview&device=$device&scenario=$scenario&chrome=0&inspect=1"
         $stdoutPath = Join-Path $env:TEMP "gosungrow-flow-check-$scenario-$device-dom.txt"
         $stderrPath = Join-Path $env:TEMP "gosungrow-flow-check-$scenario-$device-err.txt"
@@ -58,7 +59,7 @@ foreach ($scenario in $scenarios) {
                 "--disable-gpu",
                 "--allow-file-access-from-files",
                 "--virtual-time-budget=2500",
-                "--window-size=1600,1100",
+                "--window-size=$windowSize",
                 "--dump-dom",
                 $url
             ) `
