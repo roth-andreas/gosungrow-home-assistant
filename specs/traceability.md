@@ -260,3 +260,5 @@ REQ-CARD-026, REQ-CARD-027, REQ-CARD-028 and REQ-CARD-029: the flow card in `add
 REQ-LIVE-062, REQ-API-040 and REQ-ACC-270: `iSolarCloud/live_activation.go`, `iSolarCloud/live_api.go`, `iSolarCloud/api/live.go`, `iSolarCloud/api/web.go` and `cmd/dashboard_live_session.go`, covered by `iSolarCloud/live_test.go` and `cmd/dashboard_live_test.go`.
 
 REQ-LIVE-063, REQ-API-045 and REQ-ACC-271: `iSolarCloud/live_snapshot.go`, `iSolarCloud/live_api.go`, `iSolarCloud/live_activation.go`, `iSolarCloud/live_measurements.go` and `cmd/dashboard_live_session.go`, covered by `iSolarCloud/live_test.go` and `cmd/dashboard_live_test.go`.
+
+REQ-LIVE-064, REQ-LIVE-046 and REQ-ACC-277: `cmd/dashboard_live_session.go` and the flow card in `addon/gosungrow/assets/gosungrow-energy-flow-card-v2.js`, covered by `cmd/dashboard_live_test.go` and `tools/test_energy_summary_card.mjs`.

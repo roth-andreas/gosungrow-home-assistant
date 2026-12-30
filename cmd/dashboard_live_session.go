@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"maps"
 	"math"
 	"time"
 
@@ -61,8 +62,16 @@ func (s *liveSession) publish() {
 	}
 	s.owner.broker.LiveSend(s.id, "status", msg)
 	if s.data != nil {
-		s.owner.broker.LiveSend(s.id, "data", s.data)
+		s.owner.broker.LiveSend(s.id, "data", s.message(time.Now()))
 	}
+}
+
+// message stamps each transmission so the card can derive the measurement age
+// without comparing its clock with the app clock.
+func (s *liveSession) message(sent time.Time) map[string]any {
+	msg := maps.Clone(s.data)
+	msg["sent_at"] = sent
+	return msg
 }
 func (s *liveSession) transition(status string) {
 	if status != s.status {

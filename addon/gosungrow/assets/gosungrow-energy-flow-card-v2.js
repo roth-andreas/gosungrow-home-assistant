@@ -13,6 +13,7 @@ function goSungrowSourceDecision(config, metric, entity, required = false) {
   return "withheld";
 }
 
+const goSungrowLiveMaxAge = 45000;
 const goSungrowChannels = new Map();
 const goSungrowPauses = new Map();
 let goSungrowViewer;
@@ -38,6 +39,12 @@ class GoSungrowLiveChannel {
     this.viewer = goSungrowViewer ||= goSungrowNewViewer();
   }
   render() { this.cards.forEach(card => card._render()); }
+  // Add only elapsed browser time to the age reported by the app. The larger
+  // clock counts device sleep and ignores a browser clock set back.
+  age() {
+    const {age, ticks, clock} = this.received;
+    return age + Math.max(performance.now() - ticks, Date.now() - clock);
+  }
   clear(status) {
     clearTimeout(this.expiry);
     this.data = null;
@@ -97,9 +104,9 @@ class GoSungrowLiveChannel {
       } else if (["standard", "connecting", "stale"].includes(msg.status)) this.clear(msg.status);
       return;
     }
-    const at = goSungrowInstant(msg.measured_at), received = goSungrowInstant(msg.received_at);
-    const now = Date.now();
-    if (!(at > this.last && at <= received && received <= now && now - at < 45000)) return;
+    const at = goSungrowInstant(msg.measured_at), received = goSungrowInstant(msg.received_at), sent = goSungrowInstant(msg.sent_at);
+    const age = sent - at;
+    if (!(at > this.last && at <= received && received <= sent && age < goSungrowLiveMaxAge)) return;
     const required = ["pv_power","grid_power","battery_power","battery_soc","load_power"];
     const routes = ["pv_to_load_power","pv_to_grid_power","pv_to_battery_power","grid_to_load_power","battery_to_load_power"];
     if (!required.every(key => Number.isFinite(msg.metrics?.[key])) ||
@@ -108,8 +115,9 @@ class GoSungrowLiveChannel {
         msg.metrics.battery_soc > 100) return;
     this.data = msg.metrics;
     this.last = at;
+    this.received = {age, ticks: performance.now(), clock: Date.now()};
     clearTimeout(this.expiry);
-    this.expiry = setTimeout(() => this.clear("stale"), 45000 - (now - at));
+    this.expiry = setTimeout(() => this.clear("stale"), goSungrowLiveMaxAge - age);
     this.render();
   }
 }
@@ -282,7 +290,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
 
   _liveDiagram() {
     const channel = this._live;
-    if (!channel?.data || Date.now() - channel.last >= 45000) return null;
+    if (!channel?.data || channel.age() >= goSungrowLiveMaxAge) return null;
     const nodes = {}, flows = {};
     const nodeKeys = {solar_power:"solar",load_power:"home",grid_power:"grid",battery_power:"battery",battery_soc:"batterySoc"};
     for (const [key,metric] of Object.entries(goSungrowFlowMetrics)) {

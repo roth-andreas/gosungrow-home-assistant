@@ -303,7 +303,7 @@ async function verifyBrowser() {
             topic:prefix+kind, retain:false, payload: JSON.stringify({schema:1,...body})
           });
           const stamp = new Date().toISOString();
-          send("data", {schema:2,measured_at:stamp,received_at:stamp,metrics:{battery_soc:42,pv_power:2,grid_power:0,battery_power:-1,load_power:0.9,pv_to_load_power:0.9,pv_to_battery_power:1}});
+          send("data", {schema:2,measured_at:stamp,received_at:stamp,sent_at:stamp,metrics:{battery_soc:42,pv_power:2,grid_power:0,battery_power:-1,load_power:0.9,pv_to_load_power:0.9,pv_to_battery_power:1}});
           await frame();
           if (!root.querySelector(".live-strip").textContent.includes("• Live") ||
               !root.querySelector('[data-chip="soc"]').textContent.includes("42") || top() !== initialTop)

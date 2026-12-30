@@ -6,6 +6,7 @@
 - The ring around the home shows the share of solar, battery and grid. The ring around the battery shows the charge level. The grid now shows import or export as text.
 - Flow animations continue smoothly when readings change and respect the reduced motion setting.
 - Use one color per quantity in Live Flow and the history charts. Chart colors need Home Assistant 2026.6 or later. Calculations, sensors, history and source selections stay unchanged.
+- Fix Live Flow staying on “Connecting” or dropping readings when the browser clock differs from the Home Assistant clock. Live readings still expire after 45 seconds.
 
 ## 3.4.3
 

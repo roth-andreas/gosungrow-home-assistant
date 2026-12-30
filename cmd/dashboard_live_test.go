@@ -255,6 +255,14 @@ func TestLiveStartupHandoff(t *testing.T) {
 	if ctx.Err() == nil || s.status != "live" || s.data["metrics"].(map[string]float64)["load_power"] != .179 {
 		t.Fatal("startup", s.data)
 	}
+	for _, sent := range []time.Time{now, now.Add(30 * time.Second)} {
+		if msg := s.message(sent); msg["sent_at"] != sent || msg["measured_at"] != snap.Measured || msg["received_at"] != snap.Received {
+			t.Fatal("transmission time", msg)
+		}
+	}
+	if _, stored := s.data["sent_at"]; stored {
+		t.Fatal("transmission changed the measurement")
+	}
 	watch := s.watch
 	s.accept(snap, now.Add(time.Second))
 	if !watch.Equal(s.watch) {

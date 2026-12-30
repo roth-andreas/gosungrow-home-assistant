@@ -1165,11 +1165,26 @@ test("matcher 7 reset uses the upgraded plant default across all live bindings",
   assert.equal(card._config.metrics[0].selection_origin, "automatic");
 });
 
+function liveCardConfig(states) {
+  const policy = {entity_id:"sensor.soc", selection_origin:"automatic", verification:"verified",
+    display_decision:"normal", source_kind:"device", reason:"verified"};
+  const cfg = {entities:{battery_soc:"sensor.soc"}, live_data:{schema:1,enabled:true},
+    source_policy:{mapping_id:"source-0123456789ab",metrics:{p13141:policy}}};
+  for (const [key,metric] of Object.entries({solar_power:"pv_power",grid_power:"grid_power",battery_power:"battery_power",load_power:"load_power"})) {
+    const entity = "sensor."+key;
+    cfg.entities[key]=entity;
+    states[entity]={state:"9",attributes:{unit_of_measurement:"kW"}};
+    cfg.source_policy.metrics[metric]={...policy,entity_id:entity};
+  }
+  return cfg;
+}
+
 test("admin demand is visible, shared, transient and respects the restart barrier", async () => {
   const events = {}, calls = [], timers = new Map();
   let time = Date.now(), viewer = 0;
   Object.assign(sandbox, {
     Date: class extends Date { static now() { return time; } },
+    performance: {now: () => time},
     crypto: {getRandomValues: b => b.fill(++viewer)},
     document: {visibilityState:"visible", addEventListener(){}, removeEventListener(){}},
     setInterval(fn, ms) { timers.set(fn, ms); return fn; },
@@ -1198,16 +1213,7 @@ test("admin demand is visible, shared, transient and respects the restart barrie
     states: {"sensor.soc":{state:"80", attributes:{unit_of_measurement:"%"}}},
     locale:{language:"de"}
   };
-  const policy = {entity_id:"sensor.soc", selection_origin:"automatic", verification:"verified",
-    display_decision:"normal", source_kind:"device", reason:"verified"};
-  const cfg = {entities:{battery_soc:"sensor.soc"}, live_data:{schema:1,enabled:true},
-    source_policy:{mapping_id:"source-0123456789ab",metrics:{p13141:policy}}};
-  for (const [key,metric] of Object.entries({solar_power:"pv_power",grid_power:"grid_power",battery_power:"battery_power",load_power:"load_power"})) {
-    const entity = "sensor."+key;
-    cfg.entities[key]=entity;
-    hass.states[entity]={state:"9",attributes:{unit_of_measurement:"kW"}};
-    cfg.source_policy.metrics[metric]={...policy,entity_id:entity};
-  }
+  const cfg = liveCardConfig(hass.states), policy = cfg.source_policy.metrics.p13141;
   const cards = [new FlowCard(),new FlowCard()];
   for (const card of cards) {
     card.isConnected = true; card.connectedCallback(); card._visible = true;
@@ -1219,7 +1225,7 @@ test("admin demand is visible, shared, transient and respects the restart barrie
   await flush(); assert.equal(calls.length, 1);
   const c = cards[0];
   const send = (kind, body, retain=false) => events[prefix+kind]({topic:prefix+kind, retain, payload: JSON.stringify({schema:1,...body})});
-  const data = {schema:2,metrics:{battery_soc:2.2,pv_power:1,grid_power:-0.3,battery_power:0,load_power:0.6,pv_to_grid_power:0.3,pv_to_load_power:0.6},measured_at:new Date(time-1000).toISOString(),received_at:new Date(time).toISOString()};
+  const data = {schema:2,metrics:{battery_soc:2.2,pv_power:1,grid_power:-0.3,battery_power:0,load_power:0.6,pv_to_grid_power:0.3,pv_to_load_power:0.6},measured_at:new Date(time-1000).toISOString(),received_at:new Date(time).toISOString(),sent_at:new Date(time).toISOString()};
   send("data", data, true); assert.equal(c._showLive,false);
   send("data", {...data,schema:1}); assert.equal(c._showLive,false);
   send("data", {...data,metrics:{battery_soc:42}}); assert.equal(c._showLive,false);
@@ -1232,7 +1238,7 @@ test("admin demand is visible, shared, transient and respects the restart barrie
   assert.equal(c._liveDiagram().flows.pv_to_battery_power, undefined);
   assert.equal(c._liveDiagram().nodes.batterySoc.numericValue,2.2);
   time += 1000;
-  send("data", {...data, measured_at: new Date(time - 1000).toISOString(), received_at: new Date(time).toISOString(), metrics: {
+  send("data", {...data, measured_at: new Date(time - 1000).toISOString(), received_at: new Date(time).toISOString(), sent_at: new Date(time).toISOString(), metrics: {
     battery_soc: 16, pv_power: 0, grid_power: 0.001, battery_power: 0.153, load_power: 0.154,
     grid_to_load_power: 0.001, battery_to_load_power: 0.153,
   }});
@@ -1257,6 +1263,90 @@ test("admin demand is visible, shared, transient and respects the restart barrie
   sandbox.document.visibilityState="hidden"; c._syncLive(); await flush();
   assert.equal(Object.keys(events).length,0); assert.equal(c._live,null);
   c.disconnectedCallback();
+});
+
+test("live age is independent of the offset between app and browser clocks", async () => {
+  const start = Date.parse("2026-12-30T12:00:00Z"), transfer = 20;
+  // The app clock is the true time. The browser has a wall clock and a tick counter.
+  let app = start, offset = 0, asleep = 0, timers = new Map(), viewer = 0;
+  Object.assign(sandbox, {
+    Date: class extends Date { static now() { return app + offset; } },
+    performance: {now: () => app - start - asleep},
+    crypto: {getRandomValues: b => b.fill(++viewer)},
+    document: {visibilityState:"visible", addEventListener(){}, removeEventListener(){}},
+    setInterval: () => 0, clearInterval() {},
+    setTimeout(fn, ms) { timers.set(fn, app + ms); return fn; }, clearTimeout: fn => timers.delete(fn),
+  });
+  const iso = ms => new Date(ms).toISOString();
+  const advance = ms => {
+    app += ms;
+    for (const [fn, due] of [...timers]) if (due <= app) { timers.delete(fn); fn(); }
+  };
+  const open = async () => {
+    const events = {}, states = {"sensor.soc":{state:"80", attributes:{unit_of_measurement:"%"}}};
+    timers = new Map();
+    const card = new FlowCard();
+    card.isConnected = true; card.connectedCallback(); card._visible = true;
+    card.setConfig(liveCardConfig(states));
+    card.hass = {user:{is_admin:true}, services:{mqtt:{publish:{}}}, locale:{language:"de"}, states, async callService() {},
+      connection:{async subscribeMessage(fn, {topic}) { events[topic] = fn; return () => {}; }}};
+    await new Promise(resolve => setImmediate(resolve));
+    const topic = "GoSungrow/live/v1/source-0123456789ab/data";
+    const send = (pv, times) => {
+      const payload = JSON.stringify({schema:2, metrics:{battery_soc:50,pv_power:pv,grid_power:0,battery_power:0,load_power:pv}, ...times});
+      advance(transfer);
+      events[topic]({topic, retain:false, payload});
+    };
+    const shown = () => { card._render(); return card._liveDiagram()?.nodes.solar.numericValue; };
+    return {card, send, shown};
+  };
+
+  for (offset of [0, -250, 250, -5000, 5000, -60000, 60000]) {
+    const {card, send, shown} = await open();
+    let measured;
+    for (const pv of [1, 2, 3]) {
+      advance(10000);
+      measured = app - 2000;
+      send(pv, {measured_at:iso(measured), received_at:iso(app), sent_at:iso(app)});
+      assert.equal(shown(), pv, `reading ${pv} with browser offset ${offset}`);
+    }
+    // A repeat must not move the expiry.
+    advance(30000);
+    send(4, {measured_at:iso(measured), received_at:iso(measured + 2000), sent_at:iso(app)});
+    assert.equal(shown(), 3);
+    advance(measured + 45000 + transfer - 1 - app);
+    assert.equal(shown(), 3, `early expiry with browser offset ${offset}`);
+    advance(1);
+    assert.equal(shown(), undefined, `late expiry with browser offset ${offset}`);
+    assert.match(card.shadowRoot.innerHTML, /Live unterbrochen/);
+    card.disconnectedCallback();
+  }
+
+  offset = -250;
+  const invalid = await open();
+  for (const times of [
+    {measured_at:iso(app - 45000), received_at:iso(app - 44000), sent_at:iso(app)},
+    {measured_at:iso(app - 2000), received_at:iso(app)},
+    {measured_at:iso(app - 2000), received_at:iso(app), sent_at:iso(app - 1)},
+    {measured_at:iso(app + 1), received_at:iso(app), sent_at:iso(app + 2)},
+  ]) {
+    invalid.send(1, times);
+    assert.equal(invalid.shown(), undefined);
+  }
+  invalid.card.disconnectedCallback();
+
+  // Neither a browser clock set back nor device sleep may extend the lifetime.
+  for (const change of [() => { offset -= 3600000; }, () => { asleep += 43000; }]) {
+    offset = 0;
+    const {card, send, shown} = await open();
+    send(1, {measured_at:iso(app - 2000), received_at:iso(app), sent_at:iso(app)});
+    assert.equal(shown(), 1);
+    change();
+    timers.clear(); // Cover the age check without the expiry timer.
+    advance(43000);
+    assert.equal(shown(), undefined);
+    card.disconnectedCallback();
+  }
 });
 
 test("individual power formatting preserves precision until display", () => {
