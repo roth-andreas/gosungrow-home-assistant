@@ -247,6 +247,7 @@ async function verifyBrowser() {
           }
 
           // An active flow keeps moving through updates and only changes its speed.
+          // Allow 1 ms because browsers round the position when the speed changes.
           const moving = () => card.shadowRoot.querySelector('[data-edge="pv_to_battery_power"] .edge-flow');
           const motion = (path) => path.getAnimations().find((animation) => animation.animationName === "gosungrow-flow");
           card.hass = { locale: { language: "de-DE" }, states };
@@ -257,7 +258,7 @@ async function verifyBrowser() {
           states[entities.pv_to_battery_power].state = "4.80";
           card.hass = { locale: { language: "de-DE" }, states };
           await motion(path).ready;
-          if (moving() !== path || motion(path).playbackRate <= rate || motion(path).currentTime < elapsed) {
+          if (moving() !== path || motion(path).playbackRate <= rate || motion(path).currentTime < elapsed - 1) {
             throw new Error(`Flow animation restarted at ${width}`);
           }
 
