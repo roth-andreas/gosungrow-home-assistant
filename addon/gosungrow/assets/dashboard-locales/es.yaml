@@ -64,6 +64,7 @@ dashboard:
   source_metric_pv_to_battery_power: Potencia solar a batería
   source_metric_pv_to_grid_power: Potencia solar a la red
   source_metric_grid_to_load_power: Potencia de la red a casa
+  source_metric_grid_to_battery_power: Potencia de red a batería
   source_metric_battery_to_load_power: Potencia de la batería a casa
   source_metric_p13112: Producción solar de hoy
   source_metric_p13116: Consumo solar directo
@@ -96,10 +97,18 @@ dashboard:
   name_to_battery: A la batería
   name_from_battery: De la batería
   name_grid_to_load: Red a Consumo
+  name_grid_to_battery: Red a batería
+  today_pv_to_home: Directo a casa
+  today_pv_to_battery: A la batería
+  today_from_solar: Directo del sol
+  today_from_battery: De la batería
+  today_battery_level: Nivel de batería
+  today_not_assigned: Sin asignar
+  chart_period: Últimas 24 horas
+  chart_unavailable: Historial no disponible
   name_grid_net: Red neto
   name_battery_soc: Carga de batería (SOC)
   name_battery_power: Potencia de batería
-  name_charge: Carga
   name_discharge: Descarga
   period_day: Día
   period_month: Mes

@@ -6,6 +6,11 @@
 - The ring around the home shows the share of solar, battery and grid. The ring around the battery shows the charge level. The grid now shows import or export as text.
 - Flow animations continue smoothly when readings change and respect the reduced motion setting.
 - Use one color per quantity in Live Flow and the history charts. Chart colors need Home Assistant 2026.6 or later. Calculations, sensors, history and source selections stay unchanged.
+- Show grid power that charges the battery as its own line in Live Flow, also in live mode. Live Flow now also shows how solar and battery supply the home together.
+- Split battery charging into solar and grid power in the regular sensors. `pv_to_load_power` no longer turns negative while the grid charges the battery, and `grid_to_battery_power` is new. The source reports only totals, so solar counts first. Recorded history stays unchanged.
+- Replace the Today tiles with a balance of solar yield and consumption. Show Power Balance, Battery and Daily Energy on the Overview in a chart card with values at any time. Trends keeps the native charts.
+- Use the same colors in Aggregates and keep its text readable on phones.
+- Fix the automatic dashboard language. It now follows the language of the Home Assistant system instead of always falling back to English. Set `dashboard_language` to keep English.
 - Fix Live Flow staying on “Connecting” or dropping readings when the browser clock differs from the Home Assistant clock. Live readings still expire after 45 seconds.
 
 ## 3.4.3

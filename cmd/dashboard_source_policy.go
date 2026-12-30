@@ -67,7 +67,7 @@ func dashboardNetMeaning(target haDashboardTarget, metric string, state haState)
 			return "incompatible"
 		}
 	}
-	for _, route := range []string{"p13126", "p13150", "p13149", "p13121", "pv_to_battery_power", "battery_to_load_power", "grid_to_load_power", "pv_to_grid_power", "battery_charge_power", "battery_discharge_power", "feed_in_power", "import_power", "export_power"} {
+	for _, route := range []string{"p13126", "p13150", "p13149", "p13121", "pv_to_battery_power", "battery_to_load_power", "grid_to_load_power", "grid_to_battery_power", "pv_to_grid_power", "battery_charge_power", "battery_discharge_power", "feed_in_power", "import_power", "export_power"} {
 		if strings.HasSuffix(id, "-"+route) || strings.HasSuffix(id, "_"+route) {
 			return "incompatible"
 		}
@@ -302,7 +302,7 @@ func attachDashboardSourcePolicies(config map[string]any, mappingID string, bind
 				continue
 			}
 			seen[cardPath] = true
-			if strings.HasPrefix(stringValue(card["type"]), "custom:gosungrow-") {
+			if kind := stringValue(card["type"]); strings.HasPrefix(kind, "custom:gosungrow-") && !dashboardNativeCardType(kind) {
 				labels, _ := card["labels"].(map[string]any)
 				if labels == nil {
 					labels = make(map[string]any)

@@ -460,7 +460,7 @@ func completeStartup(points map[int]float64) bool {
 }
 
 // All seven inputs belong to one validated measurement. Keep the AC and DC
-// sides distinct and leave ambiguous paths absent.
+// sides distinct and leave paths without an assignment absent (REQ-DATA-031).
 func liveDiagram(p map[int]float64) map[string]float64 {
 	pv, ac, in, out, ch, dis := p[13003], p[13011], p[13149], p[13121], p[13126], p[13150]
 	home := ac + in - out
@@ -468,18 +468,31 @@ func liveDiagram(p map[int]float64) map[string]float64 {
 		return nil
 	}
 	m := map[string]float64{"pv_power": pv / 1000, "load_power": home / 1000, "grid_power": (in - out) / 1000, "battery_power": (dis - ch) / 1000, "battery_soc": p[13141]}
-	if ac >= 0 {
-		m["grid_to_load_power"] = in / 1000
-		if pv > 0 && dis == 0 {
-			m["pv_to_load_power"] = (ac - out) / 1000
+	if ac < 0 {
+		// The inverter draws power, so the grid supplies the home alone.
+		m["grid_to_load_power"] = home / 1000
+		if ch > 0 {
+			m["grid_to_battery_power"] = -ac / 1000
+			m["pv_to_battery_power"] = pv / 1000
+		}
+		return m
+	}
+	m["grid_to_load_power"] = in / 1000
+	if pv > 0 {
+		m["pv_to_battery_power"] = ch / 1000
+	}
+	switch {
+	case dis > 0:
+		// Solar supplies the shared inverter output before the battery does.
+		solar := math.Max(0, math.Min(pv, ac)-out)
+		m["pv_to_load_power"] = solar / 1000
+		m["battery_to_load_power"] = (ac - out - solar) / 1000
+		if out <= pv {
 			m["pv_to_grid_power"] = out / 1000
-			if in == 0 {
-				m["pv_to_battery_power"] = ch / 1000
-			}
 		}
-		if pv == 0 && dis > 0 {
-			m["battery_to_load_power"] = (ac - out) / 1000
-		}
+	case pv > 0:
+		m["pv_to_load_power"] = (ac - out) / 1000
+		m["pv_to_grid_power"] = out / 1000
 	}
 	return m
 }

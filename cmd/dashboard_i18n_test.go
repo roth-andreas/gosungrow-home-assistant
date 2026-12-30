@@ -62,9 +62,17 @@ func TestDashboardInjectsLocalizedBatteryChargingLabel(t *testing.T) {
 				t.Fatalf("locale = %q, want %q", locale, test.locale)
 			}
 
-			flowCard := map[string]any{"type": "custom:gosungrow-energy-flow-card-v2"}
+			flowCard := map[string]any{"cards": []any{map[string]any{"type": "custom:gosungrow-energy-flow-card-v2", "entities": map[string]any{"solar_power": "sensor.pv"}}}}
 			generated := injectFlowCardLabels(flowCard, bundle.FlowCard).(map[string]any)
-			labels := generated["labels"].(map[string]string)
+			if err := attachDashboardSourcePolicies(generated, "source-test",
+				map[string]any{"pv_power": []any{"/cards/0/entities/solar_power"}},
+				map[string]dashboardSourcePolicy{"pv_power": {EntityID: "sensor.pv"}}, bundle); err != nil {
+				t.Fatal(err)
+			}
+			labels := generated["cards"].([]any)[0].(map[string]any)["labels"].(map[string]any)
+			if labels["node_home"] != bundle.FlowCard["node_home"] || labels["source_withheld"] != bundle.Dashboard["source_withheld"] {
+				t.Fatalf("labels were lost: %#v", labels)
+			}
 			if got := labels["battery_status_charging"]; got != test.label {
 				t.Fatalf("generated battery charging label = %q, want %q", got, test.label)
 			}
@@ -171,6 +179,7 @@ func TestDashboardHistoryChartColors(t *testing.T) {
 	}
 	var dashboard struct {
 		Views []struct {
+			Path     string `yaml:"path"`
 			Sections []struct {
 				Cards []struct {
 					Type     string `yaml:"type"`
@@ -191,7 +200,7 @@ func TestDashboardHistoryChartColors(t *testing.T) {
 		"Solar Allocation": {solar, battery, export},
 		"Load Sources":     {solar, battery, gridImport},
 		"Grid Exchange":    {neutral, gridImport, export},
-		"Battery Flow":     {neutral, battery, discharge},
+		"Battery Flow":     {neutral, battery, gridImport, discharge},
 		"Battery SOC":      {battery},
 	}
 	charts := 0
@@ -202,7 +211,7 @@ func TestDashboardHistoryChartColors(t *testing.T) {
 				if card.Type == "heading" {
 					heading = card.Heading
 				}
-				if card.Type != "history-graph" {
+				if want := map[bool]string{true: dashboardHistoryChartCardType, false: "history-graph"}[view.Path == "overview"]; card.Type != want {
 					continue
 				}
 				charts++
@@ -224,8 +233,8 @@ func TestDashboardHistoryChartColors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, color := range map[string]string{"solar": solar, "battery": battery, "import": gridImport, "export": export, "home": neutral} {
-		if !strings.Contains(string(card), "--flow-"+name+": "+color+";") {
+	for name, color := range map[string]string{"solar": solar, "battery": battery, "gridImport": gridImport, "gridExport": export, "home": neutral} {
+		if !strings.Contains(string(card), name+`: "`+color+`"`) {
 			t.Errorf("Live Flow does not use %s for %s", color, name)
 		}
 	}

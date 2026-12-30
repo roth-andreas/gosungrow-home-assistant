@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"fmt"
+	"math"
 	"strings"
 )
 
@@ -337,8 +338,8 @@ func (e *EndPoint) GetEnergyStorageSystem(entries api.DataMap) {
 	for range Only.Once {
 		/*
 			PVPower				- TotalDcPower
-			PVPowerToBattery	- BatteryChargingPower
-			PVPowerToLoad		- TotalDcPower - BatteryChargingPower - TotalExportActivePower
+			PVPowerToBattery	- BatteryChargingPower covered by PV
+			PVPowerToLoad		- TotalDcPower - PVPowerToBattery - TotalExportActivePower
 			PVPowerToGrid		- TotalExportActivePower
 
 			LoadPower			- TotalLoadActivePower
@@ -346,8 +347,8 @@ func (e *EndPoint) GetEnergyStorageSystem(entries api.DataMap) {
 			BatteryPowerToGrid	- ?
 
 			GridPower			- lowerUpper(PVPowerToGrid, GridPowerToLoad)
-			GridPowerToLoad		- PurchasedPower
-			GridPowerToBattery	- ?
+			GridPowerToLoad		- PurchasedPower - GridPowerToBattery
+			GridPowerToBattery	- BatteryChargingPower not covered by PV
 
 			YieldSelfConsumption	- DailyLoadEnergyConsumptionFromPv
 			YieldBatteryCharge		- DailyBatteryChargingEnergyFromPv
@@ -466,11 +467,14 @@ func (e *EndPoint) SetPvPoints(epp GoStruct.EndPointPath, entries api.DataMap) {
 			_ = entries.MakeState(PvToGridPowerActive)
 		}
 
-		pvToBatteryPower := e.copyVirtualPointFromName(entries, epp, "p13126", "pv_to_battery_power", "Pv To Battery Power (p13126)")
+		pvToBatteryPower := e.copyVirtualPointFromName(entries, epp, "p13126", "pv_to_battery_power", "Pv To Battery Power (Calc)")
 
 		if pvToBatteryPower != nil {
-			pvToBatteryPowerActive := entries.CopyPoint(pvToBatteryPower, epp, "pv_to_battery_power_active", "Pv To Battery Power Active (p13126)")
-			pvToBatteryPowerActive.SetValue(pvToBatteryPower.GetValueFloat())
+			if solar, _, ok := chargeOrigins(epp, entries); ok {
+				pvToBatteryPower.SetValue(solar)
+				pvToBatteryPower.SetValuePrecision(3)
+			}
+			pvToBatteryPowerActive := entries.CopyPoint(pvToBatteryPower, epp, "pv_to_battery_power_active", "Pv To Battery Power Active (Calc)")
 			_ = entries.MakeState(pvToBatteryPowerActive)
 		}
 
@@ -479,7 +483,7 @@ func (e *EndPoint) SetPvPoints(epp GoStruct.EndPointPath, entries api.DataMap) {
 			one := pvPower.GetValueFloat()
 			two := pvToBatteryPower.GetValueFloat()
 			three := pvToGridPower.GetValueFloat()
-			pvToLoadPower.SetValue(one - two - three)
+			pvToLoadPower.SetValue(math.Max(0, one-two-three))
 			pvToLoadPower.SetValuePrecision(3)
 
 			pvToLoadPowerActive := entries.CopyPoint(pvToLoadPower, epp, "pv_to_load_power_active", "Pv To Load Power Active (Calc)")
@@ -576,10 +580,23 @@ func (e *EndPoint) SetPvPoints(epp GoStruct.EndPointPath, entries api.DataMap) {
 
 func (e *EndPoint) SetGridPoints(epp GoStruct.EndPointPath, entries api.DataMap) {
 	for range Only.Once {
-		gridToLoadPower := e.copyVirtualPointFromName(entries, epp, "p13149", "grid_to_load_power", "Grid To Load Power (p13149)")
+		gridImportPower := entries.GetReflect(epp.AddString("p13149"))
+		gridToLoadPower := e.copyVirtualPointFromName(entries, epp, "p13149", "grid_to_load_power", "Grid To Load Power (Calc)")
 
 		if gridToLoadPower != nil {
-			gridToLoadPowerActive := entries.CopyPoint(gridToLoadPower, epp, "grid_to_load_power_active", "Grid To Load Power Active (p13149)")
+			if _, grid, ok := chargeOrigins(epp, entries); ok {
+				gridToLoadPower.SetValue(gridImportPower.GetValueFloat() - grid)
+				gridToLoadPower.SetValuePrecision(3)
+
+				gridToBatteryPower := entries.CopyPoint(gridImportPower, epp, "grid_to_battery_power", "Grid To Battery Power (Calc)")
+				gridToBatteryPower.SetValue(grid)
+				gridToBatteryPower.SetValuePrecision(3)
+
+				gridToBatteryPowerActive := entries.CopyPoint(gridToBatteryPower, epp, "grid_to_battery_power_active", "Grid To Battery Power Active (Calc)")
+				_ = entries.MakeState(gridToBatteryPowerActive)
+			}
+
+			gridToLoadPowerActive := entries.CopyPoint(gridToLoadPower, epp, "grid_to_load_power_active", "Grid To Load Power Active (Calc)")
 			_ = entries.MakeState(gridToLoadPowerActive)
 		}
 
@@ -596,18 +613,12 @@ func (e *EndPoint) SetGridPoints(epp GoStruct.EndPointPath, entries api.DataMap)
 		}
 
 		pvToGridPower := e.copyVirtualPointFromName(entries, epp, "p13121", "pv_to_grid_power", "Pv To Grid Power (p13121)")
-		if gridToLoadPower != nil && pvToGridPower != nil {
-			gridPower := entries.CopyPoint(gridToLoadPower, epp, "grid_power", "Grid Power (Calc)")
-			gridPower.SetValue(entries.LowerUpper(pvToGridPower, gridToLoadPower))
+		if gridImportPower != nil && pvToGridPower != nil {
+			gridPower := entries.CopyPoint(gridImportPower, epp, "grid_power", "Grid Power (Calc)")
+			gridPower.SetValue(entries.LowerUpper(pvToGridPower, gridImportPower))
 
 			gridPowerActive := entries.CopyPoint(gridPower, epp, "grid_power_active", "Grid Power Active (Calc)")
 			_ = entries.MakeState(gridPowerActive)
-		}
-
-		if gridToLoadPower != nil {
-			gridToBatteryPowerActive := entries.CopyPoint(gridToLoadPower, epp, "grid_to_battery_power_active", "Grid To Battery Power Active (Calc)")
-			gridToBatteryPowerActive.SetValue(0.0)
-			_ = entries.MakeState(gridToBatteryPowerActive)
 		}
 
 		pvToGridEnergy := e.copyVirtualPointFromName(entries, epp, "p13173", "pv_to_grid_energy", "Pv To Grid Energy (p13173)")
@@ -637,6 +648,23 @@ func (e *EndPoint) SetLoadPoints(epp GoStruct.EndPointPath, entries api.DataMap)
 			_ = entries.MakeState(loadPowerActive)
 		}
 	}
+}
+
+// chargeOrigins splits battery charging into its solar and grid share. The
+// source reports only totals, so solar takes precedence (REQ-DATA-033).
+func chargeOrigins(epp GoStruct.EndPointPath, entries api.DataMap) (solar float64, grid float64, ok bool) {
+	values := make([]float64, 0, 4)
+	for _, id := range []string{"p13003", "p13121", "p13126", "p13149"} {
+		point := entries.GetReflect(epp.AddString(id))
+		if point == nil || point.Value.First() == nil || !point.Value.First().Valid {
+			return 0, 0, false
+		}
+		values = append(values, point.GetValueFloat())
+	}
+	pv, export, charge, imported := values[0], values[1], values[2], values[3]
+	solar = math.Min(charge, math.Max(0, pv-export))
+	grid = math.Min(imported, charge-solar)
+	return solar, grid, true
 }
 
 func (e *EndPoint) copyVirtualPointFromName(entries api.DataMap, epp GoStruct.EndPointPath, sourcePoint string, pointID string, pointName string) *GoStruct.Reflect {

@@ -23,7 +23,7 @@ func nativeProjectionFixture(kind string) map[string]any {
 }
 
 func TestNativeProjectionWithholdsRestoresAndRebinds(t *testing.T) {
-	for _, kind := range []string{"tile", "history-graph", "entities"} {
+	for _, kind := range []string{"tile", "history-graph", dashboardHistoryChartCardType, "entities"} {
 		t.Run(kind, func(t *testing.T) {
 			source := nativeProjectionFixture(kind)
 			blocked, bindings, err := renderDashboardNativeProjection(source)
@@ -130,5 +130,31 @@ func TestNativeProjectionOwnershipDetectsLayoutEdits(t *testing.T) {
 	changed, err := hashDashboardStructure(card)
 	if err != nil || changed == baseline {
 		t.Fatalf("template layout edit was hidden: %v", err)
+	}
+}
+
+func TestHistoryChartCardFallsBackToNativeGraph(t *testing.T) {
+	source := nativeProjectionFixture(dashboardHistoryChartCardType)
+	template := source["native_template"].(map[string]any)
+	template["labels"], template["day_marker"] = map[string]any{"period": "Last 24 hours"}, true
+	template["entities"].([]any)[1].(map[string]any)["negative_color"] = "#8b67e0"
+	withheld, _, err := renderDashboardNativeProjection(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fallback, err := nativeDashboardFallback(withheld, defaultDashboardLocaleBundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dashboardConfigContainsCustomGoSungrow(fallback) {
+		t.Fatalf("custom card left in the fallback: %#v", fallback)
+	}
+	graph := fallback["cards"].([]any)[1].(map[string]any)
+	want := []any{map[string]any{"entity": "sensor.shared", "name": "Production", "color": "#e8a200"}}
+	if graph["type"] != "history-graph" || graph["labels"] != nil || graph["day_marker"] != nil || graph["hours_to_show"] == nil || !reflect.DeepEqual(graph["entities"], want) {
+		t.Fatalf("unexpected native graph: %#v", graph)
+	}
+	if err := normalizeDashboardNativeProjections(fallback); err != nil {
+		t.Fatalf("the fallback projection is inconsistent: %v", err)
 	}
 }

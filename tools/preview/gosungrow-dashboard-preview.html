@@ -130,12 +130,6 @@
         align-items: start;
       }
 
-      .today-grid {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 12px;
-      }
-
       .charts-grid {
         display: grid;
         grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -154,7 +148,6 @@
       }
 
       .section-card,
-      .tile-card,
       .chart-card {
         background: var(--ha-card);
         border: 1px solid var(--ha-card-border);
@@ -173,22 +166,6 @@
         color: var(--ha-section);
         font-size: 15px;
         font-weight: 600;
-      }
-
-      .tile-card {
-        min-height: 70px;
-        padding: 14px 16px 12px;
-      }
-
-      .tile-label {
-        font-size: 12px;
-        color: var(--ha-text-soft);
-        margin-bottom: 6px;
-      }
-
-      .tile-value {
-        font-size: 20px;
-        font-weight: 700;
       }
 
       .chart-card {

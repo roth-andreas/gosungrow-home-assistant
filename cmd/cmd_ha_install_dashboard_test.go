@@ -584,13 +584,16 @@ func TestNativeDashboardFallbackRemovesCustomCardsAndKeepsCanonicalOrder(t *test
 					"battery_soc": "sensor.soc", "grid_power": "sensor.grid", "solar_power": "sensor.pv",
 					"load_power": "sensor.load", "battery_power": "sensor.battery", "pv_to_load_power": "sensor.pv_load",
 					"pv_to_battery_power": "sensor.pv_battery", "pv_to_grid_power": "sensor.pv_grid",
-					"grid_to_load_power": "sensor.grid_load", "battery_to_load_power": "sensor.battery_load",
+					"grid_to_load_power": "sensor.grid_load", "grid_to_battery_power": "sensor.grid_battery", "battery_to_load_power": "sensor.battery_load",
 				},
 			}}},
 			map[string]any{"path": "aggregates", "cards": []any{map[string]any{
 				"type": "custom:gosungrow-energy-summary-card-v1", "entities": map[string]any{"production": "sensor.production", "consumption": "sensor.consumption"},
 			}}},
 			map[string]any{"path": "data-sources", "cards": []any{map[string]any{"type": dashboardSourceMappingCardType}}},
+			map[string]any{"path": "today", "cards": []any{map[string]any{
+				"type": dashboardTodayCardType, "entities": map[string]any{"battery_soc": "sensor.soc", "production": "sensor.production"},
+			}}},
 		},
 	}
 
@@ -604,7 +607,7 @@ func TestNativeDashboardFallbackRemovesCustomCardsAndKeepsCanonicalOrder(t *test
 	views := fallback["views"].([]any)
 	flow := views[0].(map[string]any)["cards"].([]any)[0].(map[string]any)
 	rows := flow["entities"].([]any)
-	want := []string{"sensor.pv", "sensor.load", "sensor.grid", "sensor.battery", "sensor.pv_load", "sensor.pv_battery", "sensor.pv_grid", "sensor.grid_load", "sensor.battery_load", "sensor.soc"}
+	want := []string{"sensor.pv", "sensor.load", "sensor.grid", "sensor.battery", "sensor.pv_load", "sensor.pv_battery", "sensor.pv_grid", "sensor.grid_load", "sensor.grid_battery", "sensor.battery_load", "sensor.soc"}
 	if len(rows) != len(want) {
 		t.Fatalf("unexpected fallback row count: %#v", rows)
 	}
@@ -615,6 +618,10 @@ func TestNativeDashboardFallbackRemovesCustomCardsAndKeepsCanonicalOrder(t *test
 	}
 	if got := views[2].(map[string]any)["cards"].([]any)[0].(map[string]any)["type"]; got != "markdown" {
 		t.Fatalf("source mapping was not replaced with native informational card: %v", got)
+	}
+	today := views[3].(map[string]any)["cards"].([]any)[0].(map[string]any)
+	if rows := today["entities"].([]any); today["title"] != "Today" || len(rows) != 2 || rows[0].(map[string]any)["name"] != "Production" || rows[1].(map[string]any)["entity"] != "sensor.soc" {
+		t.Fatalf("unexpected native balance: %#v", today)
 	}
 }
 
@@ -655,7 +662,13 @@ func TestCleanupDashboardAssetFilesRetainsActiveAndPrevious(t *testing.T) {
 func TestDashboardStorageActivationSkipsYAMLReload(t *testing.T) {
 	assets, root := t.TempDir(), t.TempDir()
 	t.Setenv("GOSUNGROW_CONFIG", filepath.Join(root, "config.json"))
-	template := []byte("views:\n  - cards:\n      - type: markdown\n        content: GoSungrow Test\n")
+	template := []byte("views:\n  - cards:\n      - type: heading\n        heading: Today\n      - type: markdown\n        content: GoSungrow Test\n")
+	if err := os.Mkdir(filepath.Join(assets, dashboardLocaleDir), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(assets, dashboardLocaleDir, "de.yaml"), []byte("dashboard:\n  heading_today: Heute\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(assets, dashboardTemplateFile), template, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -705,6 +718,8 @@ func TestDashboardStorageActivationSkipsYAMLReload(t *testing.T) {
 				}
 				response["success"] = false
 				response["error"] = map[string]any{"code": "service_validation_error", "message": "Dashboard resources can only be reloaded when they are configured in YAML"}
+			case "get_config":
+				response["result"] = map[string]any{"language": "de"}
 			case "get_states", "config/entity_registry/list":
 				response["result"] = []any{}
 			case "lovelace/dashboards/list":
@@ -754,7 +769,7 @@ func TestDashboardStorageActivationSkipsYAMLReload(t *testing.T) {
 
 	opts := haDashboardInstallOptions{
 		AssetDir: assets, HomeAssistantWSURL: "ws" + strings.TrimPrefix(server.URL, "http"),
-		SupervisorToken: "fixture-token", Language: "en", DashboardURLPath: defaultDashboardURLPath,
+		SupervisorToken: "fixture-token", Language: "auto", DashboardURLPath: defaultDashboardURLPath,
 	}
 	targets := []haDashboardTarget{{PsID: "plant", PsKey: "device", ViewTitle: "Overview", ViewPath: "overview"}}
 	previousURL := ""
@@ -772,6 +787,12 @@ func TestDashboardStorageActivationSkipsYAMLReload(t *testing.T) {
 		}
 		if err != nil {
 			t.Fatalf("%s: %v", title, err)
+		}
+		mu.Lock()
+		heading, _ := getDashboardJSONPointer(savedConfig, "/views/0/cards/0/heading")
+		mu.Unlock()
+		if heading != "Heute" {
+			t.Fatalf("%s: heading = %v, want the Home Assistant language", title, heading)
 		}
 		state, err := loadDashboardState(dashboardStatePath())
 		if err != nil {

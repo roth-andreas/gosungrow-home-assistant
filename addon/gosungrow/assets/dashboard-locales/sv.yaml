@@ -64,6 +64,7 @@ dashboard:
   source_metric_pv_to_battery_power: Soleffekt till batteriet
   source_metric_pv_to_grid_power: Soleffekt till nätet
   source_metric_grid_to_load_power: Näteffekt till hemmet
+  source_metric_grid_to_battery_power: Effekt från nät till batteri
   source_metric_battery_to_load_power: Batterieffekt till hemmet
   source_metric_p13112: Solproduktion idag
   source_metric_p13116: Direkt solförbrukning
@@ -96,10 +97,18 @@ dashboard:
   name_to_battery: Till batteri
   name_from_battery: Från batteri
   name_grid_to_load: "N\u00e4t till last"
+  name_grid_to_battery: Nät till batteri
+  today_pv_to_home: Direkt till hemmet
+  today_pv_to_battery: Till batteriet
+  today_from_solar: Direkt från solen
+  today_from_battery: Från batteriet
+  today_battery_level: Batterinivå
+  today_not_assigned: Ej fördelat
+  chart_period: Senaste 24 timmarna
+  chart_unavailable: Historik ej tillgänglig
   name_grid_net: "N\u00e4t netto"
   name_battery_soc: Batteri SOC
   name_battery_power: Batterieffekt
-  name_charge: Laddning
   name_discharge: Urladdning
   period_day: Dag
   period_month: Månad

@@ -132,7 +132,7 @@ Non-administrator users can inspect the selected sources but cannot modify them.
 - The managed dashboard state is stored in `/data/.GoSungrow/dashboard_state.json`.
 - If no entities appear, verify MQTT first.
 - The app uses the standard iSolarCloud host unless `gosungrow_host` selects a supported regional gateway. Indian accounts can select `https://gateway.isolarcloud.in`.
-- Managed dashboard text follows Home Assistant language when available (fallback: English).
+- Managed dashboard text follows the language of the Home Assistant system (fallback: English).
 - If you are updating from an older version with more options, open the app configuration once and save it to clear legacy fields.
 
 ## Troubleshooting MQTT Startup

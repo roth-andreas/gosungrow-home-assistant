@@ -64,6 +64,7 @@ dashboard:
   source_metric_pv_to_battery_power: Solarleistung zur Batterie
   source_metric_pv_to_grid_power: Solarleistung zum Netz
   source_metric_grid_to_load_power: Netzleistung zum Haus
+  source_metric_grid_to_battery_power: Leistung vom Netz zur Batterie
   source_metric_battery_to_load_power: Batterieleistung zum Haus
   source_metric_p13112: Solarerzeugung heute
   source_metric_p13116: Direkter Solarverbrauch
@@ -96,10 +97,18 @@ dashboard:
   name_to_battery: In Batterie
   name_from_battery: Aus Batterie
   name_grid_to_load: Netz zu Last
+  name_grid_to_battery: Netz zu Batterie
+  today_pv_to_home: Direkt ins Haus
+  today_pv_to_battery: In den Akku
+  today_from_solar: Direkt von Solar
+  today_from_battery: Aus dem Akku
+  today_battery_level: Ladestand
+  today_not_assigned: Nicht zugeordnet
+  chart_period: Letzte 24 Stunden
+  chart_unavailable: Verlauf nicht verfügbar
   name_grid_net: Netz Netto
   name_battery_soc: Batterie-SOC
   name_battery_power: Batterieleistung
-  name_charge: Laden
   name_discharge: Entladen
   period_day: Tag
   period_month: Monat

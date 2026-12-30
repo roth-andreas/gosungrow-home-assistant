@@ -28,58 +28,64 @@ views:
               pv_to_grid_power: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_pv_to_grid_power
               battery_to_load_power: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_battery_to_load_power
               grid_to_load_power: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_grid_to_load_power
+              grid_to_battery_power: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_grid_to_battery_power
 
       - type: grid
         cards:
           - type: heading
             heading: Today
             icon: mdi:calendar-today
-          - type: tile
-            entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13112
-            name: PV Yield
-            icon: mdi:solar-power
-          - type: tile
-            entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13116
-            name: PV To Load
-            icon: mdi:home-lightning-bolt-outline
-          - type: tile
-            entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13174
-            name: PV To Battery
-            icon: mdi:battery-charging-medium
-          - type: tile
-            entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13173
-            name: Feed-in
-            icon: mdi:upload-network-outline
-          - type: tile
-            entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13147
-            name: Grid Import
-            icon: mdi:download-network-outline
-          - type: tile
-            entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13141
-            name: Battery SOC
-            icon: mdi:battery-medium
+          - type: custom:gosungrow-energy-today-card-v1
+            grid_options:
+              columns: full
+              rows: auto
+            labels:
+              production: PV Yield
+              pv_to_home: Direct To Home
+              pv_to_battery: Into Battery
+              feed_in: Feed-in
+              consumption: Consumption
+              solar_to_home: Direct From Solar
+              battery_discharge: Out Of Battery
+              grid_import: Grid Import
+              battery_soc: Battery Level
+              not_assigned: Not assigned
+            entities:
+              production: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13112
+              pv_to_home: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13116
+              pv_to_battery: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13174
+              feed_in: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13173
+              consumption: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13199
+              battery_discharge: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13029
+              grid_import: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13147
+              battery_soc: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13141
 
       - type: grid
         cards:
           - type: heading
             heading: Power Balance
             icon: mdi:chart-line
-          - type: history-graph
-            layout_options:
-              grid_columns: full
-              grid_rows: 5
+          - type: custom:gosungrow-history-chart-card-v1
+            grid_options:
+              columns: full
+              rows: auto
+            labels:
+              period: Last 24 hours
+              unavailable: History unavailable
             hours_to_show: 24
             refresh_interval: 60
             entities:
               - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_pv_power
                 name: PV
                 color: "#e8a200"
+                fill: true
               - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_load_power
                 name: Load
                 color: "#87919a"
               - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_grid_power
                 name: Grid
                 color: "#3b86f0"
+                negative_color: "#8b67e0"
               - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_battery_power
                 name: Battery
                 color: "#16a765"
@@ -89,35 +95,45 @@ views:
           - type: heading
             heading: Battery
             icon: mdi:battery-high
-          - type: history-graph
-            layout_options:
-              grid_columns: full
-              grid_rows: 5
+          - type: custom:gosungrow-history-chart-card-v1
+            grid_options:
+              columns: full
+              rows: auto
+            labels:
+              period: Last 24 hours
+              unavailable: History unavailable
             hours_to_show: 24
             refresh_interval: 120
             entities:
               - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13141
                 name: Battery SOC
                 color: "#16a765"
+                fill: true
 
       - type: grid
         cards:
           - type: heading
             heading: Daily Energy
             icon: mdi:chart-areaspline
-          - type: history-graph
-            layout_options:
-              grid_columns: full
-              grid_rows: 5
+          - type: custom:gosungrow-history-chart-card-v1
+            grid_options:
+              columns: full
+              rows: auto
+            labels:
+              period: Last 24 hours
+              unavailable: History unavailable
             hours_to_show: 24
             refresh_interval: 300
+            day_marker: true
             entities:
               - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13112
                 name: PV Yield
                 color: "#e8a200"
+                fill: true
               - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13116
                 name: PV To Load
                 color: "#b86e00"
+                dotted: true
               - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13174
                 name: PV To Battery
                 color: "#16a765"
@@ -285,8 +301,11 @@ views:
                 name: Battery Power
                 color: "#87919a"
               - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_pv_to_battery_power
-                name: Charge
+                name: PV To Battery
                 color: "#16a765"
+              - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_grid_to_battery_power
+                name: Grid To Battery
+                color: "#3b86f0"
               - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_battery_to_load_power
                 name: Discharge
                 color: "#0e7c7b"

@@ -68,8 +68,12 @@ func TestLiveDiagram(t *testing.T) {
 		{"export", 98, 83, 0, 33, 0, 0, .05, map[string]float64{"pv_to_grid_power": .033, "pv_to_load_power": .05}},
 		{"charging", 300, 170, 0, 0, 130, 0, .17, map[string]float64{"pv_to_battery_power": .13}},
 		{"night", 0, 100, 50, 0, 0, 110, .15, map[string]float64{"battery_to_load_power": .1, "grid_to_load_power": .05}},
-		{"negative AC", 0, -40, 100, 0, 35, 0, .06, nil},
-		{"mixed", 200, 300, 0, 0, 0, 110, .3, nil},
+		{"grid charging", 70, -960, 3130, 0, 1010, 0, 2.17, map[string]float64{"grid_to_load_power": 2.17, "grid_to_battery_power": .96, "pv_to_battery_power": .07}},
+		{"inverter standby", 0, -40, 100, 0, 0, 0, .06, map[string]float64{"grid_to_load_power": .06}},
+		{"solar and battery", 200, 300, 0, 0, 0, 110, .3, map[string]float64{"pv_to_load_power": .2, "battery_to_load_power": .1, "pv_to_grid_power": 0}},
+		{"battery exports", 100, 900, 0, 400, 0, 800, .5, map[string]float64{"pv_to_load_power": 0, "battery_to_load_power": .5}},
+		{"solar charging with import", 300, 100, 50, 0, 200, 0, .15, map[string]float64{"pv_to_load_power": .1, "pv_to_battery_power": .2, "grid_to_load_power": .05}},
+		{"unexplained output", 0, 100, 0, 0, 0, 0, .1, nil},
 		{"zero", 0, 0, 0, 0, 0, 0, 0, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -79,7 +83,7 @@ func TestLiveDiagram(t *testing.T) {
 				t.Fatal(m)
 			}
 			for k, want := range tc.routes {
-				if m[k] != want {
+				if got, ok := m[k]; !ok || got != want {
 					t.Fatal(m)
 				}
 			}

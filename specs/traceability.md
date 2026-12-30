@@ -262,3 +262,9 @@ REQ-LIVE-062, REQ-API-040 and REQ-ACC-270: `iSolarCloud/live_activation.go`, `iS
 REQ-LIVE-063, REQ-API-045 and REQ-ACC-271: `iSolarCloud/live_snapshot.go`, `iSolarCloud/live_api.go`, `iSolarCloud/live_activation.go`, `iSolarCloud/live_measurements.go` and `cmd/dashboard_live_session.go`, covered by `iSolarCloud/live_test.go` and `cmd/dashboard_live_test.go`.
 
 REQ-LIVE-064, REQ-LIVE-046 and REQ-ACC-277: `cmd/dashboard_live_session.go` and the flow card in `addon/gosungrow/assets/gosungrow-energy-flow-card-v2.js`, covered by `cmd/dashboard_live_test.go` and `tools/test_energy_summary_card.mjs`.
+
+REQ-DATA-033, REQ-DATA-031 and REQ-ACC-278: `iSolarCloud/AppService/queryDeviceList/data.go` and `cmd/dashboard_live_session.go`, covered by `iSolarCloud/AppService/queryDeviceList/data_test.go` and `cmd/dashboard_live_test.go`.
+
+REQ-CARD-008, REQ-CARD-030, REQ-CARD-031, REQ-CARD-032, REQ-CARD-033, REQ-ACC-279, REQ-ACC-280, REQ-ACC-281 and REQ-ACC-283: `addon/gosungrow/assets/gosungrow-energy-flow-card-v2.js` and `addon/gosungrow/assets/home-assistant-sungrow-flow.yaml`, covered by `tools/test_energy_summary_card.mjs`, `tools/ha-e2e/dashboard_resource_smoke.mjs` and responsive review with the dashboard preview. Withholding and native fallback in `cmd/dashboard_native_projection.go` and `cmd/dashboard_asset_lifecycle.go` are covered by their Go tests.
+
+REQ-DASH-015, REQ-DASH-016 and REQ-ACC-282: `cmd/dashboard_ha_locale.go`, `cmd/dashboard_i18n.go` and `cmd/dashboard_source_policy.go`, covered by `cmd/dashboard_i18n_test.go`.

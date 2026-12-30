@@ -64,6 +64,8 @@ test("bundle registration is synchronous and idempotent across compatible upgrad
   assert.deepEqual([...registry.keys()].sort(), [
     "gosungrow-energy-flow-card-v2",
     "gosungrow-energy-summary-card-v1",
+    "gosungrow-energy-today-card-v1",
+    "gosungrow-history-chart-card-v1",
     "gosungrow-source-mapping-card-v1",
   ]);
   assert.deepEqual(sandbox.window.customCards.map((entry) => entry.type).sort(), [...registry.keys()].sort());
@@ -71,8 +73,8 @@ test("bundle registration is synchronous and idempotent across compatible upgrad
   const upgradeSandbox = { ...sandbox };
   vm.createContext(upgradeSandbox);
   vm.runInContext(bundleSource, upgradeSandbox, { filename: assetPath });
-  assert.equal(registry.size, 3);
-  assert.equal(sandbox.window.customCards.length, 3);
+  assert.equal(registry.size, 5);
+  assert.equal(sandbox.window.customCards.length, 5);
 });
 
 function createCard(now, liveValue) {
@@ -1090,7 +1092,7 @@ test("tooltip rows include all configured metrics with color, label, and formatt
   );
   assert.deepEqual(
     Array.from(rows, (row) => row.color),
-    ["#f59e0b", "#38bdf8", "#8b5cf6", "#cbd5e1", "#ec4899", "#14b8a6"],
+    ["#e8a200", "#87919a", "#8b67e0", "#3b86f0", "#16a765", "#0e7c7b"],
   );
   assert.deepEqual(
     Array.from(rows, (row) => row.display),
@@ -1387,10 +1389,10 @@ test("flow keeps strokes outside nodes and labels on their connection at every w
   }
 });
 
-test("flow retains five paths and activates at the first displayed watt", () => {
+test("flow retains six paths and activates at the first displayed watt", () => {
   for (const compact of [false, true]) {
     const card = createBatteryFlowCard(compact);
-    assert.equal(card.shadowRoot.innerHTML.match(/<g[^>]* data-edge="\w+"><path class="edge-base"|<path class="edge-active"/g).length, 5);
+    assert.equal(card.shadowRoot.innerHTML.match(/<g[^>]* data-edge="\w+"><path class="edge-base"|<path class="edge-active"/g).length, 6);
     const key = "grid_to_load_power";
     const edge = card._layout(card._width()).edges[key];
     for (const watts of [null, 0, 0.49, 0.5, 1, 5, 10, 1500]) {
@@ -1407,4 +1409,116 @@ test("flow retains five paths and activates at the first displayed watt", () => 
     assert.ok(speed(100) < speed(1000) && speed(1000) < speed(5000));
     assert.equal(card._displayFromValue(-0.001, "kW", null, true).formatted, "-1 W");
   }
+});
+
+test("grid charging is an operand and a labeled route only where it is configured", () => {
+  const power = (value) => ({ state: String(value), attributes: { unit_of_measurement: "kW" } });
+  const values = { pv_to_load_power: 0, pv_to_battery_power: 0, pv_to_grid_power: 0, grid_to_load_power: 1.8, grid_to_battery_power: 1.2, battery_to_load_power: 0 };
+  for (const configured of [true, false]) {
+    const entities = Object.fromEntries(Object.keys(values).filter((key) => configured || key !== "grid_to_battery_power").map((key) => [key, `sensor.${key}`]));
+    const card = new FlowCard();
+    card._config = { entities };
+    card._hass = { locale: { language: "en-US" }, states: Object.fromEntries(Object.entries(values).map(([key, value]) => [`sensor.${key}`, power(value)])) };
+    const flows = card._flowDisplays();
+    const nodes = card._nodeDisplays(flows);
+    assert.equal(nodes.home.formatted, "1.80 kW");
+    assert.equal(nodes.grid.formatted, configured ? "3.00 kW" : "1.80 kW");
+    assert.equal(nodes.battery.formatted, configured ? "-1.20 kW" : "0 W");
+    assert.equal(nodes.batteryStatus, configured ? "Battery charging" : "Idle");
+    const edge = card._layout(900).edges.grid_to_battery_power;
+    assert.equal(edge.color, "import");
+    assert.equal(card._renderEdgeLabel("grid_to_battery_power", edge, flows.grid_to_battery_power).includes("1.20 kW"), configured);
+  }
+});
+
+const TodayCard = registry.get("gosungrow-energy-today-card-v1");
+const ChartCard = registry.get("gosungrow-history-chart-card-v1");
+const render = (card) => { let body = ""; card.shadowRoot = {}; card._paint = (markup) => { body = markup; }; card._render(); return body; };
+
+function todayCard(values, { units = {}, source_policy } = {}) {
+  const card = new TodayCard();
+  card._config = { entities: Object.fromEntries(Object.keys(values).map((key) => [key, `sensor.${key}`])), source_policy };
+  card._hass = { locale: { language: "en-US" }, states: Object.fromEntries(Object.entries(values).map(([key, value]) => [`sensor.${key}`, { state: String(value), attributes: { unit_of_measurement: units[key] || (key === "battery_soc" ? "%" : "kWh") } }])) };
+  return render(card);
+}
+const shares = (body) => [...body.matchAll(/<i style="width:([\d.]+)%/g)].map((match) => Number(match[1]));
+
+test("today's balance shows shares, an honest remainder and the charge level", () => {
+  const body = todayCard({ production: 10, pv_to_home: 4, pv_to_battery: 3000, feed_in: 2, consumption: 6, battery_discharge: 3, grid_import: 5, battery_soc: 64 }, { units: { pv_to_battery: "Wh" } });
+  assert.deepEqual(shares(body), [40, 30, 20, 10, 33.33, 25, 41.67, 64]);
+  assert.equal(body.match(/Not assigned/g).length, 1);
+  assert.match(body, /Not assigned<span class="value">1\.00 kWh/);
+  assert.match(body, /Consumption<\/span><span class="value">6\.00 kWh/);
+  assert.match(body, /64 %/);
+});
+
+test("today's balance keeps missing, zero and withheld values apart", () => {
+  const missing = todayCard({ production: 10, pv_to_home: "unavailable", pv_to_battery: 0, feed_in: 2 });
+  assert.match(missing, /Direct To Home<span class="value">–/);
+  assert.match(missing, /Into Battery<span class="value">0\.00 kWh/);
+  assert.ok(!missing.includes("Not assigned"));
+  assert.ok(!missing.includes("Battery Level") && !missing.includes("Out Of Battery"));
+  const policy = (metric, decision) => ({ [metric]: { entity_id: { p13112: "sensor.production", p13173: "sensor.feed_in" }[metric], selection_origin: "automatic", verification: decision === "normal" ? "verified" : "unverified", display_decision: decision, reason: "Review" } });
+  const withheld = todayCard({ production: 10, feed_in: 2 }, { source_policy: { mapping_id: "source-test", metrics: { ...policy("p13112", "normal"), ...policy("p13173", "withheld") } } });
+  assert.match(withheld, /Source withheld/);
+  assert.match(withheld, /Feed-in<span class="value">–/);
+  assert.deepEqual(shares(withheld), []);
+});
+
+function chartCard(entities, history, states, now, config = {}) {
+  const card = new ChartCard();
+  card._now = () => now;
+  card._width = () => 500;
+  card._series = entities;
+  card._config = { entities, hours_to_show: 24, ...config };
+  card._history = history;
+  card._hass = { locale: { language: "en-US" }, states };
+  return card;
+}
+
+test("history chart holds values, breaks gaps, converts units and splits the sign", () => {
+  const now = Date.parse("2026-05-16T12:00:00Z"), hour = 3600, at = (hours) => now / 1000 - hours * hour;
+  const card = chartCard([{ entity: "sensor.grid", name: "Grid", color: "#3b86f0", negative_color: "#8b67e0" }, { entity: "sensor.pv", name: "PV", color: "#e8a200", fill: true }],
+    { "sensor.grid": [{ s: "2", lu: at(24) }, { s: "unavailable", lu: at(12) }, { s: "-1", lu: at(6) }], "sensor.pv": [{ s: "0", lu: at(24) }, { s: "3000", lu: at(2) }] },
+    { "sensor.grid": { state: "-1", attributes: { unit_of_measurement: "kW" }, last_updated: new Date(at(6) * 1000).toISOString() }, "sensor.pv": { state: "3000", attributes: { unit_of_measurement: "W" }, last_updated: new Date(at(2) * 1000).toISOString() } }, now);
+  const points = card._points("sensor.grid", 1, now - 24 * 3600000, now);
+  const runs = card._runs(points, now);
+  assert.equal(runs.length, 2);
+  assert.deepEqual(JSON.parse(JSON.stringify(runs[0])), [[now - 24 * 3600000, 2], [now - 12 * 3600000, 2]]);
+  const pv = card._runs(card._points("sensor.pv", 0.001, now - 24 * 3600000, now), now)[0];
+  assert.deepEqual(JSON.parse(JSON.stringify(pv.slice(0, 3))), [[now - 24 * 3600000, 0], [now - 2 * 3600000 - 300000, 0], [now - 2 * 3600000, 3]]);
+  let body = render(card);
+  assert.match(body, /url\(#below\)/);
+  assert.match(body, /border-color:#8b67e0"><\/i><span>Grid<\/span><span class="value">-1\.00 kW/);
+  assert.match(body, /PV<\/span><span class="value">3\.00 kW/);
+  card._cursor = now - 20 * 3600000;
+  body = render(card);
+  assert.match(body, /Grid<\/span><span class="value">2\.00 kW/);
+  assert.match(body, /PV<\/span><span class="value">0 W/);
+});
+
+test("history chart fetches only its visible entities and reports missing history", async () => {
+  const now = Date.now(), requests = [];
+  const card = chartCard([{ entity: "sensor.soc", name: "SOC", color: "#16a765" }], null, { "sensor.soc": { state: "50", attributes: { unit_of_measurement: "%" }, last_updated: new Date(now).toISOString() } }, now);
+  sandbox.document = { visibilityState: "visible" };
+  sandbox.setTimeout = () => 1;
+  sandbox.clearTimeout = () => {};
+  card._fetchedAt = 0;
+  card.isConnected = true;
+  card._render = () => {};
+  card._hass.callWS = async (request) => { requests.push(request); throw new Error("no history"); };
+  card._visible = false;
+  card._schedule();
+  assert.equal(requests.length, 0);
+  card._visible = true;
+  card._schedule();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].type, "history/history_during_period");
+  assert.deepEqual([...requests[0].entity_ids], ["sensor.soc"]);
+  delete card._render;
+  const body = render(card);
+  assert.match(body, /History unavailable/);
+  assert.match(body, /50 %/);
+  assert.ok(!body.includes('class="line'));
 });

@@ -64,6 +64,7 @@ dashboard:
   source_metric_pv_to_battery_power: Solar to battery power
   source_metric_pv_to_grid_power: Solar to grid power
   source_metric_grid_to_load_power: Grid to home power
+  source_metric_grid_to_battery_power: Grid to battery power
   source_metric_battery_to_load_power: Battery to home power
   source_metric_p13112: Solar production today
   source_metric_p13116: Direct solar consumption
@@ -96,10 +97,18 @@ dashboard:
   name_to_battery: To Battery
   name_from_battery: From Battery
   name_grid_to_load: Grid To Load
+  name_grid_to_battery: Grid To Battery
+  today_pv_to_home: Direct To Home
+  today_pv_to_battery: Into Battery
+  today_from_solar: Direct From Solar
+  today_from_battery: Out Of Battery
+  today_battery_level: Battery Level
+  today_not_assigned: Not assigned
+  chart_period: Last 24 hours
+  chart_unavailable: History unavailable
   name_grid_net: Grid Net
   name_battery_soc: Battery SOC
   name_battery_power: Battery Power
-  name_charge: Charge
   name_discharge: Discharge
   period_day: Day
   period_month: Month

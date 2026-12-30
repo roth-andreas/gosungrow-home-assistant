@@ -207,7 +207,7 @@ function nativeFixture(kind) {
 }
 
 test("native tile and graph adoption restore only the owned metric and regenerate bindings atomically", async () => {
-  for (const kind of ["tile", "history-graph"]) {
+  for (const kind of ["tile", "history-graph", "custom:gosungrow-history-chart-card-v1"]) {
     const { config, dashboard, oldEntity, newEntity } = nativeFixture(kind);
     let stored = structuredClone(dashboard);
     const card = new MappingCard();
@@ -222,7 +222,7 @@ test("native tile and graph adoption restore only the owned metric and regenerat
     assert.equal(native.type, kind);
     assert.equal(native.title, "Preserved title");
     assert.deepEqual(native.layout_options, { grid_columns: 6 });
-    if (kind === "history-graph") {
+    if (kind !== "tile") {
       assert.deepEqual(native.entities, [{ entity: newEntity, name: "Production" }, { entity: oldEntity, name: "Consumption" }]);
       assert.equal(native.hours_to_show, 24);
       assert.equal(native.source_policy.metrics.p13199.entity_id, oldEntity);

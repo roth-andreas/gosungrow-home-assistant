@@ -1,6 +1,7 @@
-const goSungrowFlowMetrics = { solar_power: "pv_power", load_power: "load_power", grid_power: "grid_power", battery_power: "battery_power", battery_soc: "p13141", pv_to_load_power: "pv_to_load_power", pv_to_battery_power: "pv_to_battery_power", pv_to_grid_power: "pv_to_grid_power", grid_to_load_power: "grid_to_load_power", battery_to_load_power: "battery_to_load_power" };
+const goSungrowFlowMetrics = { solar_power: "pv_power", load_power: "load_power", grid_power: "grid_power", battery_power: "battery_power", battery_soc: "p13141", pv_to_load_power: "pv_to_load_power", pv_to_battery_power: "pv_to_battery_power", pv_to_grid_power: "pv_to_grid_power", grid_to_load_power: "grid_to_load_power", grid_to_battery_power: "grid_to_battery_power", battery_to_load_power: "battery_to_load_power" };
 const goSungrowSummaryMetrics = { production: "p13112", consumption: "p13199", to_grid: "p13173", from_grid: "p13147", to_battery: "p13174", from_battery: "p13029" };
-const goSungrowMetricKeys = new Set([...Object.values(goSungrowFlowMetrics), ...Object.values(goSungrowSummaryMetrics), "p13116"]);
+const goSungrowTodayMetrics = { production: "p13112", pv_to_home: "p13116", pv_to_battery: "p13174", feed_in: "p13173", consumption: "p13199", battery_discharge: "p13029", grid_import: "p13147", battery_soc: "p13141" };
+const goSungrowMetricKeys = new Set([goSungrowFlowMetrics, goSungrowSummaryMetrics, goSungrowTodayMetrics].flatMap(Object.values));
 const goSungrowFiniteNumber = (value) => /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(String(value ?? "").trim()) && Number.isFinite(Number(value)) ? Number(value) : NaN;
 const goSungrowValidSourceKind = (kind) => kind === undefined || ["plant_direct", "plant_canonical", "device", "unknown"].includes(kind);
 function goSungrowSourceDecision(config, metric, entity, required = false) {
@@ -108,7 +109,7 @@ class GoSungrowLiveChannel {
     const age = sent - at;
     if (!(at > this.last && at <= received && received <= sent && age < goSungrowLiveMaxAge)) return;
     const required = ["pv_power","grid_power","battery_power","battery_soc","load_power"];
-    const routes = ["pv_to_load_power","pv_to_grid_power","pv_to_battery_power","grid_to_load_power","battery_to_load_power"];
+    const routes = ["pv_to_load_power","pv_to_grid_power","pv_to_battery_power","grid_to_load_power","grid_to_battery_power","battery_to_load_power"];
     if (!required.every(key => Number.isFinite(msg.metrics?.[key])) ||
         !Object.entries(msg.metrics).every(([key,n]) => (required.includes(key) || routes.includes(key)) &&
           Number.isFinite(n) && (n >= 0 || key === "battery_power" || key === "grid_power")) ||
@@ -140,15 +141,16 @@ function goSungrowPower(value, unit, locale) {
 }
 
 // One color per quantity, shared with the history charts in the dashboard template.
+const goSungrowColors = { solar: "#e8a200", battery: "#16a765", gridImport: "#3b86f0", gridExport: "#8b67e0", home: "#87919a", discharge: "#0e7c7b" };
 const goSungrowDashLength = 60;
 const goSungrowFlowStyles = `
   :host {
     display: block;
-    --flow-solar: #e8a200;
-    --flow-battery: #16a765;
-    --flow-import: #3b86f0;
-    --flow-export: #8b67e0;
-    --flow-home: #87919a;
+    --flow-solar: ${goSungrowColors.solar};
+    --flow-battery: ${goSungrowColors.battery};
+    --flow-import: ${goSungrowColors.gridImport};
+    --flow-export: ${goSungrowColors.gridExport};
+    --flow-home: ${goSungrowColors.home};
     --flow-surface: var(--ha-card-background, var(--card-background-color, #fff));
   }
   ha-card { display: block; overflow: hidden; }
@@ -345,6 +347,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
         pv_to_grid_power: "sensor.example_pv_to_grid_power",
         battery_to_load_power: "sensor.example_battery_to_load_power",
         grid_to_load_power: "sensor.example_grid_to_load_power",
+        grid_to_battery_power: "sensor.example_grid_to_battery_power",
       },
     };
   }
@@ -475,6 +478,14 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
       return edge(color, start, [x, source.y], [x, source.y - 8], [x, home.y + Math.sqrt(homeRadius ** 2 - 24 ** 2) + gap], t);
     };
 
+    // The grid charges the battery below home, on narrow cards along the bottom.
+    const drop = compact ? 33 : 102;
+    const inset = compact ? 24 : Math.min(220, spread * 0.65);
+    const reach = (r + gap) * 0.9, dip = (r + gap) * 0.436;
+    const below = edge("import",
+      [grid.x + reach, baseline + dip], [grid.x + reach + inset, baseline + drop],
+      [battery.x - reach - inset, baseline + drop], [battery.x - reach, baseline + dip]);
+
     return {
       compact, width, height,
       nodes: { solar, grid, home, battery },
@@ -483,12 +494,19 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
         pv_to_load_power: straight("solar", [solar.x, solar.y + r + gap], [home.x, home.y - homeRadius - gap]),
         pv_to_battery_power: fromSolar("battery", 1, battery),
         grid_to_load_power: toHome("import", -1, grid),
+        grid_to_battery_power: below,
         battery_to_load_power: toHome("battery", 1, battery),
       },
     };
   }
 
+  // Installations without this source keep the formulas without the route.
+  _gridCharge(flows) {
+    return this._config?.entities?.grid_to_battery_power ? [flows.grid_to_battery_power] : [];
+  }
+
   _nodeDisplays(flows) {
+    const gridCharge = this._gridCharge(flows);
     const direct = {
       solar: this._entityDisplay("solar_power"),
       grid: this._entityDisplay("grid_power"),
@@ -499,9 +517,9 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
 
     const computed = {
       solar: this._computedPower("solar_power", [flows.pv_to_load_power, flows.pv_to_grid_power, flows.pv_to_battery_power], [1, 1, 1], direct.solar),
-      grid: this._computedPower("grid_power", [flows.grid_to_load_power, flows.pv_to_grid_power], [1, -1], direct.grid),
+      grid: this._computedPower("grid_power", [flows.grid_to_load_power, flows.pv_to_grid_power, ...gridCharge], [1, -1, 1], direct.grid),
       home: this._computedPower("load_power", [flows.pv_to_load_power, flows.grid_to_load_power, flows.battery_to_load_power], [1, 1, 1], direct.home),
-      battery: this._computedPower("battery_power", [flows.battery_to_load_power, flows.pv_to_battery_power], [1, -1], direct.battery),
+      battery: this._computedPower("battery_power", [flows.battery_to_load_power, flows.pv_to_battery_power, ...gridCharge], [1, -1, -1], direct.battery),
     };
 
     return {
@@ -546,6 +564,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
       pv_to_load_power: this._entityDisplay("pv_to_load_power"),
       pv_to_battery_power: this._entityDisplay("pv_to_battery_power"),
       grid_to_load_power: this._entityDisplay("grid_to_load_power"),
+      grid_to_battery_power: this._entityDisplay("grid_to_battery_power"),
       battery_to_load_power: this._entityDisplay("battery_to_load_power"),
     };
   }
@@ -556,14 +575,15 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
   }
 
   _batteryDirectionStatus(flows, battery) {
-    const charge = flows.pv_to_battery_power;
+    const charges = [flows.pv_to_battery_power, ...this._gridCharge(flows)];
     const discharge = flows.battery_to_load_power;
     let status = "unavailable";
-    if (this._validPowerDisplay(charge) && this._validPowerDisplay(discharge) &&
-        charge.unit === discharge.unit && charge.numericValue >= 0 && discharge.numericValue >= 0) {
-      const net = discharge.numericValue - charge.numericValue;
+    if ([...charges, discharge].every((display) => this._validPowerDisplay(display) &&
+        display.unit === discharge.unit && display.numericValue >= 0)) {
+      const charge = charges.reduce((sum, { numericValue }) => sum + numericValue, 0);
+      const net = discharge.numericValue - charge;
       status = net > 0.01 ? "discharging" : net < -0.01 ? "charging" :
-        charge.numericValue <= 0.01 && discharge.numericValue <= 0.01 ? "idle" : "balanced";
+        charge <= 0.01 && discharge.numericValue <= 0.01 ? "idle" : "balanced";
     }
     if (battery && this._validPowerDisplay(battery) &&
         goSungrowSourceDecision(this._config, "battery_power", this._config.entities?.battery_power, true) === "normal") {
@@ -894,6 +914,444 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
   }
 }
 
+const goSungrowBaseStyles = `
+  :host { display: block; }
+  ha-card { display: block; padding: 16px; color: var(--primary-text-color); font-variant-numeric: tabular-nums; }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; }
+  button:focus-visible, svg:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+  .note { font-size: 14px; color: var(--secondary-text-color); }
+  .value { color: var(--primary-text-color); font-weight: 500; white-space: nowrap; }
+`;
+
+// Shared behavior of the today card and the history chart card.
+class GoSungrowBaseCard extends HTMLElement {
+  setConfig(config) {
+    this._config = config;
+    if (!this.shadowRoot) {
+      this.attachShadow({ mode: "open" });
+      this.shadowRoot.addEventListener("click", (event) => {
+        const entityId = event.target.closest("[data-entity]")?.getAttribute("data-entity");
+        if (entityId) this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId }, bubbles: true, composed: true }));
+      });
+    }
+    this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._render();
+  }
+
+  getGridOptions() { return { rows: "auto", columns: "full", min_columns: 6 }; }
+
+  _paint(body) {
+    const markup = `<style>${goSungrowBaseStyles}${this.constructor.styles}</style><ha-card>${body}</ha-card>`;
+    if (markup === this._markup) return;
+    this._markup = markup;
+    const next = document.createElement("template");
+    next.innerHTML = markup;
+    goSungrowPatch(this.shadowRoot, next.content);
+  }
+
+  _label(key, fallback) {
+    const label = this._config.labels?.[key];
+    return typeof label === "string" && label.trim() ? label : fallback;
+  }
+
+  _locale() { return this._hass?.locale?.language || navigator.language || "en-US"; }
+
+  _number(value, digits) {
+    return new Intl.NumberFormat(this._locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value);
+  }
+
+  _energy(kilowattHours) {
+    const size = Math.abs(kilowattHours);
+    return `${this._number(kilowattHours, size >= 100 ? 0 : size >= 10 ? 1 : 2)} kWh`;
+  }
+
+  _escape(value) {
+    return String(value).replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+  }
+}
+
+class GoSungrowEnergyTodayCard extends GoSungrowBaseCard {
+  static getStubConfig() {
+    return {
+      type: "custom:gosungrow-energy-today-card-v1",
+      entities: Object.fromEntries(Object.keys(goSungrowTodayMetrics).map((key) => [key, `sensor.example_${key}`])),
+    };
+  }
+
+  static styles = `
+    section + section { margin-top: 22px; }
+    .head { display: flex; justify-content: space-between; gap: 8px; width: 100%; font-size: 16px; font-weight: 500; }
+    .bar { display: flex; gap: 3px; height: 22px; margin-top: 8px; border-radius: 6px; overflow: hidden; background: var(--divider-color, #87919a55); }
+    .bar i { border-radius: 3px; }
+    .parts { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 14px; margin-top: 10px; font-size: 14px; color: var(--secondary-text-color); }
+    .parts .value { display: block; font-size: 15px; }
+    .swatch { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 6px; }
+    .note { margin-bottom: 10px; }
+  `;
+
+  setConfig(config) {
+    if (!config?.entities) throw new Error("Missing required config.entities");
+    super.setConfig(config);
+  }
+
+  getCardSize() { return 6; }
+
+  // Energy is returned in kWh, the state of charge in percent.
+  _reading(key) {
+    const entity = this._config.entities[key];
+    if (!entity) return null;
+    const decision = goSungrowSourceDecision(this._config, goSungrowTodayMetrics[key], entity);
+    const state = decision === "withheld" ? null : this._hass?.states?.[entity];
+    const factor = (key === "battery_soc" ? { "%": 1 } : { Wh: 0.001, kWh: 1, MWh: 1000 })[state?.attributes?.unit_of_measurement];
+    let value = goSungrowFiniteNumber(state?.state) * factor;
+    if (value < 0 || (key === "battery_soc" && value > 100)) value = NaN;
+    return { entity, decision, value };
+  }
+
+  _balance(key, name, parts) {
+    const total = this._reading(key);
+    const shown = parts.map(([part, label, color]) => ({ label, color, ...this._reading(part) })).filter(({ entity }) => entity);
+    if (!total && !shown.length) return "";
+    const sum = shown.reduce((result, { value }) => result + (value || 0), 0);
+    const rest = shown.length === parts.length && shown.every(({ value }) => Number.isFinite(value)) ? total?.value - sum : 0;
+    if (rest >= 0.05) shown.push({ label: this._label("not_assigned", "Not assigned"), color: "var(--secondary-text-color)", value: rest });
+    return this._block(total, name, (value) => this._energy(value), Math.max(total?.value || 0, sum), shown);
+  }
+
+  _block(total, name, format, length, parts) {
+    const text = ({ value } = {}) => Number.isFinite(value) ? format(value) : "–";
+    const target = (reading) => reading?.entity ? `data-entity="${this._escape(reading.entity)}"` : "disabled";
+    return `
+      <section>
+        <button type="button" class="head" ${target(total)}><span>${this._escape(name)}</span><span class="value">${this._escape(text(total || {}))}</span></button>
+        <div class="bar" aria-hidden="true">${parts.filter(({ value }) => value > 0).map(({ value, color }) => `<i style="width:${(value / length * 100).toFixed(2)}%;background:${color}"></i>`).join("")}</div>
+        ${total === parts[0] ? "" : `<div class="parts">${parts.map((part) => `
+          <button type="button" ${target(part)}><span class="swatch" style="background:${part.color}"></span>${this._escape(part.label)}<span class="value">${this._escape(text(part))}</span></button>`).join("")}</div>`}
+      </section>`;
+  }
+
+  _render() {
+    if (!this.shadowRoot) return;
+    const { solar, battery, gridImport, gridExport } = goSungrowColors;
+    const soc = this._reading("battery_soc");
+    if (soc) soc.color = battery;
+    const notices = Object.entries(this._config.source_policy?.metrics || {}).filter(([, policy]) => policy.display_decision !== "normal")
+      .map(([metric, policy]) => {
+        const warned = policy.display_decision === "warned";
+        const notice = this._label(warned ? "source_manual_unverified" : "source_withheld", warned ? "Unverified manual source. Review Data Sources." : "Source withheld. Review Data Sources.");
+        return `<div class="note" role="note">${this._escape(`${this._label(`source_metric_${metric}`, metric)}: ${notice}`)}</div>`;
+      });
+    this._paint(notices.join("") +
+      this._balance("production", this._label("production", "PV Yield"), [
+        ["pv_to_home", this._label("pv_to_home", "Direct To Home"), solar],
+        ["pv_to_battery", this._label("pv_to_battery", "Into Battery"), battery],
+        ["feed_in", this._label("feed_in", "Feed-in"), gridExport],
+      ]) +
+      this._balance("consumption", this._label("consumption", "Consumption"), [
+        ["pv_to_home", this._label("solar_to_home", "Direct From Solar"), solar],
+        ["battery_discharge", this._label("battery_discharge", "Out Of Battery"), battery],
+        ["grid_import", this._label("grid_import", "Grid Import"), gridImport],
+      ]) +
+      (soc ? this._block(soc, this._label("battery_soc", "Battery Level"), (value) => `${this._number(value, 0)} %`, 100, [soc]) : ""));
+  }
+}
+
+const goSungrowHour = 3600000;
+
+// An unchanged state is recorded once. A value therefore holds until shortly
+// before the next one instead of drifting towards it.
+const goSungrowHold = 300000;
+
+class GoSungrowHistoryChartCard extends GoSungrowBaseCard {
+  static getStubConfig() {
+    return {
+      type: "custom:gosungrow-history-chart-card-v1",
+      hours_to_show: 24,
+      entities: [{ entity: "sensor.example_solar_power", name: "Solar", color: goSungrowColors.solar, fill: true }],
+    };
+  }
+
+  static styles = `
+    .top { display: flex; justify-content: flex-end; font-size: 14px; color: var(--secondary-text-color); }
+    .chart { display: block; width: 100%; height: 220px; margin-top: 4px; touch-action: pan-y; }
+    .chart text { font-size: 13px; fill: var(--secondary-text-color); }
+    .grid { stroke: var(--divider-color, #87919a55); }
+    .mark { stroke: var(--secondary-text-color); stroke-opacity: 0.6; }
+    .cursor { stroke: var(--secondary-text-color); stroke-dasharray: 3 5; }
+    .line { fill: none; stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; }
+    .line.dotted { stroke-dasharray: 1 5; }
+    .area { fill-opacity: 0.16; }
+    .dot { stroke: var(--ha-card-background, var(--card-background-color, #fff)); stroke-width: 2; }
+    .legend { display: grid; gap: 5px; margin-top: 12px; font-size: 15px; color: var(--secondary-text-color); }
+    .legend button { display: flex; align-items: center; gap: 8px; width: 100%; }
+    .legend i { flex: none; width: 16px; border-top: 3px solid; }
+    .legend i.dotted { border-top-style: dotted; }
+    .legend .value { margin-left: auto; }
+  `;
+
+  setConfig(config) {
+    if (!Array.isArray(config?.entities) || !config.entities.length) throw new Error("Missing required config.entities");
+    this._series = config.entities.map((entry) => typeof entry === "string" ? { entity: entry } : entry);
+    const key = JSON.stringify([this._series.map(({ entity }) => entity), config.hours_to_show]);
+    if (key !== this._key) {
+      this._key = key;
+      this._history = null;
+      this._request = null;
+      this._failed = false;
+      this._fetchedAt = 0;
+    }
+    const first = !this.shadowRoot;
+    super.setConfig(config);
+    if (first) {
+      this.shadowRoot.addEventListener("pointermove", (event) => this._select(event));
+      this.shadowRoot.addEventListener("pointerdown", (event) => this._select(event));
+      this.shadowRoot.addEventListener("keydown", (event) => this._step(event));
+      this.shadowRoot.addEventListener("focusout", () => this._clear());
+      this.addEventListener("pointerleave", () => this._clear());
+    }
+    this._schedule();
+  }
+
+  // Home Assistant reports every state change, most concern other entities.
+  set hass(hass) {
+    const previous = this._hass;
+    if (previous?.locale === hass?.locale && this._series?.every(({ entity }) => previous?.states?.[entity] === hass?.states?.[entity])) this._hass = hass;
+    else super.hass = hass;
+    this._schedule();
+  }
+
+  connectedCallback() {
+    this._visible = typeof IntersectionObserver === "undefined";
+    if (!this._visible) {
+      this._intersection = new IntersectionObserver((entries) => {
+        this._visible = entries[entries.length - 1].isIntersecting;
+        this._schedule();
+      });
+      this._intersection.observe(this);
+    }
+    if (typeof ResizeObserver !== "undefined") {
+      this._resize = new ResizeObserver(() => { if (this._renderedWidth !== this._width()) this._render(); });
+      this._resize.observe(this);
+    }
+    this._onVisibility = () => this._schedule();
+    document.addEventListener("visibilitychange", this._onVisibility);
+    this._schedule();
+  }
+
+  disconnectedCallback() {
+    document.removeEventListener("visibilitychange", this._onVisibility);
+    this._intersection?.disconnect();
+    this._resize?.disconnect();
+    clearTimeout(this._timer);
+    this._visible = false;
+  }
+
+  getCardSize() { return 5; }
+
+  _span() { return (Number(this._config.hours_to_show) > 0 ? Number(this._config.hours_to_show) : 24) * goSungrowHour; }
+  _now() { return Date.now(); }
+  _width() { return Math.max(200, (this.shadowRoot?.querySelector?.("ha-card")?.clientWidth || this.clientWidth || 480) - 32); }
+
+  // Fetch when due and only while the card can be seen.
+  _schedule() {
+    clearTimeout(this._timer);
+    if (!this.isConnected || !this._visible || document.visibilityState === "hidden" || !this._hass?.callWS || this._request) return;
+    const wait = this._fetchedAt + Math.max(10, Number(this._config.refresh_interval) || 60) * 1000 - this._now();
+    if (wait > 0) this._timer = setTimeout(() => this._schedule(), wait);
+    else this._fetch();
+  }
+
+  async _fetch() {
+    const now = this._now();
+    const request = this._request = {};
+    this._fetchedAt = now;
+    let history = null;
+    try {
+      history = await this._hass.callWS({
+        type: "history/history_during_period",
+        start_time: new Date(now - this._span()).toISOString(),
+        end_time: new Date(now).toISOString(),
+        entity_ids: [...new Set(this._series.map(({ entity }) => entity))],
+        minimal_response: true,
+        no_attributes: true,
+      });
+    } catch { /* The card shows a notice and keeps the values it already has. */ }
+    if (this._request !== request) return;
+    this._request = null;
+    this._failed = !history;
+    if (history) this._history = history;
+    this._render();
+    this._schedule();
+  }
+
+  // One unit per chart: kW for power, kWh for energy, otherwise the unit itself.
+  _unit(entity) {
+    const unit = this._hass?.states?.[entity]?.attributes?.unit_of_measurement;
+    if (["W", "kW", "MW"].includes(unit)) return { name: "kW", factor: { W: 0.001, kW: 1, MW: 1000 }[unit] };
+    if (["Wh", "kWh", "MWh"].includes(unit)) return { name: "kWh", factor: { Wh: 0.001, kWh: 1, MWh: 1000 }[unit] };
+    return unit ? { name: unit, factor: 1 } : null;
+  }
+
+  // Points in time order, a NaN value marks a gap.
+  _points(entity, factor, start, end) {
+    const rows = (this._history?.[entity] || []).map((row) => ({ at: (row.lu ?? row.lc) * 1000, value: goSungrowFiniteNumber(row.s) * factor }));
+    const state = this._hass?.states?.[entity];
+    const changed = Date.parse(state?.last_updated || state?.last_changed);
+    if (state && (!rows.length || changed > rows[rows.length - 1].at)) rows.push({ at: changed || end, value: goSungrowFiniteNumber(state.state) * factor });
+    return rows.filter(({ at }) => at <= end).map(({ at, value }) => ({ at: Math.max(at, start), value }));
+  }
+
+  _valueAt(points, at) {
+    let value = NaN;
+    for (const point of points) {
+      if (point.at > at) break;
+      value = point.value;
+    }
+    return value;
+  }
+
+  // Runs of drawable corners; every value holds until shortly before the next.
+  _runs(points, end) {
+    const runs = [];
+    let run = null;
+    points.forEach(({ at, value }, index) => {
+      if (!Number.isFinite(value)) { run = null; return; }
+      if (!run) runs.push(run = []);
+      run.push([at, value]);
+      const next = points[index + 1];
+      const until = !next ? end : Number.isFinite(next.value) ? next.at - goSungrowHold : next.at;
+      if (until > at) run.push([until, value]);
+    });
+    return runs;
+  }
+
+  _format(value, unit) {
+    if (!Number.isFinite(value)) return "–";
+    if (unit === "kW") return goSungrowPower(value, unit, this._locale());
+    if (unit === "kWh") return this._energy(value);
+    return `${this._number(value, unit === "%" ? 0 : 2)} ${unit}`;
+  }
+
+  _axis(series, unit) {
+    if (unit === "%") return { low: 0, high: 100, step: 25 };
+    const values = series.flatMap(({ runs }) => runs.flat().map(([, value]) => value));
+    const low = Math.min(0, ...values), high = Math.max(0, ...values);
+    const rough = ((high - low) || 1) / 4;
+    const power = 10 ** Math.floor(Math.log10(rough));
+    const step = [1, 2, 5, 10].find((factor) => factor * power >= rough) * power;
+    return { low: Math.floor(low / step + 1e-9) * step, high: Math.max(step, Math.ceil(high / step - 1e-9) * step), step };
+  }
+
+  _select(event) {
+    const chart = event.target.closest?.(".chart");
+    if (!chart || !this._plot) return this._clear();
+    const { left, width, start, end } = this._plot;
+    const x = event.clientX - chart.getBoundingClientRect().left;
+    this._setCursor(start + (x - left) / width * (end - start));
+  }
+
+  _step(event) {
+    if (!event.target.closest?.(".chart") || !this._plot) return;
+    const { start, end } = this._plot;
+    const targets = { ArrowLeft: (this._cursor ?? end) - goSungrowHour / 4, ArrowRight: (this._cursor ?? end) + goSungrowHour / 4, Home: start, End: end };
+    if (event.key === "Escape") this._clear();
+    if (!(event.key in targets)) return;
+    event.preventDefault();
+    this._setCursor(targets[event.key]);
+  }
+
+  _setCursor(at) {
+    this._cursor = Math.max(this._plot.start, Math.min(this._plot.end, at));
+    this._render();
+  }
+
+  _clear() {
+    if (this._cursor === undefined) return;
+    this._cursor = undefined;
+    this._render();
+  }
+
+  _time(at, now) {
+    const options = { hour: "2-digit", minute: "2-digit" };
+    if (new Date(at).toDateString() !== new Date(now).toDateString()) options.weekday = "short";
+    return new Intl.DateTimeFormat(this._locale(), options).format(at);
+  }
+
+  _render() {
+    if (!this.shadowRoot || !this._hass) return;
+    this._renderedWidth = this._width();
+    // Whole minutes keep the drawing unchanged between unrelated updates.
+    const end = Math.ceil(this._now() / 60000) * 60000, start = end - this._span();
+    const units = this._series.map(({ entity }) => this._unit(entity));
+    const unit = units.find(Boolean)?.name || "";
+    const series = this._series.map((entry, index) => {
+      const points = units[index]?.name === unit ? this._points(entry.entity, units[index].factor, start, end) : [];
+      return { ...entry, points, runs: this._history ? this._runs(points, end) : [] };
+    });
+    const cursor = this._cursor === undefined ? undefined : Math.max(start, this._cursor);
+    const at = cursor ?? end;
+    const title = (entry) => entry.name || this._hass.states[entry.entity]?.attributes?.friendly_name || entry.entity;
+    const legend = series.map((entry) => {
+      const value = this._valueAt(entry.points, at);
+      const color = value < 0 && entry.negative_color || entry.color;
+      return `<button type="button" data-entity="${this._escape(entry.entity)}"><i class="${entry.dotted ? "dotted" : ""}" style="border-color:${this._escape(color)}"></i><span>${this._escape(title(entry))}</span><span class="value">${this._escape(this._format(value, unit))}</span></button>`;
+    }).join("");
+    const label = cursor === undefined ? this._label("period", "Last 24 hours") : this._time(cursor, end);
+    this._paint(`
+      ${this._failed ? `<div class="note" role="status">${this._escape(this._label("unavailable", "History unavailable"))}</div>` : ""}
+      <div class="top"><span>${this._escape(unit ? `${unit}, ${label}` : label)}</span></div>
+      ${this._chart(series, unit, start, end, cursor, series.map(title).join(", "))}
+      <div class="legend">${legend}</div>`);
+  }
+
+  _chart(series, unit, start, end, cursor, names) {
+    const width = this._renderedWidth, height = 220, top = 10, bottom = height - 24;
+    const { low, high, step } = this._axis(series, unit);
+    const digits = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
+    const ticks = Array.from({ length: Math.round((high - low) / step) + 1 }, (_, index) => low + index * step);
+    const texts = ticks.map((tick) => this._number(Math.abs(tick) < step / 2 ? 0 : tick, digits));
+    const left = Math.max(...texts.map((text) => text.length)) * 7.4 + 10, right = width - 8;
+    this._plot = { left, width: right - left, start, end };
+    const x = (at) => (left + (at - start) / (end - start) * (right - left)).toFixed(1);
+    const y = (value) => (bottom - (value - low) / (high - low) * (bottom - top)).toFixed(1);
+    const zero = y(0);
+
+    const grid = ticks.map((tick, index) => `<path class="${low < 0 && Math.abs(tick) < step / 2 ? "mark" : "grid"}" d="M${left} ${y(tick)}H${right}"></path><text x="${left - 8}" y="${Number(y(tick)) + 4}" text-anchor="end">${this._escape(texts[index])}</text>`);
+    const midnight = new Date(end).setHours(0, 0, 0, 0);
+    if (this._config.day_marker && midnight > start) grid.push(`<path class="mark" data-day d="M${x(midnight)} ${top}V${bottom}"></path>`);
+    const every = Math.max(1, Math.ceil((end - start) / goSungrowHour / 4));
+    const tick = new Date(start);
+    tick.setMinutes(0, 0, 0);
+    for (; tick.getTime() <= end; tick.setHours(tick.getHours() + 1)) {
+      const position = Number(x(tick.getTime()));
+      if (tick.getHours() % every || position < left + 18 || position > right - 18) continue;
+      grid.push(`<text x="${position}" y="${height - 5}" text-anchor="middle">${this._escape(new Intl.DateTimeFormat(this._locale(), { hour: "2-digit", minute: "2-digit" }).format(tick))}</text>`);
+    }
+
+    const areas = [], lines = [], dots = [];
+    for (const entry of series) {
+      const paths = entry.runs.map((run) => run.map(([at, value], index) => `${index ? "L" : "M"}${x(at)} ${y(value)}`).join(""));
+      const color = this._escape(entry.color);
+      if (entry.fill) entry.runs.forEach((run, index) => areas.push(`<path class="area" style="fill:${color}" d="${paths[index]}L${x(run[run.length - 1][0])} ${zero}L${x(run[0][0])} ${zero}Z"></path>`));
+      const draw = (stroke, clip = "") => `<path class="line${entry.dotted ? " dotted" : ""}" style="stroke:${this._escape(stroke)}" d="${paths.join("")}"${clip}></path>`;
+      if (paths.length) lines.unshift(entry.negative_color && low < 0 ? draw(entry.color, ` clip-path="url(#above)"`) + draw(entry.negative_color, ` clip-path="url(#below)"`) : draw(entry.color));
+      const value = this._valueAt(entry.points, cursor ?? end);
+      if (paths.length && Number.isFinite(value)) dots.push(`<circle class="dot" style="fill:${this._escape(value < 0 && entry.negative_color || entry.color)}" cx="${x(cursor ?? end)}" cy="${y(value)}" r="4"></circle>`);
+    }
+    return `
+      <svg class="chart" viewBox="0 0 ${width} ${height}" tabindex="0" role="img" aria-label="${this._escape(`${names}, ${this._label("period", "Last 24 hours")}`)}">
+        <defs><clipPath id="above"><rect width="${width}" height="${zero}"></rect></clipPath><clipPath id="below"><rect y="${zero}" width="${width}" height="${height}"></rect></clipPath></defs>
+        ${grid.join("")}${areas.join("")}${lines.join("")}
+        ${cursor === undefined ? "" : `<path class="cursor" d="M${x(cursor)} ${top}V${bottom}"></path>`}
+        ${dots.join("")}
+      </svg>`;
+  }
+}
+
 class GoSungrowEnergySummaryCard extends HTMLElement {
   static getStubConfig() {
     return {
@@ -916,6 +1374,21 @@ class GoSungrowEnergySummaryCard extends HTMLElement {
     this._period = "day";
     this._statsCache = {};
     this._pendingKey = "";
+  }
+
+  connectedCallback() {
+    if (typeof ResizeObserver === "undefined") return;
+    this._resize = new ResizeObserver(() => { if (this._chartWidth !== this._width()) this._render(); });
+    this._resize.observe(this);
+  }
+
+  disconnectedCallback() {
+    this._resize?.disconnect();
+  }
+
+  // The chart uses real pixels, so its text keeps its size at every width.
+  _width() {
+    return Math.max(240, Math.round(this.getBoundingClientRect?.().width || 720) - 56);
   }
 
   setConfig(config) {
@@ -1003,6 +1476,7 @@ class GoSungrowEnergySummaryCard extends HTMLElement {
         }
 
         .periods {
+          box-sizing: border-box;
           display: inline-grid;
           grid-template-columns: repeat(3, minmax(54px, 1fr));
           flex: 0 0 auto;
@@ -1100,14 +1574,12 @@ class GoSungrowEnergySummaryCard extends HTMLElement {
           display: block;
           width: 100%;
           height: auto;
-          min-height: 210px;
         }
 
         .axis,
         .chart-empty {
           fill: var(--secondary-text-color);
-          font-size: 11px;
-          font-weight: 600;
+          font-size: 13px;
         }
 
         .gridline {
@@ -1220,10 +1692,6 @@ class GoSungrowEnergySummaryCard extends HTMLElement {
           .metrics {
             grid-template-columns: repeat(2, minmax(0, 1fr));
           }
-
-          .chart {
-            min-height: 190px;
-          }
         }
       </style>
       <ha-card>
@@ -1284,7 +1752,7 @@ class GoSungrowEnergySummaryCard extends HTMLElement {
   }
 
   _renderChart(chart) {
-    const width = 720;
+    const width = this._chartWidth = this._width();
     const height = 230;
     const margin = { top: 16, right: 12, bottom: 34, left: 44 };
     const plotWidth = width - margin.left - margin.right;
@@ -1293,7 +1761,7 @@ class GoSungrowEnergySummaryCard extends HTMLElement {
     if (!chart || chart.series.length === 0 || chart.buckets.length === 0) {
       return `
         <div class="chart-wrap">
-          <svg class="chart" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none">
+          <svg class="chart" viewBox="0 0 ${width} ${height}">
             <text class="chart-empty" x="${width / 2}" y="${height / 2}" text-anchor="middle">${this._escape(this._label("no_statistics", "No statistics yet"))}</text>
           </svg>
         </div>
@@ -1337,8 +1805,10 @@ class GoSungrowEnergySummaryCard extends HTMLElement {
       })
       .join("");
 
+    const every = Math.ceil(46 / groupWidth);
     const labels = chart.buckets
       .map((bucket, index) => {
+        if ((chart.buckets.length - 1 - index) % every) return "";
         const x = margin.left + index * groupWidth + groupWidth / 2;
         return `<text class="axis" x="${x.toFixed(1)}" y="${height - 10}" text-anchor="middle">${this._escape(bucket.label)}</text>`;
       })
@@ -1355,7 +1825,7 @@ class GoSungrowEnergySummaryCard extends HTMLElement {
 
     return `
       <div class="chart-wrap">
-        <svg class="chart" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none">
+        <svg class="chart" viewBox="0 0 ${width} ${height}">
           ${grid}
           ${bars}
           ${labels}
@@ -1465,12 +1935,12 @@ class GoSungrowEnergySummaryCard extends HTMLElement {
 
   _metricDefinitions() {
     return [
-      { key: "production", label: this._label("name_production", "Production"), color: "#f59e0b" },
-      { key: "consumption", label: this._label("name_consumption", "Consumption"), color: "#38bdf8" },
-      { key: "to_grid", label: this._label("name_to_grid", "To Grid"), color: "#8b5cf6" },
-      { key: "from_grid", label: this._label("name_from_grid", "From Grid"), color: "#cbd5e1" },
-      { key: "to_battery", label: this._label("name_to_battery", "To Battery"), color: "#ec4899" },
-      { key: "from_battery", label: this._label("name_from_battery", "From Battery"), color: "#14b8a6" },
+      { key: "production", label: this._label("name_production", "Production"), color: goSungrowColors.solar },
+      { key: "consumption", label: this._label("name_consumption", "Consumption"), color: goSungrowColors.home },
+      { key: "to_grid", label: this._label("name_to_grid", "To Grid"), color: goSungrowColors.gridExport },
+      { key: "from_grid", label: this._label("name_from_grid", "From Grid"), color: goSungrowColors.gridImport },
+      { key: "to_battery", label: this._label("name_to_battery", "To Battery"), color: goSungrowColors.battery },
+      { key: "from_battery", label: this._label("name_from_battery", "From Battery"), color: goSungrowColors.discharge },
     ].filter((metric) => this._entity(metric.key) || this._config?.source_policy?.metrics?.[goSungrowSummaryMetrics[metric.key]]);
   }
 
@@ -1936,6 +2406,9 @@ class GoSungrowEnergySummaryCard extends HTMLElement {
   }
 }
 
+// The history chart card is projected like a native history graph.
+const goSungrowNativeTypes = ["tile", "entities", "history-graph", "custom:gosungrow-history-chart-card-v1"];
+
 class GoSungrowSourceMappingCard extends HTMLElement {
   static getStubConfig() {
     return { type: "custom:gosungrow-source-mapping-card-v1", schema_version: 1, mapping_id: "preview" };
@@ -2368,7 +2841,7 @@ class GoSungrowSourceMappingCard extends HTMLElement {
     const fail = () => { throw new Error(this._label("source_stale", "Dashboard changed; reload and try again.")); };
     const template = source?.native_template;
     const owned = source?.native_bindings;
-    if (!source?.mapping_id || !template || !owned || !["tile", "entities", "history-graph"].includes(template.type) || Array.isArray(owned)) fail();
+    if (!source?.mapping_id || !template || !owned || !goSungrowNativeTypes.includes(template.type) || Array.isArray(owned)) fail();
     const safe = (value) => !value || typeof value !== "object" || Object.entries(value).every(([key, child]) => !["source_policy", "gosungrow_source_mapping", "native_template", "native_bindings", "state", "attributes", "access_token", "password", "credentials", "raw_payload"].includes(key.toLowerCase()) && safe(child));
     if (!safe(template)) fail();
     const rendered = this._clone(template);
@@ -2442,10 +2915,14 @@ class GoSungrowSourceMappingCard extends HTMLElement {
         const projection = this._projectNative(source);
         if (!this._sameValue(projection.card, card)) throw new Error(this._label("source_stale", "Dashboard changed; reload and try again."));
         ownership.set(path, projection.bindings);
-      } else if (card.type === "vertical-stack" || ["tile", "history-graph", "entities"].includes(card.type) && Object.values(source.metrics || {}).some((policy) => policy.display_decision !== "normal")) {
+      } else if (card.type === "vertical-stack" || goSungrowNativeTypes.includes(card.type) && Object.values(source.metrics || {}).some((policy) => policy.display_decision !== "normal")) {
         throw new Error(this._label("source_stale", "Dashboard changed; reload and try again."));
       } else {
-        const metrics = card.type === "custom:gosungrow-energy-flow-card-v2" ? goSungrowFlowMetrics : card.type === "custom:gosungrow-energy-summary-card-v1" ? goSungrowSummaryMetrics : {};
+        const metrics = {
+          "custom:gosungrow-energy-flow-card-v2": goSungrowFlowMetrics,
+          "custom:gosungrow-energy-today-card-v1": goSungrowTodayMetrics,
+          "custom:gosungrow-energy-summary-card-v1": goSungrowSummaryMetrics,
+        }[card.type] || {};
         const owned = {};
         for (const key of Object.keys(source.metrics || {})) {
           owned[key] = [`/source_policy/metrics/${key}/entity_id`, ...Object.entries(metrics).filter(([, metric]) => metric === key).map(([field]) => `/entities/${field}`)];
@@ -2509,6 +2986,8 @@ class GoSungrowSourceMappingCard extends HTMLElement {
 
 const goSungrowElements = [
   ["gosungrow-energy-flow-card-v2", GoSungrowEnergyFlowCard],
+  ["gosungrow-energy-today-card-v1", GoSungrowEnergyTodayCard],
+  ["gosungrow-history-chart-card-v1", GoSungrowHistoryChartCard],
   ["gosungrow-energy-summary-card-v1", GoSungrowEnergySummaryCard],
   ["gosungrow-source-mapping-card-v1", GoSungrowSourceMappingCard],
 ];
@@ -2521,6 +3000,14 @@ const goSungrowCardMetadata = [{
   type: "gosungrow-energy-flow-card-v2",
   name: "GoSungrow Energy Flow Card v2",
   description: "Custom Sungrow energy flow card with Energy dashboard-inspired layout.",
+}, {
+  type: "gosungrow-energy-today-card-v1",
+  name: "GoSungrow Energy Today Card",
+  description: "Where today's solar energy went and where today's consumption came from.",
+}, {
+  type: "gosungrow-history-chart-card-v1",
+  name: "GoSungrow History Chart Card",
+  description: "History chart in the GoSungrow dashboard colors with values at any time.",
 }, {
   type: "gosungrow-source-mapping-card-v1",
   name: "GoSungrow Data Sources",

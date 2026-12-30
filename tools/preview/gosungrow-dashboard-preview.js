@@ -9,6 +9,7 @@ const ENTITY_IDS = {
   pvToGridPower: "sensor.preview_pv_to_grid_power",
   batteryToLoadPower: "sensor.preview_battery_to_load_power",
   gridToLoadPower: "sensor.preview_grid_to_load_power",
+  gridToBatteryPower: "sensor.preview_grid_to_battery_power",
   dailyPvYield: "sensor.preview_daily_pv_yield",
   dailyPvToLoad: "sensor.preview_daily_pv_to_load",
   dailyPvToBattery: "sensor.preview_daily_pv_to_battery",
@@ -257,17 +258,18 @@ function renderView(state, scenario) {
         </div>
         <div class="section-card">
           <div class="section-heading">Today</div>
-          <div class="today-grid">${renderTiles(scenario.daily, scenario.flows.batterySoc)}</div>
+          <div id="today-mount"></div>
         </div>
       </div>
       <div class="charts-grid">
-        ${renderChartCard("Power Balance", "kW", scenario.charts.powerBalance)}
-        ${renderChartCard("Battery", "%", scenario.charts.battery)}
-        ${renderChartCard("Daily Energy", "kWh", scenario.charts.dailyEnergy)}
+        ${["Power Balance", "Battery", "Daily Energy"].map((title) => `<div class="section-card"><div class="section-heading">${title}</div></div>`).join("")}
       </div>
     `;
     root.appendChild(overview);
     mountFlowCard(root.querySelector("#flow-mount"), scenario);
+    mountTodayCard(root.querySelector("#today-mount"), scenario);
+    const { powerBalance, battery, dailyEnergy } = scenario.charts;
+    root.querySelectorAll(".charts-grid .section-card").forEach((section, index) => mountHistoryCard(section, [powerBalance, battery, dailyEnergy][index], ["kW", "%", "kWh"][index]));
     return root;
   }
 
@@ -456,9 +458,46 @@ function mountFlowCard(container, scenario) {
       pv_to_grid_power: ENTITY_IDS.pvToGridPower,
       battery_to_load_power: ENTITY_IDS.batteryToLoadPower,
       grid_to_load_power: ENTITY_IDS.gridToLoadPower,
+      grid_to_battery_power: ENTITY_IDS.gridToBatteryPower,
     },
   });
   card.hass = buildHass(scenario);
+  container.appendChild(card);
+}
+
+function mountTodayCard(container, scenario) {
+  const card = document.createElement("gosungrow-energy-today-card-v1");
+  card.setConfig({
+    entities: {
+      production: ENTITY_IDS.dailyPvYield,
+      pv_to_home: ENTITY_IDS.dailyPvToLoad,
+      pv_to_battery: ENTITY_IDS.dailyPvToBattery,
+      feed_in: ENTITY_IDS.dailyFeedIn,
+      consumption: ENTITY_IDS.dailyConsumption,
+      battery_discharge: ENTITY_IDS.dailyBatteryDischarge,
+      grid_import: ENTITY_IDS.dailyGridImport,
+      battery_soc: ENTITY_IDS.batterySoc,
+    },
+  });
+  card.hass = buildHass(scenario);
+  container.appendChild(card);
+}
+
+function mountHistoryCard(container, seriesList, unit) {
+  const now = Date.now();
+  const rows = (values) => values.map((value, index) => ({ s: String(value), lu: now / 1000 - (values.length - 1 - index) * 3600 }));
+  const entities = seriesList.map(({ name, color }, index) => ({
+    entity: `sensor.preview_series_${index}`, name, color, fill: index === 0,
+    ...(name === "Grid" ? { negative_color: SERIES_COLORS["PV To Grid"] } : {}),
+    ...(name === "PV To Load" ? { dotted: true } : {}),
+  }));
+  const card = document.createElement("gosungrow-history-chart-card-v1");
+  card.setConfig({ hours_to_show: 24, day_marker: unit === "kWh", entities });
+  card.hass = {
+    locale: { language: "en-US" },
+    states: Object.fromEntries(entities.map(({ entity }, index) => [entity, { ...stateObj(seriesList[index].values[seriesList[index].values.length - 1], unit), last_updated: new Date(now).toISOString() }])),
+    callWS: async () => Object.fromEntries(entities.map(({ entity }, index) => [entity, rows(seriesList[index].values)])),
+  };
   container.appendChild(card);
 }
 
@@ -759,8 +798,9 @@ function roundBox(box) {
 function buildHass(scenario) {
   const solar = scenario.flows.pvToLoad + scenario.flows.pvToBattery + scenario.flows.pvToGrid;
   const home = scenario.flows.pvToLoad + scenario.flows.gridToLoad + scenario.flows.batteryToLoad;
-  const grid = scenario.flows.gridToLoad - scenario.flows.pvToGrid;
-  const battery = scenario.flows.batteryToLoad - scenario.flows.pvToBattery;
+  const gridToBattery = scenario.flows.gridToBattery || 0;
+  const grid = scenario.flows.gridToLoad + gridToBattery - scenario.flows.pvToGrid;
+  const battery = scenario.flows.batteryToLoad - scenario.flows.pvToBattery - gridToBattery;
   const aggregates = aggregateValues(scenario);
 
   return {
@@ -781,6 +821,7 @@ function buildHass(scenario) {
       [ENTITY_IDS.pvToBatteryPower]: stateObj(scenario.flows.pvToBattery, "kW"),
       [ENTITY_IDS.pvToGridPower]: stateObj(scenario.flows.pvToGrid, "kW"),
       [ENTITY_IDS.batteryToLoadPower]: stateObj(scenario.flows.batteryToLoad, "kW"),
+      [ENTITY_IDS.gridToBatteryPower]: stateObj(gridToBattery, "kW"),
       [ENTITY_IDS.gridToLoadPower]: stateObj(scenario.flows.gridToLoad, "kW"),
       [ENTITY_IDS.dailyPvYield]: stateObj(scenario.daily.pvYield, "kWh"),
       [ENTITY_IDS.dailyPvToLoad]: stateObj(scenario.daily.pvToLoad, "kWh"),
@@ -885,26 +926,6 @@ function bucketValue(metric, date, index, period, aggregates) {
     from_battery: 0.72,
   }[metric] || 1;
   return Math.max(0, base * seasonal * flowBias);
-}
-
-function renderTiles(daily, batterySoc) {
-  const tiles = [
-    { label: "PV Yield", value: `${formatFixed(daily.pvYield)} kWh` },
-    { label: "PV To Load", value: `${formatFixed(daily.pvToLoad)} kWh` },
-    { label: "PV To Battery", value: `${formatFixed(daily.pvToBattery)} kWh` },
-    { label: "Feed-in", value: `${formatFixed(daily.feedIn)} kWh` },
-    { label: "Grid Import", value: `${formatFixed(daily.gridImport)} kWh` },
-    { label: "Battery SOC", value: `${Math.round(batterySoc)} %` },
-  ];
-
-  return tiles
-    .map((tile) => `
-      <div class="tile-card">
-        <div class="tile-label">${escapeHtml(tile.label)}</div>
-        <div class="tile-value">${escapeHtml(tile.value)}</div>
-      </div>
-    `)
-    .join("");
 }
 
 function renderChartCard(title, unit, seriesList) {

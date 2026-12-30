@@ -79,7 +79,7 @@ var defaultDashboardLocaleBundle = dashboardLocaleBundle{
 		"source_group_summary":          "Energy summary",
 		"source_metric_pv_power":        "Solar power", "source_metric_load_power": "Home consumption power", "source_metric_grid_power": "Grid power", "source_metric_battery_power": "Battery power",
 		"source_metric_p13141": "Battery state of charge", "source_metric_pv_to_load_power": "Solar to home power", "source_metric_pv_to_battery_power": "Solar to battery power",
-		"source_metric_pv_to_grid_power": "Solar to grid power", "source_metric_grid_to_load_power": "Grid to home power", "source_metric_battery_to_load_power": "Battery to home power",
+		"source_metric_pv_to_grid_power": "Solar to grid power", "source_metric_grid_to_load_power": "Grid to home power", "source_metric_grid_to_battery_power": "Grid to battery power", "source_metric_battery_to_load_power": "Battery to home power",
 		"source_metric_p13112": "Solar production today", "source_metric_p13116": "Direct solar consumption", "source_metric_p13174": "Solar energy to battery",
 		"source_metric_p13173": "Grid export today", "source_metric_p13147": "Grid import today", "source_metric_p13199": "Home consumption today", "source_metric_p13029": "Battery discharge today",
 		"heading_live_flow":        "Live Flow",
@@ -106,10 +106,18 @@ var defaultDashboardLocaleBundle = dashboardLocaleBundle{
 		"name_to_battery":          "To Battery",
 		"name_from_battery":        "From Battery",
 		"name_grid_to_load":        "Grid To Load",
+		"name_grid_to_battery":     "Grid To Battery",
 		"name_grid_net":            "Grid Net",
+		"today_pv_to_home":         "Direct To Home",
+		"today_pv_to_battery":      "Into Battery",
+		"today_from_solar":         "Direct From Solar",
+		"today_from_battery":       "Out Of Battery",
+		"today_battery_level":      "Battery Level",
+		"today_not_assigned":       "Not assigned",
+		"chart_period":             "Last 24 hours",
+		"chart_unavailable":        "History unavailable",
 		"name_battery_soc":         "Battery SOC",
 		"name_battery_power":       "Battery Power",
-		"name_charge":              "Charge",
 		"name_discharge":           "Discharge",
 		"period_day":               "Day",
 		"period_month":             "Month",
@@ -263,7 +271,12 @@ func injectFlowCardLabels(value any, labels map[string]string) any {
 			ret[key] = injectFlowCardLabels(entry, labels)
 		}
 		if cardType, ok := ret["type"].(string); ok && cardType == "custom:gosungrow-energy-flow-card-v2" {
-			ret["labels"] = copyStringMap(labels)
+			// Later generation steps extend card labels as generic JSON objects.
+			cardLabels := make(map[string]any, len(labels))
+			for key, label := range labels {
+				cardLabels[key] = label
+			}
+			ret["labels"] = cardLabels
 		}
 		return ret
 	case []any:
@@ -275,14 +288,6 @@ func injectFlowCardLabels(value any, labels map[string]string) any {
 	default:
 		return value
 	}
-}
-
-func copyStringMap(values map[string]string) map[string]string {
-	ret := make(map[string]string, len(values))
-	for key, value := range values {
-		ret[key] = value
-	}
-	return ret
 }
 
 func sortedStringKeys(values map[string]string) []string {

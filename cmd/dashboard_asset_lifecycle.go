@@ -485,8 +485,24 @@ func convertDashboardCardsToNative(value any, locale dashboardLocaleBundle) (any
 		}
 		return ret, nil
 	case map[string]any:
+		if source, ok := typed["source_policy"].(map[string]any); ok {
+			template, _ := source["native_template"].(map[string]any)
+			if stringValue(template["type"]) == dashboardHistoryChartCardType {
+				native := make(map[string]any, len(source))
+				for key, entry := range source {
+					native[key] = entry
+				}
+				native["native_template"] = nativeDashboardHistoryGraph(template)
+				rendered, _, err := renderDashboardNativeProjection(native)
+				return rendered, err
+			}
+		}
 		cardType := stringValue(typed["type"])
 		switch cardType {
+		case dashboardHistoryChartCardType:
+			return nativeDashboardHistoryGraph(typed), nil
+		case dashboardTodayCardType:
+			return nativeDashboardEntitiesCard(typed, dashboardNativeTodayEntityOrder, localeText(locale, "heading_today", "Today"), locale)
 		case dashboardEnergyFlowCardType:
 			return nativeDashboardEntitiesCard(typed, dashboardNativeFlowEntityOrder, localeText(locale, "heading_live_flow", "Live Flow"), locale)
 		case "custom:gosungrow-energy-summary-card-v1":
@@ -541,7 +557,7 @@ func convertDashboardCardsToNative(value any, locale dashboardLocaleBundle) (any
 
 var dashboardNativeFlowEntityOrder = []string{
 	"solar_power", "load_power", "grid_power", "battery_power", "pv_to_load_power",
-	"pv_to_battery_power", "pv_to_grid_power", "grid_to_load_power", "battery_to_load_power", "battery_soc",
+	"pv_to_battery_power", "pv_to_grid_power", "grid_to_load_power", "grid_to_battery_power", "battery_to_load_power", "battery_soc",
 }
 
 var dashboardNativeSummaryEntityOrder = []string{
@@ -552,9 +568,48 @@ var dashboardNativeEntityLabels = map[string]string{
 	"solar_power": "source_metric_pv_power", "load_power": "source_metric_load_power", "grid_power": "source_metric_grid_power",
 	"battery_power": "source_metric_battery_power", "pv_to_load_power": "source_metric_pv_to_load_power",
 	"pv_to_battery_power": "source_metric_pv_to_battery_power", "pv_to_grid_power": "source_metric_pv_to_grid_power",
-	"grid_to_load_power": "source_metric_grid_to_load_power", "battery_to_load_power": "source_metric_battery_to_load_power",
+	"grid_to_load_power": "source_metric_grid_to_load_power", "grid_to_battery_power": "source_metric_grid_to_battery_power", "battery_to_load_power": "source_metric_battery_to_load_power",
 	"battery_soc": "source_metric_p13141", "production": "name_production", "consumption": "name_consumption",
 	"to_grid": "name_to_grid", "from_grid": "name_from_grid", "to_battery": "name_to_battery", "from_battery": "name_from_battery",
+	"pv_to_home": "today_pv_to_home", "pv_to_battery": "today_pv_to_battery", "feed_in": "name_feed_in",
+	"battery_discharge": "today_from_battery", "grid_import": "name_grid_import",
+}
+
+var dashboardNativeTodayEntityOrder = []string{
+	"production", "pv_to_home", "pv_to_battery", "feed_in", "consumption", "battery_discharge", "grid_import", "battery_soc",
+}
+
+var dashboardTodayEntityMetrics = map[string]string{
+	"production": "p13112", "pv_to_home": "p13116", "pv_to_battery": "p13174", "feed_in": "p13173",
+	"consumption": "p13199", "battery_discharge": "p13029", "grid_import": "p13147", "battery_soc": "p13141",
+}
+
+// nativeDashboardHistoryGraph keeps the options a native history graph knows.
+func nativeDashboardHistoryGraph(card map[string]any) map[string]any {
+	ret := map[string]any{"type": "history-graph"}
+	for key, value := range card {
+		if key != "type" && key != "labels" && key != "day_marker" {
+			ret[key] = value
+		}
+	}
+	entities, _ := card["entities"].([]any)
+	rows := make([]any, 0, len(entities))
+	for _, entry := range entities {
+		row, ok := entry.(map[string]any)
+		if !ok {
+			rows = append(rows, entry)
+			continue
+		}
+		native := make(map[string]any)
+		for _, key := range []string{"entity", "name", "color"} {
+			if value, ok := row[key]; ok {
+				native[key] = value
+			}
+		}
+		rows = append(rows, native)
+	}
+	ret["entities"] = rows
+	return ret
 }
 
 func nativeDashboardEntitiesCard(card map[string]any, order []string, title string, locale dashboardLocaleBundle) (map[string]any, error) {
@@ -577,7 +632,11 @@ func nativeDashboardEntitiesCard(card map[string]any, order []string, title stri
 		}
 		fallback := strings.ReplaceAll(key, "_", " ")
 		metric := dashboardFlowEntityMetrics[key]
-		if stringValue(card["type"]) != dashboardEnergyFlowCardType {
+		switch stringValue(card["type"]) {
+		case dashboardEnergyFlowCardType:
+		case dashboardTodayCardType:
+			metric = dashboardTodayEntityMetrics[key]
+		default:
 			metric = summaryMetrics[key]
 		}
 		if _, ok := metrics[metric]; ok {

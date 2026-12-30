@@ -31,6 +31,7 @@ Scope: Identifiers, devices, measurements, periods, and energy meanings
 | `pv_to_battery_power` | current solar charging battery | power | PV → battery |
 | `pv_to_grid_power` | current solar export | power | PV → grid |
 | `grid_to_load_power` | current grid import serving load | power | grid → load |
+| `grid_to_battery_power` | current grid import charging battery | power | grid → battery |
 | `battery_to_load_power` | current battery discharge serving load | power | battery → load |
 | `p13141` | battery state of charge | percent | current |
 | `p13112` | solar production | energy | current day |

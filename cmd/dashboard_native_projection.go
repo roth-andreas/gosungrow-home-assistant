@@ -71,10 +71,11 @@ func normalizeDashboardNativeProjections(value any) error {
 	return nil
 }
 
-// Native templates are configuration, never hidden rendered cards. Relative
+// The history chart card shares the structure of a native history graph, so it
+// is projected the same way. Native templates are configuration, never hidden rendered cards. Relative
 // ownership survives removing a graph series; absolute bindings are rebuilt.
 func dashboardNativeCardType(kind string) bool {
-	return kind == "tile" || kind == "entities" || kind == "history-graph"
+	return kind == "tile" || kind == "entities" || kind == "history-graph" || kind == dashboardHistoryChartCardType
 }
 
 func dashboardNativeMetricLabel(template map[string]any, paths []any) string {

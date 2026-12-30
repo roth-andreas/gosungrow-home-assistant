@@ -81,7 +81,7 @@ Everything else is handled internally by the app:
 - the required app key
 - Home Assistant MQTT service wiring
 - the managed dashboard URL and title
-- dashboard language follows Home Assistant UI language when available (fallback: English)
+- dashboard language follows the language of the Home Assistant system (fallback: English)
 
 The app documentation is in `addon/gosungrow/DOCS.md`.
 
@@ -111,7 +111,9 @@ The `gosungrow_live_data` option defaults to true. Use a trusted MQTT broker wit
 
 ## Dashboard power display
 
-Live Flow uses two of three available columns alongside Today and fills the available width on smaller screens. GoSungrow displays individual power readings below 1 kW in whole watts in both standard and live mode. All five connections stay visible. A flow activates at the first displayed watt. Gray lines indicate zero or unavailable flow. The ring around the home shows which share comes from solar, battery and grid. Solar is yellow, battery green, grid import blue and feed-in violet, both in Live Flow and in the history charts. Chart colors need Home Assistant 2026.6 or later. Older versions keep their own chart colors. Home Assistant sensor units, native charts, history and energy totals stay unchanged.
+Live Flow uses two of three available columns alongside Today and fills the available width on smaller screens. GoSungrow displays individual power readings below 1 kW in whole watts in both standard and live mode. All six connections stay visible, including grid power that charges the battery. A flow activates at the first displayed watt. Gray lines indicate zero or unavailable flow. The ring around the home shows which share comes from solar, battery and grid. Solar is yellow, battery green, grid import blue and feed-in violet, both in Live Flow and in the history charts. Chart colors need Home Assistant 2026.6 or later. Older versions keep their own chart colors. Home Assistant sensor units, history and energy totals stay unchanged.
+
+Today shows where the solar yield went and where the consumption came from. A gray part marks energy that the source readings do not explain. Sungrow reports battery charging and inverter output only as totals. GoSungrow therefore counts solar first when it assigns them to routes.
 
 ## Battery power in Live Flow
 

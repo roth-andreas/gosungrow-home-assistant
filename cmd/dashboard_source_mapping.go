@@ -14,12 +14,14 @@ import (
 
 const (
 	dashboardEnergyFlowCardType     = "custom:gosungrow-energy-flow-card-v2"
+	dashboardTodayCardType          = "custom:gosungrow-energy-today-card-v1"
+	dashboardHistoryChartCardType   = "custom:gosungrow-history-chart-card-v1"
 	dashboardSourceMappingCardType  = "custom:gosungrow-source-mapping-card-v1"
 	dashboardSourceMappingSchema    = 1
 	dashboardSourceValidationSchema = 2
 	dashboardSourceRecommendedLimit = 5
 	dashboardSourceAdditionalLimit  = 15
-	dashboardSourceTargetLimit      = 340
+	dashboardSourceTargetLimit      = 360
 )
 
 type dashboardSourceMetricDefinition struct {
@@ -39,6 +41,7 @@ var dashboardSourceMetricDefinitions = []dashboardSourceMetricDefinition{
 	{Metric: "pv_to_battery_power", Group: "live_power", Icon: "mdi:battery-arrow-up", Label: "Solar to battery power"},
 	{Metric: "pv_to_grid_power", Group: "live_power", Icon: "mdi:transmission-tower-export", Label: "Solar to grid power"},
 	{Metric: "grid_to_load_power", Group: "live_power", Icon: "mdi:transmission-tower-import", Label: "Grid to home power"},
+	{Metric: "grid_to_battery_power", Group: "live_power", Icon: "mdi:battery-charging-high", Label: "Grid to battery power"},
 	{Metric: "battery_to_load_power", Group: "live_power", Icon: "mdi:battery-arrow-down", Label: "Battery to home power"},
 	{Metric: "p13112", Group: "today_energy", Icon: "mdi:white-balance-sunny", Label: "Solar production today"},
 	{Metric: "p13116", Group: "today_energy", Icon: "mdi:home-lightning-bolt-outline", Label: "Direct solar consumption"},
@@ -59,6 +62,7 @@ var dashboardFlowEntityMetrics = map[string]string{
 	"pv_to_battery_power":   "pv_to_battery_power",
 	"pv_to_grid_power":      "pv_to_grid_power",
 	"grid_to_load_power":    "grid_to_load_power",
+	"grid_to_battery_power": "grid_to_battery_power",
 	"battery_to_load_power": "battery_to_load_power",
 }
 

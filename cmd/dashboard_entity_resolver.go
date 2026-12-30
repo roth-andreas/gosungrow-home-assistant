@@ -917,6 +917,12 @@ func dashboardMetricProfileFor(metric string) dashboardMetricProfile {
 			TokenGroups: [][]string{{"grid", "import", "purchased"}, {"load", "home", "house", "consumption", "use"}, {"power"}},
 			Kind:        dashboardMetricKindPower,
 		}
+	case "grid_to_battery_power":
+		return dashboardMetricProfile{
+			Aliases:     []string{"grid_to_battery_power"},
+			TokenGroups: [][]string{{"grid", "import", "purchased"}, {"battery", "es"}, {"power"}},
+			Kind:        dashboardMetricKindPower,
+		}
 	case "p13112":
 		return dashboardMetricProfile{
 			Aliases:     []string{"p13112", "p83009", "yield_today", "today_yield", "daily_yield_by_inverter", "p1", "p83022", "p83022y", "pv_daily_energy", "daily_pv_yield", "daily_pv_energy", "pv_yield", "daily_yield_of_plant"},

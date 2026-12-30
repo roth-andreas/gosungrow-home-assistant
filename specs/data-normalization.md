@@ -39,18 +39,20 @@ All formulas use values in compatible normalized units.
 | `pv_power_active` | active/state form | source/instant |
 | `pv_to_grid_power` | copy `p13121` | source/instant |
 | `pv_to_grid_power_active` | active/state form | source/instant |
-| `pv_to_battery_power` | copy `p13126` | source/instant |
+| `pv_to_battery_power` | solar share of charging under `REQ-DATA-033` | source/instant |
 | `pv_to_battery_power_active` | active/state form | source/instant |
-| `pv_to_load_power` | `pv_power - pv_to_battery_power - pv_to_grid_power`, precision 3 | source/instant |
+| `pv_to_load_power` | solar remainder under `REQ-DATA-033`, precision 3 | source/instant |
 | `pv_to_load_power_active` | active/state form | source/instant |
-| `grid_to_load_power` | copy `p13149` | source/instant |
+| `grid_to_load_power` | import remainder under `REQ-DATA-033` | source/instant |
 | `grid_to_load_power_active` | active/state form | source/instant |
 | `grid_power` | `signed(export p13121, import p13149)` | source/instant |
 | `grid_power_active` | active/state form | source/instant |
-| `grid_to_battery_power_active` | explicit `0` placeholder derived from import metadata | source/instant |
+| `grid_to_battery_power` | grid share of charging under `REQ-DATA-033` | source/instant |
+| `grid_to_battery_power_active` | active/state form | source/instant |
 | `load_power` | copy `p13119` | source/instant |
 | `load_power_active` | active/state form | source/instant |
 
+- **REQ-DATA-033** — Attribute battery charging to its origin. With solar `P` (`p13003`), export `E` (`p13121`), charge `C` (`p13126`) and import `I` (`p13149`) all available: `pv_to_battery_power = min(C, max(0, P − E))`, `grid_to_battery_power = min(I, C − pv_to_battery_power)`, `pv_to_load_power = max(0, P − E − pv_to_battery_power)` and `grid_to_load_power = I − grid_to_battery_power`, each with precision 3. No route may be negative. Solar takes precedence for charging. This is a convention because the source reports only totals. Without all four inputs `pv_to_battery_power` copies `C`, `grid_to_load_power` copies `I`, `grid_to_battery_power` is absent and `pv_to_load_power` is `max(0, P − C − E)` when its three inputs exist. Keep entity identities. Never rewrite recorded history. The net values `grid_power` and `battery_power` always use the unsplit source points.
 - **REQ-DATA-014** — Define `signed(lower, upper)` as `-lower` when `lower > 0`, otherwise `upper`. The virtual power table MUST be implemented exactly when all listed inputs exist. Consequently legacy `battery_power` is negative while discharging and otherwise exposes positive charge, whereas `grid_power` is negative while exporting and otherwise exposes positive import. Each base flow that has an active variant MUST produce that variant through `REQ-DATA-013`.
 
 ## Virtual energy formulas
@@ -135,7 +137,7 @@ Announced p18038 and p18079 have no automatic live mapping. Use signed AC only u
 
 - **REQ-DATA-031** — Only complete inputs from one device and one live measurement may feed a temporary calculation. In common power units compute grid as import minus export and battery as discharge minus charge. Preserve legacy signs and all regular REQ-DATA-012–014 and REQ-DATA-021–026 results. For the temporary flow diagram require a single verified hybrid covering the plant and DC under REQ-DATA-032 and all seven points together. Compute home = signed AC p13011 + import p13149 − export p13121. Keep DC p13003 separate. Reject negative home, negative DC or directional inputs, simultaneous import/export or simultaneous charge/discharge. Zero is valid. Do not mix in REST, estimate losses or calibrate.
 
-  Use only the existing five routes. Assign grid to home when AC is nonnegative. With positive PV, no discharge and nonnegative AC assign export to PV and AC minus export to PV-to-home. With zero PV and discharge assign nonnegative AC minus export to battery-to-home. Assign charge to PV only with PV present, no import and nonnegative AC. Omit ambiguous routes, including mixed PV and battery supply to home. Inactive routes may be omitted. Never invent zero for unknowns or infer a destination from net power alone.
+  Use only the six directional routes of the flow diagram. With negative AC the inverter draws power: assign home to grid-to-home. When the battery charges, also assign the magnitude of AC to grid-to-battery and DC to PV-to-battery. With nonnegative AC assign import to grid-to-home and charge to PV-to-battery when PV is present. With PV and no discharge assign export to PV-to-grid and AC minus export to PV-to-home. With discharge assign export to PV-to-grid only when PV covers it. PV-to-home is then the smaller of PV and AC, less export and not below zero, and battery-to-home is the rest of AC minus export. Assigning PV before the battery is a convention for the shared inverter output. Omit routes without such an assignment, including AC output with neither PV nor discharge. Inactive routes may be omitted. Never invent zero for unknowns or infer a destination from net power alone.
 - **REQ-DATA-032** — Device DC production may represent the plant with a verified complete topology establishing the sole matching expected producer and a compatible DC basis, or the limited alternative below. For other plant totals require verified plant coverage. Do not aggregate incomplete or mixed snapshots. Keep standard sources where coverage is uncertain.
 
   For temporary display only, when the tree is unavailable due to REQ-MQTT-027, allow independent verification from the current verified discovery inventory and the successful unfiltered plant-wide queryDeviceList snapshot from the same synchronization. Require exact agreement on unique nonempty opaque plant/device identities and types, exactly one matching type 14 and only optional type 22 communication adapters. Reject conflicts, partial or failed observations, other devices and ambiguous identities. Neither rowCount nor a single list establishes completeness. Re-evaluate on each sync and discard obsolete evidence. Never infer hierarchy or change regular aggregation. Require matching point IDs on that inverter in the plant query for each metric independently (13003 for DC, 13011 and both grid points for home, 13141 for SOC, both 13149 and 13121 for grid, both 13150 and 13126 for battery), plus REQ-DATA-030–031 for the live reading. Never use query values in live calculations.
