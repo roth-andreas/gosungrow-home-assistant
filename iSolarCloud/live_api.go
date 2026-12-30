@@ -85,6 +85,8 @@ func LiveFailureDetails(err error) (string, string) {
 }
 
 type liveRequest struct {
+	Start      string    `json:"start_time,omitempty"`
+	End        string    `json:"end_time,omitempty"`
 	Plant      string    `json:"ps_id,omitempty"`
 	PlantLevel string    `json:"is_ps_level,omitempty"`
 	UUIDs      *[]string `json:"uuid_list,omitempty"`

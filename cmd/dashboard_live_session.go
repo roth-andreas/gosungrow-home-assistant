@@ -16,7 +16,14 @@ type liveResult struct {
 	lease  cloud.LiveLease
 	err    error
 }
+type startupResult struct {
+	snapshot cloud.LiveSnapshot
+	expires  time.Time
+	reason   string
+}
 type liveSession struct {
+	startup                 <-chan startupResult
+	cancelStartup           context.CancelFunc
 	activation              *cloud.LiveActivation
 	lastDiagnostic          string
 	decisions               [5]string
@@ -71,7 +78,39 @@ func (s *liveSession) note(stage, reason string) {
 		s.lastDiagnostic = key
 	}
 }
+func (s *liveSession) stopStartup() {
+	if s.cancelStartup != nil {
+		s.cancelStartup()
+		s.cancelStartup = nil
+	}
+	s.startup = nil
+}
+
+func (s *liveSession) consumeStartup(now time.Time) {
+	select {
+	case result := <-s.startup:
+		s.stopStartup()
+		if result.reason == "skipped" || result.reason == "cancelled" || !now.Before(result.expires) {
+			return
+		}
+		snap := result.snapshot
+		if snap.Measured.IsZero() {
+			s.note("snapshot", result.reason)
+			return
+		}
+		if !snap.Measured.After(s.measured) || snap.Measured.After(now) || now.Sub(snap.Measured) > 15*time.Second {
+			return
+		}
+		s.accept(snap, now)
+		if s.data != nil {
+			s.note("snapshot", "accepted")
+		}
+	default:
+	}
+}
+
 func (s *liveSession) stop(status string) {
+	s.stopStartup()
 	if s.cancel != nil {
 		s.cancel()
 		s.cancel = nil
@@ -171,6 +210,13 @@ func (s *liveSession) launch(parent context.Context, now time.Time) {
 	ctx, cancel := context.WithDeadline(parent, deadline)
 	done := make(chan liveResult)
 	s.cancel, s.pending = cancel, done
+	var snapshotCtx context.Context
+	var startup chan startupResult
+	if old.stream == nil && s.measured.IsZero() {
+		snapshotCtx, s.cancelStartup = context.WithCancel(parent)
+		startup = make(chan startupResult, 1)
+		s.startup = startup
+	}
 	if old.stream == nil {
 		s.transition("connecting")
 	}
@@ -194,6 +240,14 @@ func (s *liveSession) launch(parent context.Context, now time.Time) {
 				r.lease, r.err = r.source.Subscribe(ctx, nil, report)
 			}
 			if r.err == nil && ctx.Err() == nil {
+				if startup != nil {
+					s.owner.workers.Add(1)
+					go func(source *cloud.LiveSource, lease cloud.LiveLease) {
+						defer s.owner.workers.Done()
+						snap, reason := source.Bootstrap(snapshotCtx, lease, activation, completeStartup)
+						startup <- startupResult{snap, lease.Expires, reason}
+					}(r.source, r.lease)
+				}
 				r.stream, r.err = r.source.Connect(ctx, r.lease)
 			}
 		} else {
@@ -249,7 +303,9 @@ func (s *liveSession) advance(ctx context.Context, now time.Time) {
 				return
 			}
 			if s.current.stream == nil {
-				s.watch = now.Add(45 * time.Second)
+				if s.watch.IsZero() {
+					s.watch = now.Add(45 * time.Second)
+				}
 				s.note("connection", "subscribed")
 			} else {
 				s.note("subscription", "renewed")
@@ -262,6 +318,14 @@ func (s *liveSession) advance(ctx context.Context, now time.Time) {
 				s.pending = nil
 				s.fail(now, context.DeadlineExceeded)
 			}
+		}
+	}
+	if s.current.stream == nil && s.pending != nil {
+		s.consumeStartup(now)
+		if s.data != nil && !now.Before(s.watch) {
+			s.data = nil
+			s.watch = time.Time{}
+			s.transition("standard")
 		}
 	}
 	if stream := s.current.stream; stream != nil {
@@ -283,8 +347,12 @@ func (s *liveSession) advance(ctx context.Context, now time.Time) {
 					s.rejected = err
 				} else {
 					s.accept(snap, now)
+					if s.data != nil {
+						s.stopStartup()
+					}
 				}
 			}
+			s.consumeStartup(now)
 			if !now.Before(s.watch) {
 				// Report one reason at fallback, even if every packet was rejected.
 				if s.rejected != nil {
@@ -370,6 +438,15 @@ func (s *liveSession) accept(snap cloud.LiveSnapshot, now time.Time) {
 	}
 	s.status = "live"
 	s.publish()
+}
+
+func completeStartup(points map[int]float64) bool {
+	for _, id := range []int{13003, 13011, 13149, 13121, 13126, 13150, 13141} {
+		if _, ok := points[id]; !ok {
+			return false
+		}
+	}
+	return liveDiagram(points) != nil
 }
 
 // All seven inputs belong to one validated measurement. Keep the AC and DC

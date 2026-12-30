@@ -234,3 +234,50 @@ func TestLiveRecoverableSyncDropsProof(t *testing.T) {
 		t.Fatalf("recoverable sync retained evidence: %v", err)
 	}
 }
+
+func TestLiveStartupHandoff(t *testing.T) {
+	now := time.Now()
+	points := map[int]float64{13003: 0, 13011: -33, 13149: 212, 13121: 0, 13150: 0, 13126: 0, 13141: 0}
+	if !completeStartup(points) || completeStartup(map[int]float64{13003: 1}) {
+		t.Fatal("completeness")
+	}
+	snap := cloud.LiveSnapshot{Measured: now.Add(-4 * time.Second), Received: now, Points: points}
+	enqueue := func(s *liveSession, v cloud.LiveSnapshot) context.Context {
+		ch := make(chan startupResult, 1)
+		ch <- startupResult{v, now.Add(time.Minute), "received"}
+		ctx, cancel := context.WithCancel(context.Background())
+		s.startup, s.cancelStartup = ch, cancel
+		return ctx
+	}
+	s := liveSession{binding: liveBinding{plant: true, dc: true}}
+	ctx := enqueue(&s, snap)
+	s.consumeStartup(now)
+	if ctx.Err() == nil || s.status != "live" || s.data["metrics"].(map[string]float64)["load_power"] != .179 {
+		t.Fatal("startup", s.data)
+	}
+	watch := s.watch
+	s.accept(snap, now.Add(time.Second))
+	if !watch.Equal(s.watch) {
+		t.Fatal("duplicate reset freshness")
+	}
+	newer := snap
+	newer.Measured = now
+	s.accept(newer, now)
+	enqueue(&s, snap)
+	s.consumeStartup(now)
+	if !s.measured.Equal(now) {
+		t.Fatal("late HTTP replaced MQTT")
+	}
+	s = liveSession{binding: liveBinding{plant: true, dc: true}}
+	enqueue(&s, snap)
+	s.consumeStartup(now.Add(12 * time.Second))
+	if s.data != nil || !s.measured.IsZero() {
+		t.Fatal("expired HTTP")
+	}
+	ctx = enqueue(&s, snap)
+	s.stop("standard")
+	s.consumeStartup(now)
+	if ctx.Err() == nil || s.data != nil {
+		t.Fatal("cancelled startup")
+	}
+}

@@ -450,3 +450,95 @@ func TestLiveActivation(t *testing.T) {
 		})
 	}
 }
+
+func TestLiveSnapshotTiming(t *testing.T) {
+	zone := time.FixedZone("plant", 3600)
+	parse := func(s string) time.Time {
+		v, err := time.ParseInLocation("15:04:05.000", s, zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	for _, tc := range [][2]string{{"09:47:47.928", "09:47:53.000"}, {"10:07:34.736", "10:07:43.000"}, {"10:12:50.000", "10:12:53.000"}, {"10:12:50.001", "10:13:03.000"}} {
+		if !snapshotDue(parse(tc[0]), time.Now()).Equal(parse(tc[1])) {
+			t.Fatal(tc)
+		}
+	}
+	now := time.Date(2026, 1, 1, 0, 0, 15, 0, zone)
+	if snapshotDue(time.Time{}, now) != now {
+		t.Fatal("warm start delayed")
+	}
+	src := LiveSource{device: LiveDevice{Serial: "sn", UUID: "42", Code: 1}}
+	r := src.snapshotRequest(now)
+	if r.Start != "20251231235945" || r.End != "20260101000015" || r.Service != "getHisSecondData" || r.UUID != "42" || r.DeviceType != 14 || r.Serial != "sn" || r.DeviceCode != 1 {
+		t.Fatal(r)
+	}
+}
+
+func TestLiveSnapshotSelection(t *testing.T) {
+	now := time.Date(2026, 12, 30, 10, 7, 45, 0, time.UTC)
+	src := LiveSource{device: LiveDevice{Plant: "plant_1", Serial: "sn", UUID: "42", Code: 1}, points: map[int]bool{13141: true, 13149: true}}
+	row := `{"msgTime":20261230100740,"dataList":[{"devType":"14","devCode":1,"data":[{"id":"13141","val":"0.21"},{"id":13149,"val":1}]}]}`
+	get := func(request time.Time, values ...string) LiveSnapshot {
+		var rows []json.RawMessage
+		for _, v := range values {
+			rows = append(rows, json.RawMessage(v))
+		}
+		return src.newestHistory(rows, time.UTC, request, now, func(p map[int]float64) bool { return len(p) == 2 })
+	}
+	for _, bad := range []string{
+		strings.Replace(row, "100740", "100746", 1), strings.Replace(row, "100740", "100729", 1),
+		strings.Replace(row, "13149", "13003", 1), strings.Replace(row, "14\"", "22\"", 1),
+		strings.Replace(row, `"devCode":1`, `"devCode":2`, 1),
+		strings.Replace(row, `"devCode":1`, `"msgTime":"20261230100739"`, 1),
+		`{"psId":"other",` + row[1:], `{"sn":"other",` + row[1:], `{"uuid":"43",` + row[1:],
+	} {
+		if !get(time.Time{}, bad).Measured.IsZero() {
+			t.Fatal("accepted", bad)
+		}
+	}
+	if !get(now.Add(-time.Second), row).Measured.IsZero() {
+		t.Fatal("previous activation")
+	}
+	older := strings.Replace(row, "100740", "100730", 1)
+	if get(time.Time{}, older).Measured.IsZero() {
+		t.Fatal("15s boundary")
+	}
+	got := get(now.Add(-6*time.Second), row, older)
+	if got.Points[13141] != 21 || got.Points[13149] != 1 || got.Measured.Second() != 40 {
+		t.Fatal(got)
+	}
+}
+
+func TestLiveSnapshotBounded(t *testing.T) {
+	sg := NewSunGro("https://gateway.isolarcloud.eu", t.TempDir())
+	calls := 0
+	sg.ApiRoot = sg.ApiRoot.WithTransport(liveTransport(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if r.Method != "POST" || r.URL.Path != "/v1/commonService/getHisSecondData" || r.Header.Get("x-random-secret-key") == "" {
+			t.Error("wrong request")
+		}
+		body := `{"result_code":"1","result_msg":"success","req_serial_num":"fixture","result_data":{"code":"1","second_data_list":[]}}`
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+	}))
+	sg.NeedLogin = false
+	sg.Auth.Response.ResultData.Token = valueTypes.SetStringValue("test")
+	sg.Auth.Request.RequestCommon.Appkey = "fixture-key"
+	src := LiveSource{client: sg.LiveClient(nil)}
+	session := new(LiveActivation)
+	lease := LiveLease{zone: time.UTC, Expires: time.Now().Add(time.Minute)}
+	start := time.Now()
+	if _, why := src.Bootstrap(context.Background(), lease, session, func(map[int]float64) bool { return true }); why != "no_fresh_data" || calls != 3 || time.Since(start) < 4*time.Second {
+		t.Fatal(calls, why)
+	}
+	if _, why := src.Bootstrap(context.Background(), lease, session, func(map[int]float64) bool { return true }); why != "skipped" || calls != 3 {
+		t.Fatal("repeated snapshot")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	src.Bootstrap(ctx, lease, new(LiveActivation), nil)
+	if calls != 3 {
+		t.Fatal("late request")
+	}
+}

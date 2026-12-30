@@ -11,7 +11,10 @@ import (
 )
 
 // LiveActivation belongs to one continuous demand session, not a connection.
-type LiveActivation struct{ attempted atomic.Bool }
+type LiveActivation struct {
+	requested       atomic.Int64 // Unix nanoseconds of the single activation request
+	snapshotStarted atomic.Bool
+}
 
 type livePlantState struct {
 	Code        json.RawMessage `json:"code"`
@@ -114,7 +117,7 @@ func (s *LiveSource) activate(ctx context.Context, session *LiveActivation, repo
 			return nil
 		case "closed":
 			if first {
-				if !session.attempted.CompareAndSwap(false, true) {
+				if !session.requested.CompareAndSwap(0, time.Now().UnixNano()) {
 					return fail("already_attempted")
 				}
 				report("requesting")

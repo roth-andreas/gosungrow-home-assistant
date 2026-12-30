@@ -90,8 +90,8 @@ func (s *LiveSource) measurement(plain []byte, zone *time.Location, at time.Time
 	if strings.TrimSpace(plant) != s.device.Plant {
 		return snap, liveFailure{"decoding", "invalid_measurement", errLive}
 	}
-	stamp, err := time.ParseInLocation("20060102150405", m.MsgTime, zone)
-	if err != nil || stamp.Format("20060102150405") != m.MsgTime || stamp.Add(-time.Hour).Format("20060102150405") == m.MsgTime || stamp.Add(time.Hour).Format("20060102150405") == m.MsgTime || stamp.After(at) || at.Sub(stamp) >= 45*time.Second {
+	stamp := liveStamp(m.MsgTime, zone, at)
+	if stamp.IsZero() {
 		return snap, liveFailure{"freshness", "invalid_or_expired_time", errLive}
 	}
 	var rows []json.RawMessage
@@ -104,6 +104,18 @@ func (s *LiveSource) measurement(plain []byte, zone *time.Location, at time.Time
 		}
 		rows = g.Data
 	}
+	return s.livePoints(rows, stamp, at)
+}
+
+func liveStamp(raw string, zone *time.Location, at time.Time) time.Time {
+	stamp, err := time.ParseInLocation("20060102150405", raw, zone)
+	if err != nil || stamp.Format("20060102150405") != raw || stamp.Add(-time.Hour).Format("20060102150405") == raw || stamp.Add(time.Hour).Format("20060102150405") == raw || stamp.After(at) || at.Sub(stamp) >= 45*time.Second {
+		return time.Time{}
+	}
+	return stamp
+}
+
+func (s *LiveSource) livePoints(rows []json.RawMessage, stamp, at time.Time) (LiveSnapshot, error) {
 	points := map[int]float64{}
 	conflicts := map[int]bool{}
 	for _, row := range rows {
@@ -128,7 +140,7 @@ func (s *LiveSource) measurement(plain []byte, zone *time.Location, at time.Time
 		points[id] = val
 	}
 	if len(points) == 0 {
-		return snap, liveFailure{"decoding", "no_usable_points", errLive}
+		return LiveSnapshot{}, liveFailure{"decoding", "no_usable_points", errLive}
 	}
 	return LiveSnapshot{stamp, at, points}, nil
 }
