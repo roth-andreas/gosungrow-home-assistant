@@ -218,23 +218,33 @@ function goSungrowPatch(current, next) {
   before.slice(after.length).forEach((node) => node.remove());
 }
 
-// Cards beside each other in a sections view end at the same height. Every card
-// adds `_grow` pixels to its own content, so its natural height stays known.
+// Cards beside each other in a sections view end at the same height, and the view
+// fits into the window where this stays readable. Every card adds `_grow` pixels
+// to its own content, so its natural height stays known. `_give` is the height
+// that its drawing can lose.
 const goSungrowRows = {
   cards: new Set(),
   join(card) {
+    if (!this.cards.size) window.addEventListener?.("resize", this.resized);
     this.cards.add(card);
     if (typeof ResizeObserver !== "undefined") {
       this.observer ||= new ResizeObserver(() => this.schedule());
       this.observer.observe(card);
+      const view = this.parent(card, "hui-sections-view");
+      if (view) this.observer.observe(view);
     }
     this.schedule();
   },
   leave(card) {
     this.cards.delete(card);
     this.observer?.unobserve(card);
+    if (!this.cards.size) {
+      this.observer?.disconnect();
+      window.removeEventListener?.("resize", this.resized);
+    }
     this.schedule();
   },
+  resized: () => goSungrowRows.schedule(),
   schedule() {
     if (this.frame || typeof requestAnimationFrame === "undefined") return;
     this.frame = requestAnimationFrame(() => {
@@ -242,24 +252,76 @@ const goSungrowRows = {
       this.align();
     });
   },
-  view(card) {
+  parent(card, name) {
     let node = card;
-    while (node && node.localName !== "hui-sections-view") node = node.assignedSlot || node.parentNode || node.host;
+    while (node && node.localName !== name) node = node.assignedSlot || node.parentNode || node.host;
     return node;
   },
   align() {
+    const views = new Map();
     const places = [...this.cards].map((card) => {
       const { top, height, width } = card.getBoundingClientRect();
       const { grid_options: grid, layout_options: layout } = card._config || {};
       const fixed = Number(grid?.rows ?? layout?.grid_rows) > 0;
-      return { card, top, width, natural: height - (card._grow || 0), view: fixed ? null : this.view(card) };
+      return { card, top, width, natural: height - (card._grow || 0), view: fixed ? null : this.parent(card, "hui-sections-view") };
     }).filter(({ width }) => width > 0);
-    for (const { card, top, natural, view } of places) {
-      const row = view ? places.filter((other) => other.view === view && Math.abs(other.top - top) < 2) : [];
-      const grow = Math.round(Math.max(0, ...row.map((other) => other.natural - natural)));
+    for (const place of places) {
+      if (!place.view) continue;
+      if (!views.has(place.view)) views.set(place.view, []);
+      const rows = views.get(place.view);
+      const row = rows.find(({ top }) => Math.abs(top - place.top) < 2);
+      if (row) row.places.push(place);
+      else rows.push({ top: place.top, places: [place] });
+    }
+    for (const [view, rows] of views) {
+      for (const row of rows) {
+        row.height = row.natural = Math.max(...row.places.map(({ natural }) => natural));
+        row.smallest = Math.max(...row.places.map(({ card, natural }) => natural - (card._give || 0)));
+        row.places.forEach((place) => { place.row = row; });
+      }
+      if (rows.some((row) => row.places.length > 1)) this.fit(view, rows);
+    }
+    for (const { card, natural, row } of places) {
+      const grow = row ? Math.round(row.height - natural) : 0;
       if (grow === (card._grow || 0)) continue;
       card._grow = grow;
       card._render();
+    }
+  },
+  // Changes the row heights so that the view ends at the bottom of the window.
+  fit(view, rows) {
+    const sections = [...view.shadowRoot?.querySelectorAll("hui-section") || []]
+      .map((element) => ({ element, box: element.getBoundingClientRect(), grow: 0, give: 0 }))
+      .filter(({ box }) => box.height > 0);
+    for (const row of rows) {
+      for (const { card } of row.places) {
+        const section = sections.find(({ element }) => element === this.parent(card, "hui-section"));
+        if (!section || section.row) return;
+        Object.assign(section, { row, grow: card._grow || 0, give: card._give || 0 });
+      }
+    }
+    if (!sections.length) return;
+    let bottom = Math.max(...sections.map(({ box }) => box.bottom)) + window.scrollY;
+    const flexible = rows.filter((row) => {
+      const top = sections.find((section) => section.row === row).box.top;
+      const beside = sections.filter(({ box }) => Math.abs(box.top - top) < 2);
+      const own = beside.filter((section) => section.row === row);
+      const natural = Math.max(...beside.map(({ box, grow }) => box.height - grow));
+      bottom -= Math.max(...beside.map(({ box }) => box.height)) - natural;
+      const smallest = Math.max(...own.map(({ box, grow, give }) => box.height - grow - give));
+      return beside.every((section) => section.row === row || section.box.height <= smallest);
+    });
+    const style = getComputedStyle(view);
+    const space = (name) => parseFloat(style.getPropertyValue(name)) || 0;
+    const footer = view.shadowRoot.querySelector("hui-view-footer")?.getBoundingClientRect().height || 0;
+    const free = Math.floor(document.documentElement.clientHeight - bottom - footer - space("--row-gap") - space("--safe-area-inset-bottom"));
+    const sum = (value) => flexible.reduce((total, row) => total + value(row), 0);
+    const spare = sum((row) => row.natural - row.smallest);
+    if (free < -spare || !flexible.length) return;
+    for (const row of flexible) {
+      row.height += free < 0
+        ? Math.floor(free * (row.natural - row.smallest) / spare)
+        : Math.floor(row.natural * Math.min(0.3, free / sum(({ natural }) => natural)));
     }
   },
 };
@@ -449,6 +511,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
 
     this._renderedWidth = this._width();
     const layout = this._layout(this._renderedWidth);
+    this._give = layout.compact ? 0 : 40;
     const live = this._liveDiagram();
     this._showLive = Boolean(live);
     const flows = live?.flows ?? this._plantFlows() ?? this._flowDisplays();
@@ -465,7 +528,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
         ${this._config.title ? `<div class="title">${this._escape(this._config.title)}</div>` : ""}
         ${Object.entries(this._config.source_policy?.metrics || {}).filter(([, policy]) => policy.display_decision !== "normal").map(([metric, policy]) => `<div class="title" role="note">${this._escape(this._label(`source_metric_${metric}`, "Data Sources"))}: ${this._escape(this._label(policy.display_decision === "warned" ? "source_manual_unverified" : "source_withheld", policy.display_decision === "warned" ? "Unverified manual source. Review Data Sources." : "Source withheld. Review Data Sources."))}</div>`).join("")}
         ${this._liveIndicator()}
-        <div class="shell${layout.compact ? " compact" : ""}${waiting ? " waiting" : ""}"${this._grow ? ` style="padding-block:${(this._grow / 2).toFixed(1)}px"` : ""}>
+        <div class="shell${layout.compact ? " compact" : ""}${waiting ? " waiting" : ""}"${layout.compact && this._grow ? ` style="padding-block:${(this._grow / 2).toFixed(1)}px"` : ""}>
           <svg class="stage" viewBox="0 0 ${layout.width} ${layout.height}">
             ${edges.map(([key, edge]) => this._renderEdge(key, edge, flows[key])).join("")}
             ${Object.entries(layout.nodes).map(([key, node]) => this._renderNode(key, node, nodes, flows, layout)).join("")}
@@ -506,7 +569,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
   // The stage uses real pixels, so text keeps its size at every card width.
   _layout(width) {
     const compact = width < 700;
-    const height = compact ? 476 : 390;
+    const height = compact ? 476 : 390 + (this._grow || 0);
     const center = width / 2;
     const r = compact ? 44 : 48;
     const homeRadius = compact ? 58 : 66;
@@ -1174,6 +1237,7 @@ class GoSungrowEnergyTodayCard extends GoSungrowBaseCard {
       soc ? this._block(soc, this._label("battery_soc", "Battery Level"), (value) => `${this._number(value, 0)} %`, 100, [soc]) : "",
     ].filter(Boolean);
     const grow = this._grow || 0;
+    this._give = 8 * (blocks.length - 1);
     const style = blocks.length > 1 ? `--spread:${(grow / (blocks.length - 1)).toFixed(1)}px` : `padding-bottom:${grow.toFixed(1)}px`;
     this._paint(`${notices.join("")}<div${grow ? ` style="${style}"` : ""}>${blocks.join("")}</div>`);
   }
@@ -1186,6 +1250,8 @@ const goSungrowHour = 3600000;
 const goSungrowHold = 300000;
 
 class GoSungrowHistoryChartCard extends GoSungrowBaseCard {
+  _give = 60;
+
   static getStubConfig() {
     return {
       type: "custom:gosungrow-history-chart-card-v1",
@@ -1206,7 +1272,7 @@ class GoSungrowHistoryChartCard extends GoSungrowBaseCard {
     .line.dotted { stroke-dasharray: 1 5; }
     .area { fill-opacity: 0.16; }
     .dot { stroke: var(--ha-card-background, var(--card-background-color, #fff)); stroke-width: 2; }
-    .legend { display: grid; gap: 5px; margin-top: 12px; font-size: 15px; color: var(--secondary-text-color); }
+    .legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13em), 1fr)); gap: 5px 24px; margin-top: 12px; font-size: 15px; color: var(--secondary-text-color); }
     .legend button { display: flex; align-items: center; gap: 8px; width: 100%; }
     .legend i { flex: none; width: 16px; border-top: 3px solid; }
     .legend i.wide { border-top-width: 6px; opacity: 0.55; }

@@ -1760,3 +1760,76 @@ test("additional height goes to the drawing and the spacing, not to the values",
   today._config = { entities: { production: "sensor.a" } };
   assert.match(render(today), /padding-bottom:50\.0px/);
 });
+
+test("a sections view fits into the window where this stays readable", () => {
+  const rows = vm.runInContext("goSungrowRows", sandbox);
+  const before = new Set(rows.cards), saved = {};
+  for (const name of ["window", "document", "getComputedStyle"]) saved[name] = sandbox[name];
+  const heading = 36, gap = 24, first = 80;
+  // Sections of two rows: [natural height, height the drawing can lose].
+  const overview = (windowHeight, [upper, lower], { scrollY = 0, own, stacked } = {}) => {
+    rows.cards.clear();
+    const view = { localName: "hui-sections-view" }, layout = [];
+    const section = (row, natural, give, managed = true) => {
+      const element = { localName: "hui-section", parentNode: { host: view } };
+      const cards = managed ? [{ parentNode: element, _config: {}, _give: give, _render() {} }] : [];
+      layout.push({ element, row, natural, cards });
+      cards.forEach((card) => rows.cards.add(card));
+    };
+    upper.forEach(([natural, give]) => section(0, natural, give));
+    lower.forEach(([natural, give]) => section(1, natural, give));
+    if (own) section(0, own, 0, false);
+    const height = (entry) => heading + entry.natural + (entry.cards[0]?._grow || 0);
+    const rowHeight = (row) => Math.max(...layout.filter((entry) => entry.row === row).map(height));
+    const top = (row) => first - scrollY + (row ? rowHeight(0) + gap : 0);
+    const box = (start, size) => ({ top: start, bottom: start + size, height: size, width: 300 });
+    for (const entry of layout) {
+      entry.element.getBoundingClientRect = () => box(top(entry.row), height(entry));
+      entry.cards.forEach((card) => { card.getBoundingClientRect = () => box(top(entry.row) + heading, height(entry) - heading); });
+    }
+    if (stacked) {
+      const card = { parentNode: layout[0].element, _config: {}, _render() {}, getBoundingClientRect: () => box(2000, 100) };
+      rows.cards.add(card);
+    }
+    view.shadowRoot = { querySelectorAll: () => layout.map(({ element }) => element), querySelector: () => null };
+    sandbox.window = { scrollY };
+    sandbox.document = { documentElement: { clientHeight: windowHeight } };
+    sandbox.getComputedStyle = () => ({ getPropertyValue: (name) => name === "--row-gap" ? ` ${gap}px` : "" });
+    rows.align();
+    const result = layout.filter(({ cards }) => cards.length).map(({ cards }) => cards[0]._grow || 0);
+    rows.align();
+    assert.deepEqual(layout.filter(({ cards }) => cards.length).map(({ cards }) => cards[0]._grow || 0), result, "heights settle");
+    return { grow: result, end: top(1) + scrollY + rowHeight(1) + gap };
+  };
+  const plant = [[[400, 40], [380, 16]], [[340, 60], [300, 60]]];
+  // Natural end: 80 + 436 + 24 + 376 + 24 = 940; the smallest heights save 40 and 60.
+  assert.deepEqual(overview(940, plant), { grow: [0, 20, 0, 40], end: 940 });
+  assert.equal(overview(900, plant).end, 900);
+  assert.deepEqual(overview(844, plant), { grow: [-36, -16, -60, -20], end: 844 });
+  assert.deepEqual(overview(700, plant), { grow: [0, 20, 0, 40], end: 940 }, "scrolls with natural heights");
+  assert.ok(Math.abs(overview(1040, plant).end - 1040) <= 2);
+  assert.deepEqual(overview(3000, plant).grow, [120, 140, 102, 142], "grows up to the limit");
+  assert.deepEqual(overview(900, plant, { scrollY: 30 }), overview(900, plant), "independent of scrolling");
+  assert.deepEqual(overview(2000, [[[400, 40]], [[340, 60]]]).grow, [0, 0], "single column");
+  assert.deepEqual(overview(3000, plant, { own: 600 }).grow, [0, 20, 102, 142], "other content decides the upper row");
+  assert.deepEqual(overview(3000, plant, { stacked: true }).grow, [0, 20, 0, 40], "several cards in one section");
+  Object.assign(sandbox, saved);
+  rows.cards.clear();
+  before.forEach((card) => rows.cards.add(card));
+});
+
+test("drawings lose height without touching their text", () => {
+  const now = Date.parse("2026-05-16T12:00:00Z");
+  const chart = chartCard([{ entity: "sensor.soc", name: "SOC", color: "#16a765" }], {}, { "sensor.soc": { state: "50", attributes: { unit_of_measurement: "%" }, last_updated: new Date(now).toISOString() } }, now);
+  chart._grow = -chart._give;
+  assert.match(render(chart), /style="height:160px"/);
+  const flow = new FlowCard();
+  for (const grow of [-40, 0, 120]) {
+    flow._grow = grow;
+    const { nodes, height } = flow._layout(1000);
+    assert.equal(height, 390 + grow);
+    assert.deepEqual([nodes.solar.r, nodes.home.r, nodes.grid.r], [48, 66, 48]);
+    assert.ok(nodes.home.y - nodes.home.r - nodes.solar.y - nodes.solar.r >= 50, "room for the label");
+    assert.equal(flow._layout(400).height, 476);
+  }
+});
