@@ -1650,6 +1650,7 @@ async function goSungrowDailyEnergy(request, entities, start, end, today) {
 }
 
 const goSungrowStep = 300000;
+const goSungrowQuarter = 3 * goSungrowStep;
 const goSungrowIcons = {
   back: "M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z",
   forward: "M8.6 16.6 10 18l6-6-6-6-1.4 1.4L13.2 12z",
@@ -1726,7 +1727,6 @@ class GoSungrowPeriodCard extends GoSungrowBaseCard {
     .chart .none { font-size: 15px; }
     .grid { stroke: var(--divider-color, #87919a55); }
     .cursor { stroke: var(--secondary-text-color); stroke-dasharray: 3 5; }
-    .part { stroke: var(--primary-background-color, #111); stroke-width: 1; }
     .level { fill: none; stroke-width: 2.2; stroke-linejoin: round; }
     .legend { display: flex; flex-wrap: wrap; gap: 6px 30px; margin-top: 10px; font-size: 15px; color: var(--secondary-text-color); }
     .legend button { display: flex; align-items: center; gap: 8px; }
@@ -2173,23 +2173,27 @@ class GoSungrowEnergyHistoryCard extends GoSungrowPeriodCard {
     return interrupted;
   }
 
-  // Averages in time order. An hour uses its 5-minute values where they exist.
+  // Averages in time order. An hour with 5-minute values is shown in quarters.
   _slots(start, end, hours, steps) {
     const fields = this._curves();
     const read = (response) => Object.fromEntries(fields.map(({ field, entity }) => [field, new Map((response?.[entity] || [])
       .map((row) => [new Date(row.start).getTime(), goSungrowFiniteNumber(row.mean)]))]));
     const hourly = read(hours), fine = read(steps);
+    const quarter = (field, at) => {
+      const known = [0, 1, 2].map((index) => fine[field].get(at + index * goSungrowStep)).filter(Number.isFinite);
+      return known.length ? known.reduce((sum, value) => sum + value, 0) / known.length : NaN;
+    };
     const interrupted = this._interrupted(hours);
     const slots = [];
     for (let hour = Math.floor(start / goSungrowHour) * goSungrowHour; hour < end; hour += goSungrowHour) {
-      const times = Array.from({ length: 12 }, (_, index) => hour + index * goSungrowStep);
-      const detailed = new Set(fields.map(({ field }) => field).filter((field) => times.some((at) => fine[field].has(at))));
+      const quarters = [0, 1, 2, 3].map((index) => hour + index * goSungrowQuarter);
+      const detailed = new Set(fields.map(({ field }) => field).filter((field) => quarters.some((at) => Number.isFinite(quarter(field, at)))));
       const missing = interrupted.has(hour);
-      for (const at of detailed.size ? times : [hour]) {
-        const slot = { start: Math.max(start, at), end: at + (detailed.size ? goSungrowStep : goSungrowHour), values: {} };
+      for (const at of detailed.size ? quarters : [hour]) {
+        const slot = { start: Math.max(start, at), end: at + (detailed.size ? goSungrowQuarter : goSungrowHour), hourly: !detailed.size, values: {} };
         if (slot.end <= start || slot.start >= end) continue;
         for (const { field } of fields) {
-          const value = missing ? NaN : (detailed.has(field) ? fine[field].get(at) : hourly[field].get(hour)) ?? NaN;
+          const value = missing ? NaN : (detailed.has(field) ? quarter(field, at) : hourly[field].get(hour)) ?? NaN;
           slot.values[field] = field === "battery_soc" ? value : Math.max(0, value);
         }
         slots.push(slot);
@@ -2198,6 +2202,9 @@ class GoSungrowEnergyHistoryCard extends GoSungrowPeriodCard {
     // Home Assistant completes the latest averages with a delay.
     const filled = ({ values }) => Object.values(values).some(Number.isFinite);
     while (slots.length && !filled(slots[slots.length - 1]) && slots[slots.length - 1].end > end - 2 * goSungrowHour) slots.pop();
+    const last = slots[slots.length - 1];
+    const measured = Math.max(...Object.values(fine).flatMap((values) => [...values.keys()])) + goSungrowStep;
+    if (last && measured > last.start) last.end = Math.min(last.end, measured);
     return slots;
   }
 
@@ -2218,6 +2225,9 @@ class GoSungrowEnergyHistoryCard extends GoSungrowPeriodCard {
     const time = { hour: "2-digit", minute: "2-digit" };
     const when = slot && this._date(slot.start, range.period === "day" ? time : { weekday: "short", day: "numeric", ...time });
     const power = (value) => Number.isFinite(value) ? goSungrowPower(value, "kW", this._locale()) : "–";
+    const durations = [["quarter_averages", "15-minute averages", false], ["hour_averages", "Hourly averages", true]]
+      .filter(([, , hourly]) => range.period === "day" && slots.some((entry) => entry.hourly === hourly && Object.values(entry.values).some(Number.isFinite)))
+      .map(([key, fallback]) => this._label(key, fallback)).join(" · ");
     const supply = this._balances().map((balance) => {
       const title = balance.total === "consumption" ? this._label("home_supply", "Home Supply") : this._label("solar_allocation", "Solar Allocation");
       const curves = balance.parts.filter((part) => this._config.entities[part.power]).map((part) => ({ ...part, field: part.power }));
@@ -2225,7 +2235,7 @@ class GoSungrowEnergyHistoryCard extends GoSungrowPeriodCard {
       const finite = slot ? curves.map(({ field }) => slot.values[field]).filter(Number.isFinite) : [];
       const head = slot ? { name: `${when} · ${balance.name}`, value: power(finite.length ? finite.reduce((sum, value) => sum + value, 0) : NaN) } : this._total(balance, days);
       const parts = slot ? curves.map((part) => ({ ...part, text: power(slot.values[part.field]) })) : this._parts(balance, days);
-      return this._section(title, head, "kW", this._area(range, curves, `${title}, ${this._periodName(range)}, ${head.name} ${head.value}`), parts);
+      return this._section(title, { ...head, note: durations || head.note }, "kW", this._area(range, curves, `${title}, ${this._periodName(range)}, ${head.name} ${head.value}`), parts);
     });
     const level = this._config.entities.battery_soc;
     const levels = known("battery_soc").map(({ values }) => values.battery_soc);
@@ -2282,18 +2292,19 @@ class GoSungrowEnergyHistoryCard extends GoSungrowPeriodCard {
       labels: this._labels(range, width),
       draw: (x, y, top, bottom) => {
         const position = (at) => x((at - range.start) / (range.end - range.start)).toFixed(1);
-        // A value stands for its whole slot: centered, and extended to the ends of a run.
-        const points = (slots, sums) => [[slots[0].start, sums[0]], ...slots.map((slot, index) => [(slot.start + slot.end) / 2, sums[index]]), [slots[slots.length - 1].end, sums[sums.length - 1]]]
+        // A value stands for its whole slot: as a level step in the stacks of a day,
+        // otherwise centered, and extended to the ends of a run.
+        const points = (slots, sums) => (range.period === "day" && !level
+          ? slots.flatMap(({ start, end }, index) => [[start, sums[index]], [end, sums[index]]])
+          : [[slots[0].start, sums[0]], ...slots.map((slot, index) => [(slot.start + slot.end) / 2, sums[index]]), [slots[slots.length - 1].end, sums[sums.length - 1]]])
           .map(([at, sum]) => `${position(at)} ${y(sum).toFixed(1)}`);
         const areas = [], lines = [];
-        // Lines between the parts would cover the narrow peaks of a long period.
-        const separate = !level && width * goSungrowHour / (range.end - range.start) >= 4;
         for (const slots of runs) {
           let base = slots.map(() => 0);
           for (const part of parts) {
             const sums = slots.map((slot, index) => base[index] + value(slot, part));
             const edge = points(slots, sums).join("L");
-            areas.push(`<path class="${separate ? "part" : ""}" style="fill:${part.color};fill-opacity:${level ? 0.16 : 0.85}" d="M${edge}L${points(slots, base).reverse().join("L")}Z"></path>`);
+            areas.push(`<path class="area" style="fill:${part.color};fill-opacity:${level ? 0.16 : 0.85}" d="M${edge}L${points(slots, base).reverse().join("L")}Z"></path>`);
             if (level) lines.push(`<path class="level" style="stroke:${part.color}" d="M${edge}"></path>`);
             base = sums;
           }

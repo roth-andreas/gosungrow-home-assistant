@@ -109,6 +109,8 @@ dashboard:
   unit_per_month: kWh pro Monat
   unit_per_year: kWh pro Jahr
   chart_between: "Zwischen {low} und {high} %"
+  chart_quarter_averages: "15-Minuten-Mittel"
+  chart_hour_averages: "Stundenmittel"
   source_all_fine: "Alle {count} Quellen in Ordnung"
   source_all_automatic: Automatisch zugeordnet. Du musst nichts tun.
   source_some_manual: "Manuell ausgewählt: {count}. Du musst nichts tun."

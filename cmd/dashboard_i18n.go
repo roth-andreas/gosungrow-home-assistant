@@ -120,6 +120,8 @@ var defaultDashboardLocaleBundle = dashboardLocaleBundle{
 		"unit_per_month":           "kWh per month",
 		"unit_per_year":            "kWh per year",
 		"chart_between":            "Between {low} and {high} %",
+		"chart_quarter_averages":   "15-minute averages",
+		"chart_hour_averages":      "Hourly averages",
 		"source_all_fine":          "All {count} sources are fine",
 		"source_all_automatic":     "Assigned automatically. There is nothing to do.",
 		"source_some_manual":       "Selected manually: {count}. There is nothing to do.",

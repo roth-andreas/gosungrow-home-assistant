@@ -122,7 +122,7 @@ Charts on the Overview show the time of the last change. Live Flow can be newer 
 
 Energy shows where the electricity came from and where the solar power went. History shows how the home was supplied and how the battery level changed. Both start with the days up to today. Use the arrows to open the current calendar week or month and earlier periods, and **Today** to return. Point at a chart to see the values at that time. The arrows end at the first day that Home Assistant has recorded. Missing values stay empty and are named as missing. This includes times in which the sensors stood still because no data arrived.
 
-Energy and History take their energy amounts from the same daily counters, so both show the same numbers for the same day. The curves in History show power. The gear on both pages opens Data Sources, which lists the sources that need a check first.
+Energy and History take their energy amounts from the same daily counters, so both show the same numbers for the same day. The charts in History show power, for a day as 15-minute averages, so short peaks appear lower than in the sensor history. The gear on both pages opens Data Sources, which lists the sources that need a check first.
 
 ## Battery power in Live Flow
 

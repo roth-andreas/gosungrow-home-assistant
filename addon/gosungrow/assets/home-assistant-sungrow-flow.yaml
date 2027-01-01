@@ -213,6 +213,8 @@ views:
           consumption: Consumption
           production: PV Yield
           between: Between {low} and {high} %
+          quarter_averages: 15-minute averages
+          hour_averages: Hourly averages
           solar_to_home: Direct From Solar
           battery_discharge: Out Of Battery
           grid_import: Grid Import

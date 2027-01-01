@@ -17,6 +17,7 @@
 - Fix day, month and year totals counting the closing value of the previous day again. Uncertain days are checked against hourly values. Totals are corrected without changing recorded history.
 - Leave out days and hours in which the sensors stood still because no data arrived, instead of counting the last value again. Power and charge level now become unavailable in Home Assistant after 30 minutes without new data.
 - Show the same energy amounts for the same day on the Energy and History pages.
+- Draw the power charts of a day in History as steps of 15-minute averages and remove the dark outlines. Short peaks appear lower. Energy amounts stay unchanged.
 - Start Energy and History with the last 7 days, 30 days or 12 months, so that a new week, month or year is not almost empty. One step back opens the current calendar period.
 - Use the same scale for both charts on the Energy page, show each total once above its chart, and place charts beside each other on medium windows to avoid scrolling.
 - Keep the grid line visible in Power Balance when it equals consumption, and show the time of the last change above each Overview chart.

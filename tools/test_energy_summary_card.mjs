@@ -2003,8 +2003,8 @@ test("history page draws hours without detail, keeps gaps and takes amounts from
   const hours = { "sensor.pv_to_load_power": hourly([1, 1, null, 0, 1, 1]), "sensor.battery_to_load_power": hourly([-0.5, 0, null, 0, 0, 0]), "sensor.battery_soc": hourly([50, 40, null, 30, 20, 10]) };
   const steps = { "sensor.pv_to_load_power": Array.from({ length: 6 }, (_, index) => ({ start: start + hour + index * 300000, mean: 2 })) };
   const slots = card._slots(start, start + 6 * hour, hours, steps);
-  assert.equal(slots.length, 5 + 12);
-  assert.ok(Number.isNaN(slots[8].values.pv_to_load_power) && slots[8].values.battery_soc === 40);
+  assert.equal(slots.length, 5 + 4);
+  assert.ok(Number.isNaN(slots[3].values.pv_to_load_power) && slots[3].values.battery_soc === 40);
   const range = card._range();
   card._store.periods.set(range.key, { data: { slots, daily: { totals: {}, kept: {} } }, at: 0 });
   let body = render(card);
@@ -2029,6 +2029,43 @@ test("history page draws hours without detail, keeps gaps and takes amounts from
   assert.doesNotMatch(render(plain), /Battery/);
   plain._store.periods.set(plain._range().key, { data: { slots: [], daily: { totals: {}, kept: {} } }, at: 0 });
   assert.match(render(plain), /No values in this period/);
+});
+
+test("history page shows a day in level steps of quarter hours without outlines", () => {
+  const start = Date.parse("2026-07-20T00:00:00Z"), hour = 3600000, step = 300000;
+  const fields = ["pv_to_load_power", "pv_to_battery_power", "pv_to_grid_power", "battery_soc"];
+  const rows = (values) => values.flatMap((mean, index) => mean === null ? [] : [{ start: start + hour + index * step, mean }]);
+  const hours = Object.fromEntries(fields.map((field) => [`sensor.${field}`, [{ start, mean: 1, min: 0, max: 2 }]]));
+  // One missing value, a change of direction, a gap and a running quarter hour.
+  const steps = {
+    "sensor.pv_to_load_power": rows([1, null, 2, 3, 3, 3, null, null, null, 1]),
+    "sensor.pv_to_battery_power": rows([3, null, 3, 3, 0, 0, null, null, null, 0]),
+    "sensor.pv_to_grid_power": rows([0, null, 0, 0, 3, 3, null, null, null, 0]),
+  };
+  const show = (hours, steps, period = "day") => {
+    const card = pageCard(HistoryPage, start + 2 * hour, { fields });
+    card._period = period;
+    const slots = card._slots(start, start + 2 * hour, hours, steps);
+    card._store.periods.set(card._range().key, { data: { slots, daily: { totals: {}, kept: {} } }, at: 0 });
+    return { slots, body: render(card) };
+  };
+  const { slots, body } = show(hours, steps);
+  assert.deepEqual([...slots].map((slot) => [(slot.start - start) / step, (slot.end - start) / step]), [[0, 12], [12, 15], [15, 18], [18, 21], [21, 22]]);
+  assert.deepEqual([...slots].map(({ values }) => values.pv_to_load_power), [1, 1.5, 3, NaN, 1]);
+  assert.deepEqual([slots[2].values.pv_to_battery_power, slots[2].values.pv_to_grid_power], [1, 2]);
+  assert.equal(body.match(/15-minute averages · Hourly averages/g).length, 2);
+
+  const areas = (body) => [...body.matchAll(/<path class="area" style="[^"]*fill-opacity:0\.85" d="M([^Z]*)Z"/g)].map((match) => match[1].split("L").map((point) => point.split(" ").map(Number)));
+  const sloped = (points) => points.some(([x, y], index) => index && x !== points[index - 1][0] && y !== points[index - 1][1]);
+  assert.equal(areas(body).length, 2 * 4);
+  assert.ok(!areas(body).some(sloped));
+  assert.doesNotMatch(body, /class="part"|\.part \{/);
+
+  assert.match(show({}, steps).body, /<span>15-minute averages<\/span>/);
+  assert.match(show(hours, {}).body, /<span>Hourly averages<\/span>/);
+  const week = show({ "sensor.pv_to_load_power": [1, 2].map((mean, index) => ({ start: start + index * hour, mean, min: 0, max: 3 })) }, {}, "week").body;
+  assert.ok(areas(week).some(sloped));
+  assert.doesNotMatch(week, /averages/);
 });
 
 test("history page leaves out the constant values of an interruption", async () => {
