@@ -20,6 +20,7 @@ This repository is based on the original [MickMake/GoSungrow](https://github.com
   <img src=".github/assets/dashboard-energy.png" alt="Energy page with solar yield and consumption" width="49%" />
   <img src=".github/assets/dashboard-history.png" alt="History page with home supply, solar allocation and battery level" width="49%" />
 </p>
+<p align="center"><sub>Screenshots show example data.</sub></p>
 
 ## What You Get
 
