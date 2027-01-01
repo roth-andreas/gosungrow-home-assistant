@@ -150,29 +150,6 @@ const SCENARIOS = {
   },
 };
 
-Object.values(SCENARIOS).forEach((scenario) => {
-  scenario.charts.solarAllocation = [
-    cloneSeries(findSeries(scenario.charts.routeDetail, "PV To Home")),
-    cloneSeries(findSeries(scenario.charts.routeDetail, "PV To Battery")),
-    cloneSeries(findSeries(scenario.charts.routeDetail, "PV To Grid")),
-  ];
-  scenario.charts.loadSources = [
-    cloneSeries(findSeries(scenario.charts.routeDetail, "PV To Home")),
-    cloneSeries(findSeries(scenario.charts.routeDetail, "Battery To Home")),
-    cloneSeries(findSeries(scenario.charts.routeDetail, "Grid To Home")),
-  ];
-  scenario.charts.gridExchange = [
-    cloneSeries(findSeries(scenario.charts.powerBalance, "Grid"), "Grid Net"),
-    cloneSeries(findSeries(scenario.charts.routeDetail, "Grid To Home")),
-    cloneSeries(findSeries(scenario.charts.routeDetail, "PV To Grid")),
-  ];
-  scenario.charts.batteryFlow = [
-    cloneSeries(findSeries(scenario.charts.powerBalance, "Battery"), "Battery Power"),
-    cloneSeries(findSeries(scenario.charts.routeDetail, "PV To Battery"), "Charge"),
-    cloneSeries(findSeries(scenario.charts.routeDetail, "Battery To Home"), "Discharge"),
-  ];
-});
-
 init();
 
 function init() {
@@ -273,18 +250,6 @@ function renderView(state, scenario) {
     return root;
   }
 
-  if (state.view === "aggregates") {
-    const aggregates = document.createElement("div");
-    aggregates.innerHTML = `
-    <div class="summary-preview-card">
-      <div id="summary-mount"></div>
-    </div>
-    `;
-    root.appendChild(aggregates);
-    mountSummaryCard(root.querySelector("#summary-mount"), scenario, state.sourceState);
-    return root;
-  }
-
   if (state.view === "sources") {
     const sources = document.createElement("div");
     sources.innerHTML = `<div id="sources-mount"></div>`;
@@ -293,19 +258,7 @@ function renderView(state, scenario) {
     return root;
   }
 
-  const trends = document.createElement("div");
-  trends.innerHTML = `
-    <div class="trends-grid">
-      ${renderChartCard("Power Balance", "kW", scenario.charts.powerBalance)}
-      ${renderChartCard("Solar Allocation", "kW", scenario.charts.solarAllocation)}
-      ${renderChartCard("Consumption Sources", "kW", scenario.charts.loadSources)}
-      ${renderChartCard("Grid Exchange", "kW", scenario.charts.gridExchange)}
-      ${renderChartCard("Battery Flow", "kW", scenario.charts.batteryFlow)}
-      ${renderChartCard("Battery SOC", "%", scenario.charts.battery)}
-      ${renderChartCard("Daily Energy", "kWh", scenario.charts.dailyEnergy)}
-    </div>
-  `;
-  root.appendChild(trends);
+  mountPageCard(root, scenario, state);
   return root;
 }
 
@@ -501,38 +454,19 @@ function mountHistoryCard(container, seriesList, unit) {
   container.appendChild(card);
 }
 
-function mountSummaryCard(container, scenario, sourceState = "automatic") {
-  const card = document.createElement("gosungrow-energy-summary-card-v1");
-  card.setConfig({
-    title: "Energy Summary",
-    labels: {
-      title: "Energy Summary",
-      period_day: "Day",
-      period_month: "Month",
-      period_year: "Year",
-      unavailable: "Unavailable",
-      statistics_unavailable: "Statistics unavailable",
-      name_production: "Production",
-      name_consumption: "Consumption",
-      name_to_grid: "To Grid",
-      name_from_grid: "From Grid",
-      name_to_battery: "To Battery",
-      name_from_battery: "From Battery",
-    },
-    entities: {
-      production: ENTITY_IDS.dailyPvYield,
-      consumption: ENTITY_IDS.dailyConsumption,
-      to_grid: ENTITY_IDS.dailyFeedIn,
-      from_grid: ENTITY_IDS.dailyGridImport,
-      to_battery: ENTITY_IDS.dailyPvToBattery,
-      from_battery: ENTITY_IDS.dailyBatteryDischarge,
-    },
-  });
-  const keys = { production: "p13112", consumption: "p13199", to_grid: "p13173", from_grid: "p13147", to_battery: "p13174", from_battery: "p13029" };
-  const config = { ...card._config, source_policy: { mapping_id: "preview", metrics: Object.fromEntries(Object.entries(card._config.entities).map(([key, entity_id]) => [keys[key], { entity_id, selection_origin: "automatic", verification: "verified", display_decision: "normal", reason: "Synthetic verified daily source" }])) } };
-  if (["withheld", "unverified_manual"].includes(sourceState)) Object.assign(config.source_policy.metrics.p13199, { selection_origin: sourceState === "unverified_manual" ? "manual" : "automatic", verification: "unverified", display_decision: sourceState === "unverified_manual" ? "warned" : "withheld", reason: "Review Data Sources." });
-  card.setConfig(config);
-  card.hass = buildHass(scenario);
+function mountPageCard(container, scenario, { view, sourceState, language }) {
+  const energy = view === "aggregates";
+  const metrics = energy
+    ? { production: "p13112", pv_to_home: "p13116", pv_to_battery: "p13174", feed_in: "p13173", consumption: "p13199", battery_discharge: "p13029", grid_import: "p13147" }
+    : { pv_to_load_power: "pv_to_load_power", battery_to_load_power: "battery_to_load_power", grid_to_load_power: "grid_to_load_power", pv_to_battery_power: "pv_to_battery_power", pv_to_grid_power: "pv_to_grid_power", battery_soc: "p13141" };
+  const entities = energy
+    ? { production: ENTITY_IDS.dailyPvYield, pv_to_home: ENTITY_IDS.dailyPvToLoad, pv_to_battery: ENTITY_IDS.dailyPvToBattery, feed_in: ENTITY_IDS.dailyFeedIn, consumption: ENTITY_IDS.dailyConsumption, battery_discharge: ENTITY_IDS.dailyBatteryDischarge, grid_import: ENTITY_IDS.dailyGridImport }
+    : { pv_to_load_power: ENTITY_IDS.pvToLoadPower, battery_to_load_power: ENTITY_IDS.batteryToLoadPower, grid_to_load_power: ENTITY_IDS.gridToLoadPower, pv_to_battery_power: ENTITY_IDS.pvToBatteryPower, pv_to_grid_power: ENTITY_IDS.pvToGridPower, battery_soc: ENTITY_IDS.batterySoc };
+  const policy = Object.fromEntries(Object.entries(entities).map(([field, entity_id]) => [metrics[field], { entity_id, selection_origin: "automatic", verification: "verified", display_decision: "normal", reason: "Synthetic verified source" }]));
+  if (energy && ["withheld", "unverified_manual"].includes(sourceState)) Object.assign(policy.p13199, { selection_origin: sourceState === "unverified_manual" ? "manual" : "automatic", verification: "unverified", display_decision: sourceState === "unverified_manual" ? "warned" : "withheld", reason: "Review Data Sources." });
+  const card = document.createElement(energy ? "gosungrow-energy-balance-card-v1" : "gosungrow-energy-history-card-v1");
+  card.setConfig({ sources_path: "sources", entities, source_policy: { mapping_id: "preview", metrics: policy } });
+  card.hass = { ...buildHass(scenario), locale: { language } };
   container.appendChild(card);
 }
 
@@ -835,163 +769,59 @@ function buildHass(scenario) {
       if (request?.type !== "recorder/statistics_during_period") {
         return Promise.resolve({});
       }
-      return Promise.resolve(buildStatisticsResponse(request, aggregates));
+      return Promise.resolve(buildStatisticsResponse(request, scenario, aggregates));
     },
   };
 }
 
 function aggregateValues(scenario) {
-  const day = {
-    production: scenario.daily.pvYield,
-    consumption: scenario.daily.pvToLoad + scenario.daily.gridImport + scenario.flows.batteryToLoad * 2.6,
-    to_grid: scenario.daily.feedIn,
-    from_grid: scenario.daily.gridImport,
-    to_battery: scenario.daily.pvToBattery,
-    from_battery: scenario.flows.batteryToLoad * 2.6,
-  };
+  const fromBattery = scenario.flows.batteryToLoad * 2.6;
   return {
-    day,
-    month: scaleAggregate(day, 18.4),
-    year: scaleAggregate(day, 214.6),
+    day: {
+      consumption: scenario.daily.pvToLoad + scenario.daily.gridImport + fromBattery,
+      from_battery: fromBattery,
+    },
   };
 }
 
-function scaleAggregate(values, factor) {
-  return Object.fromEntries(Object.entries(values).map(([key, value]) => [key, Number((value * factor).toFixed(2))]));
-}
-
-function buildStatisticsResponse(request, aggregates) {
-  const metricEntities = {
-    production: ENTITY_IDS.dailyPvYield,
-    consumption: ENTITY_IDS.dailyConsumption,
-    to_grid: ENTITY_IDS.dailyFeedIn,
-    from_grid: ENTITY_IDS.dailyGridImport,
-    to_battery: ENTITY_IDS.dailyPvToBattery,
-    from_battery: ENTITY_IDS.dailyBatteryDischarge,
+// 120 synthetic days: each repeats the scenario with its own share of sun.
+function buildStatisticsResponse(request, scenario, aggregates) {
+  const routes = Object.fromEntries(scenario.charts.routeDetail.map(({ name, values }) => [name, values]));
+  const power = {
+    [ENTITY_IDS.pvToLoadPower]: routes["PV To Home"],
+    [ENTITY_IDS.pvToBatteryPower]: routes["PV To Battery"],
+    [ENTITY_IDS.pvToGridPower]: routes["PV To Grid"],
+    [ENTITY_IDS.batteryToLoadPower]: routes["Battery To Home"],
+    [ENTITY_IDS.gridToLoadPower]: routes["Grid To Home"],
+    [ENTITY_IDS.batterySoc]: scenario.charts.battery[0].values,
   };
-  const start = new Date(request.start_time);
-  const end = new Date(request.end_time);
-  const bucketStarts = request.period === "day" ? dailyBucketStarts(start, end) : monthlyBucketStarts(start, end);
-  const response = {};
-
-  Object.entries(metricEntities).forEach(([metric, entityID]) => {
-    response[entityID] = bucketStarts.map((date, index) => {
-      const value = bucketValue(metric, date, index, request.period, aggregates);
-      return {
-        start: date.toISOString(),
-        sum: Number(value.toFixed(2)),
-      };
-    });
-  });
-
-  return response;
-}
-
-function dailyBucketStarts(start, end) {
-  const current = new Date(start);
-  current.setHours(0, 0, 0, 0);
-  const limit = new Date(end);
-  const output = [];
-  while (current <= limit) {
-    output.push(new Date(current));
-    current.setDate(current.getDate() + 1);
-  }
-  return output;
-}
-
-function monthlyBucketStarts(start, end) {
-  const current = new Date(start);
-  current.setDate(1);
-  current.setHours(0, 0, 0, 0);
-  const limit = new Date(end);
-  const output = [];
-  while (current <= limit) {
-    output.push(new Date(current));
-    current.setMonth(current.getMonth() + 1);
-  }
-  return output;
-}
-
-function bucketValue(metric, date, index, period, aggregates) {
-  const base = period === "day" ? aggregates.day[metric] : aggregates.month[metric];
-  const seasonal = period === "day"
-    ? 0.72 + ((index % 7) * 0.08)
-    : 0.52 + Math.max(0.15, Math.sin(((date.getMonth() + 1) / 12) * Math.PI)) * 0.72;
-  const flowBias = {
-    production: 1,
-    consumption: 0.9,
-    to_grid: 0.75,
-    from_grid: 1.12,
-    to_battery: 0.82,
-    from_battery: 0.72,
-  }[metric] || 1;
-  return Math.max(0, base * seasonal * flowBias);
-}
-
-function renderChartCard(title, unit, seriesList) {
-  const { svg, legend } = buildChartSvg(unit, seriesList);
-  return `
-    <div class="chart-card">
-      <div class="chart-title">${escapeHtml(title)}</div>
-      ${svg}
-      <div class="legend">${legend}</div>
-    </div>
-  `;
-}
-
-function buildChartSvg(unit, seriesList) {
-  const width = 520;
-  const height = 240;
-  const margin = { top: 16, right: 14, bottom: 28, left: 38 };
-  const plotWidth = width - margin.left - margin.right;
-  const plotHeight = height - margin.top - margin.bottom;
-  const values = seriesList.flatMap((seriesDef) => seriesDef.values);
-  const min = Math.min(0, ...values);
-  const max = Math.max(...values, 1);
-  const range = Math.max(max - min, 1);
-  const ticks = 4;
-  const grid = [];
-  const labels = [];
-
-  for (let index = 0; index <= ticks; index += 1) {
-    const y = margin.top + (plotHeight / ticks) * index;
-    const value = max - (range / ticks) * index;
-    grid.push(`<line class="chart-gridline" x1="${margin.left}" y1="${y}" x2="${width - margin.right}" y2="${y}"></line>`);
-    labels.push(`<text class="chart-axis" x="${margin.left - 8}" y="${y + 4}" text-anchor="end">${formatAxis(value)}</text>`);
-  }
-
-  const seriesMarkup = seriesList
-    .map((seriesDef) => {
-      const points = seriesDef.values
-        .map((value, index) => {
-          const x = margin.left + (plotWidth / Math.max(seriesDef.values.length - 1, 1)) * index;
-          const y = margin.top + ((max - value) / range) * plotHeight;
-          return `${x.toFixed(1)},${y.toFixed(1)}`;
-        })
-        .join(" ");
-      return `<polyline fill="none" stroke="${seriesDef.color}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" points="${points}"></polyline>`;
-    })
-    .join("");
-
-  const svg = `
-    <svg class="chart-frame" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none">
-      ${grid.join("")}
-      ${labels.join("")}
-      <text class="chart-axis" x="${margin.left}" y="12">${escapeHtml(unit)}</text>
-      ${seriesMarkup}
-    </svg>
-  `;
-
-  const legend = seriesList
-    .map((seriesDef) => `
-      <span class="legend-item">
-        <span class="legend-dot" style="background:${seriesDef.color};"></span>
-        ${escapeHtml(seriesDef.name)}
-      </span>
-    `)
-    .join("");
-
-  return { svg, legend };
+  const daily = {
+    [ENTITY_IDS.dailyPvYield]: scenario.daily.pvYield,
+    [ENTITY_IDS.dailyPvToLoad]: scenario.daily.pvToLoad,
+    [ENTITY_IDS.dailyPvToBattery]: scenario.daily.pvToBattery,
+    [ENTITY_IDS.dailyFeedIn]: scenario.daily.feedIn,
+    [ENTITY_IDS.dailyGridImport]: scenario.daily.gridImport,
+    [ENTITY_IDS.dailyConsumption]: aggregates.day.consumption,
+    [ENTITY_IDS.dailyBatteryDischarge]: aggregates.day.from_battery,
+  };
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const oldest = new Date(today);
+  oldest.setDate(oldest.getDate() - 119);
+  const from = Math.max(oldest.getTime(), new Date(request.start_time).getTime());
+  const until = Math.min(Date.now(), new Date(request.end_time).getTime());
+  const starts = [];
+  const at = new Date(from);
+  if (request.period === "month") at.setDate(1);
+  if (["month", "day"].includes(request.period)) at.setHours(0, 0, 0, 0);
+  const advance = { "5minute": () => at.setTime(at.getTime() + 300000), hour: () => at.setTime(at.getTime() + 3600000), day: () => at.setDate(at.getDate() + 1), month: () => at.setMonth(at.getMonth() + 1) }[request.period];
+  for (; at.getTime() < until; advance()) starts.push(at.getTime());
+  const share = (time) => 0.72 + (new Date(time).getDate() % 7) * 0.08;
+  return Object.fromEntries(request.statistic_ids.map((id) => [id, starts.map((start) => {
+    if (daily[id] !== undefined) return { start, max: Number((daily[id] * share(start)).toFixed(2)) };
+    const time = new Date(start);
+    return { start, mean: power[id][time.getHours()] * (id === ENTITY_IDS.batterySoc ? 1 : share(start)) };
+  })]));
 }
 
 function stateObj(value, unit) {
@@ -1019,36 +849,6 @@ function series(name, values) {
     values,
     color: SERIES_COLORS[name] || "#ffffff",
   };
-}
-
-function cloneSeries(seriesDef, nameOverride) {
-  return {
-    name: nameOverride || seriesDef.name,
-    values: [...seriesDef.values],
-    color: SERIES_COLORS[nameOverride || seriesDef.name] || seriesDef.color || "#ffffff",
-  };
-}
-
-function findSeries(seriesList, name) {
-  const found = seriesList.find((seriesDef) => seriesDef.name === name);
-  if (!found) {
-    throw new Error(`Missing series ${name}`);
-  }
-  return found;
-}
-
-function formatFixed(value) {
-  return value.toFixed(2);
-}
-
-function formatAxis(value) {
-  if (Math.abs(value) >= 10) {
-    return value.toFixed(0);
-  }
-  if (Math.abs(value) >= 1) {
-    return value.toFixed(1);
-  }
-  return value.toFixed(2);
 }
 
 function escapeHtml(value) {

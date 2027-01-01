@@ -16,6 +16,8 @@ const (
 	dashboardEnergyFlowCardType     = "custom:gosungrow-energy-flow-card-v2"
 	dashboardTodayCardType          = "custom:gosungrow-energy-today-card-v1"
 	dashboardHistoryChartCardType   = "custom:gosungrow-history-chart-card-v1"
+	dashboardHistoryPageCardType    = "custom:gosungrow-energy-history-card-v1"
+	dashboardEnergyPageCardType     = "custom:gosungrow-energy-balance-card-v1"
 	dashboardSourceMappingCardType  = "custom:gosungrow-source-mapping-card-v1"
 	dashboardSourceMappingSchema    = 1
 	dashboardSourceValidationSchema = 2
@@ -1036,7 +1038,6 @@ func anyMapToStringMap(value any) map[string]string {
 
 func dashboardSourceMappingLabels(locale dashboardLocaleBundle) map[string]any {
 	return map[string]any{
-		"title": localeText(locale, "source_title", "Data Sources"), "subtitle": localeText(locale, "source_subtitle", "Review automatic matches or choose a dashboard override."),
 		"automatic": localeText(locale, "source_automatic", "Automatic"), "manual": localeText(locale, "source_manual", "Manual"), "needs_review": localeText(locale, "source_needs_review", "Needs review"), "unavailable": localeText(locale, "unavailable", "Unavailable"),
 		"configure": localeText(locale, "source_configure", "Configure"), "recommended": localeText(locale, "source_recommended", "Recommended"), "other": localeText(locale, "source_other", "Other compatible entities"),
 		"search": localeText(locale, "source_search", "Search entities"), "use_source": localeText(locale, "source_use", "Use this source"), "reset": localeText(locale, "source_reset", "Reset to automatic"), "cancel": localeText(locale, "source_cancel", "Cancel"),
@@ -1049,7 +1050,6 @@ func dashboardSourceMappingLabels(locale dashboardLocaleBundle) map[string]any {
 		"source_meaning_unverified":     localeText(locale, "source_meaning_unverified", "Source meaning could not be verified"),
 		"source_match_unverified":       localeText(locale, "source_match_unverified", "The current automatic source could not be verified."),
 		"source_adopted":                localeText(locale, "source_adopted", "Automatic source updated."),
-		"source_legacy_automatic":       localeText(locale, "source_legacy_automatic", "Legacy automatic — review required"),
 		"source_unsupported_calculated": localeText(locale, "source_unsupported_calculated", "Unsupported calculated source"),
 		"source_native_unavailable":     localeText(locale, "source_native_unavailable", "Native source unavailable"),
 		"source_recommended_automatic":  localeText(locale, "source_recommended_automatic", "Recommended automatic source"),
@@ -1061,11 +1061,16 @@ func dashboardSourceMappingLabels(locale dashboardLocaleBundle) map[string]any {
 		"source_stale":                  localeText(locale, "source_stale", "Dashboard changed; reload and try again."),
 		"source_incompatible":           localeText(locale, "source_incompatible", "This entity is no longer an available compatible source."),
 		"source_save_error":             localeText(locale, "source_save_error", "Could not save the data source. Check your administrator access and connection, then try again."),
-		"confidence_high":               localeText(locale, "source_confidence_high", "High confidence"),
-		"confidence_medium":             localeText(locale, "source_confidence_medium", "Medium confidence"),
-		"confidence_low":                localeText(locale, "source_confidence_low", "Low confidence"),
-		"confidence_manual":             localeText(locale, "source_confidence_manual", "User selected"),
-		"confidence_unknown":            localeText(locale, "source_confidence_unknown", "Confidence unavailable"),
+		"all_fine":                      localeText(locale, "source_all_fine", "All {count} sources are fine"),
+		"all_automatic":                 localeText(locale, "source_all_automatic", "Assigned automatically. There is nothing to do."),
+		"some_manual":                   localeText(locale, "source_some_manual", "Selected manually: {count}. There is nothing to do."),
+		"check_one":                     localeText(locale, "source_check_one", "Check 1 source"),
+		"check_many":                    localeText(locale, "source_check_many", "Check {count} sources"),
+		"others_fine":                   localeText(locale, "source_others_fine", "Other sources in order: {count}"),
+		"count_one":                     localeText(locale, "source_count_one", "1 source"),
+		"count_many":                    localeText(locale, "source_count_many", "{count} sources"),
+		"choose":                        localeText(locale, "source_choose", "Choose source"),
+		"change":                        localeText(locale, "source_change", "Change"),
 		"source_compatible":             localeText(locale, "source_compatible", "Compatible source"),
 		"groups":                        map[string]any{"live_power": localeText(locale, "source_group_live", "Live power"), "today_energy": localeText(locale, "source_group_today", "Today's energy"), "battery": localeText(locale, "source_group_battery", "Battery"), "energy_summary": localeText(locale, "source_group_summary", "Energy summary")},
 	}

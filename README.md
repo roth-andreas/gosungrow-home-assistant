@@ -4,7 +4,7 @@ Custom Home Assistant app for Sungrow iSolarCloud.
 
 The authoritative behavioral contract for the program is [`specs/README.md`](specs/README.md). This README is user-facing guidance; changes to program behavior are specified there first.
 
-GoSungrow logs in to iSolarCloud, publishes entities to Home Assistant through MQTT discovery, and installs managed dashboards for live flow and trends.
+GoSungrow logs in to iSolarCloud, publishes entities to Home Assistant through MQTT discovery, and installs managed dashboards for live flow, energy balance and history.
 
 This repository is based on the original [MickMake/GoSungrow](https://github.com/MickMake/GoSungrow) project and is maintained by [Andreas Roth](https://github.com/roth-andreas) with a focused Home Assistant app deployment model.
 
@@ -17,7 +17,7 @@ This repository is based on the original [MickMake/GoSungrow](https://github.com
 
 <p align="center">
   <img src=".github/assets/dashboard-overview.png" alt="GoSungrow overview dashboard" width="49%" />
-  <img src=".github/assets/dashboard-trends.png" alt="GoSungrow trends dashboard" width="49%" />
+  <img src=".github/assets/dashboard-history.png" alt="GoSungrow history page with example data" width="49%" />
 </p>
 
 ## Requirements
@@ -59,7 +59,8 @@ For almost everyone, the only app settings you need are:
 - MQTT-discovered Sungrow entities in Home Assistant
 - one stable plant-level live PV entity that uses a native plant total or a complete AC/DC sum across producer devices
 - a managed `Overview` dashboard for live flow and daily summary
-- a managed `Trends` dashboard for deeper energy analysis
+- a managed `Energy` page that compares solar yield and consumption per week, month, year or in total
+- a managed `History` page to step through earlier days, weeks and months
 - support for `aarch64` and `amd64`
 
 ## Configuration
@@ -117,7 +118,11 @@ Today shows where the solar yield went and where the consumption came from. A gr
 
 While live data connects, Live Flow shows the regular values paler with their time. Without live data its connections are calculated from the same plant readings as the circles when these fit together. Small differences are losses in the inverter.
 
-Charts on the Overview show the time of the last change. Live Flow can be newer in live mode, so values may differ. In Aggregates, select a value to show only that series. Phones show the latest periods when not all bars fit.
+Charts on the Overview show the time of the last change. Live Flow can be newer in live mode, so values may differ.
+
+Energy shows where the electricity came from and where the solar power went. History shows how the home was supplied and how the battery level changed. Use the arrows to open earlier periods, and **Today** to return. Point at a chart to see the values at that time. The arrows end at the first day that Home Assistant has recorded. Missing values stay empty and are named as missing.
+
+History derives its energy amounts from average power, marked with ≈, so they can differ slightly from the daily counters. The gear on both pages opens Data Sources, which lists the sources that need a check first.
 
 ## Battery power in Live Flow
 

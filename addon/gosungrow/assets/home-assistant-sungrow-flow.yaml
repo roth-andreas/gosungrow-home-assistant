@@ -2,7 +2,6 @@ title: GoSungrow Flow
 views:
   - title: Overview
     path: overview
-    icon: mdi:solar-power
     type: sections
     max_columns: 3
     dense_section_placement: true
@@ -148,219 +147,90 @@ views:
                 name: Grid Import
                 color: "#3b86f0"
 
-  - title: Aggregates
+  - title: Energy
     path: aggregates
-    icon: mdi:chart-bar
-    type: sections
-    max_columns: 2
-    dense_section_placement: true
-    sections:
-      - type: grid
-        column_span: 2
-        cards:
-          - type: heading
-            heading: Energy Summary
-            icon: mdi:lightning-bolt-circle
-          - type: custom:gosungrow-energy-summary-card-v1
-            layout_options:
-              grid_columns: full
-              grid_rows: 6
-            buckets:
-              day: 14
-              month: 12
-              year: 5
-            labels:
-              period_day: Day
-              period_month: Month
-              period_year: Year
-              unavailable: Unavailable
-              statistics_unavailable: Statistics unavailable
-              no_statistics: No statistics yet
-              name_production: Production
-              name_consumption: Consumption
-              name_to_grid: To Grid
-              name_from_grid: From Grid
-              name_to_battery: To Battery
-              name_from_battery: From Battery
-            entities:
-              production: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13112
-              consumption: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13199
-              to_grid: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13173
-              from_grid: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13147
-              to_battery: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13174
-              from_battery: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13029
+    type: panel
+    cards:
+      - type: custom:gosungrow-energy-balance-card-v1
+        sources_path: data-sources
+        labels:
+          period_week: Week
+          period_month: Month
+          period_year: Year
+          period_total: Total
+          previous: Previous period
+          next: Next period
+          today: Today
+          sources: Data Sources
+          production: PV Yield
+          consumption: Consumption
+          average: Ø {value} per day
+          since: Since {date}
+          consumption_sources: Where did the electricity come from?
+          solar_use: Where did the solar power go?
+          per_day: kWh per day
+          per_month: kWh per month
+          per_year: kWh per year
+          pv_to_home: Direct To Home
+          pv_to_battery: Into Battery
+          feed_in: Feed-in
+          solar_to_home: Direct From Solar
+          battery_discharge: Out Of Battery
+          grid_import: Grid Import
+          not_assigned: Not assigned
+          no_data: No values in this period
+          incomplete: Some values are missing in this period.
+          failed: Statistics unavailable
+        entities:
+          production: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13112
+          pv_to_home: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13116
+          pv_to_battery: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13174
+          feed_in: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13173
+          consumption: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13199
+          battery_discharge: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13029
+          grid_import: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13147
 
-  - title: Trends
+  - title: History
     path: trends
-    icon: mdi:chart-line
-    type: sections
-    max_columns: 2
-    dense_section_placement: true
-    sections:
-      - type: grid
-        cards:
-          - type: heading
-            heading: Power Balance
-            icon: mdi:chart-line
-          - type: history-graph
-            layout_options:
-              grid_columns: full
-              grid_rows: 5
-            hours_to_show: 24
-            refresh_interval: 60
-            entities:
-              - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_pv_power
-                name: PV
-                color: "#e8a200"
-              - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_load_power
-                name: Consumption
-                color: "#87919a"
-              - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_grid_power
-                name: Grid
-                color: "#3b86f0"
-              - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_battery_power
-                name: Battery
-                color: "#16a765"
-
-      - type: grid
-        cards:
-          - type: heading
-            heading: Solar Allocation
-            icon: mdi:solar-power-variant
-          - type: history-graph
-            layout_options:
-              grid_columns: full
-              grid_rows: 5
-            hours_to_show: 24
-            refresh_interval: 60
-            entities:
-              - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_pv_to_load_power
-                name: PV To Home
-                color: "#e8a200"
-              - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_pv_to_battery_power
-                name: PV To Battery
-                color: "#16a765"
-              - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_pv_to_grid_power
-                name: PV To Grid
-                color: "#8b67e0"
-
-      - type: grid
-        cards:
-          - type: heading
-            heading: Consumption Sources
-            icon: mdi:home-lightning-bolt-outline
-          - type: history-graph
-            layout_options:
-              grid_columns: full
-              grid_rows: 5
-            hours_to_show: 24
-            refresh_interval: 60
-            entities:
-              - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_pv_to_load_power
-                name: PV To Home
-                color: "#e8a200"
-              - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_battery_to_load_power
-                name: Battery To Home
-                color: "#16a765"
-              - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_grid_to_load_power
-                name: Grid To Home
-                color: "#3b86f0"
-
-      - type: grid
-        cards:
-          - type: heading
-            heading: Grid Exchange
-            icon: mdi:transmission-tower-export
-          - type: history-graph
-            layout_options:
-              grid_columns: full
-              grid_rows: 5
-            hours_to_show: 24
-            refresh_interval: 60
-            entities:
-              - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_grid_power
-                name: Grid Net
-                color: "#87919a"
-              - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_grid_to_load_power
-                name: Grid To Home
-                color: "#3b86f0"
-              - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_pv_to_grid_power
-                name: PV To Grid
-                color: "#8b67e0"
-
-      - type: grid
-        cards:
-          - type: heading
-            heading: Battery Flow
-            icon: mdi:battery-charging
-          - type: history-graph
-            layout_options:
-              grid_columns: full
-              grid_rows: 5
-            hours_to_show: 24
-            refresh_interval: 60
-            entities:
-              - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_battery_power
-                name: Battery Power
-                color: "#87919a"
-              - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_pv_to_battery_power
-                name: PV To Battery
-                color: "#16a765"
-              - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_grid_to_battery_power
-                name: Grid To Battery
-                color: "#3b86f0"
-              - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_battery_to_load_power
-                name: Discharge
-                color: "#0e7c7b"
-
-      - type: grid
-        cards:
-          - type: heading
-            heading: Battery SOC
-            icon: mdi:battery-high
-          - type: history-graph
-            layout_options:
-              grid_columns: full
-              grid_rows: 5
-            hours_to_show: 24
-            refresh_interval: 120
-            entities:
-              - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13141
-                name: Battery SOC
-                color: "#16a765"
-
-      - type: grid
-        cards:
-          - type: heading
-            heading: Daily Energy
-            icon: mdi:chart-areaspline
-          - type: history-graph
-            layout_options:
-              grid_columns: full
-              grid_rows: 5
-            hours_to_show: 24
-            refresh_interval: 300
-            entities:
-              - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13112
-                name: PV Yield
-                color: "#e8a200"
-              - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13116
-                name: PV To Home
-                color: "#b86e00"
-              - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13174
-                name: PV To Battery
-                color: "#16a765"
-              - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13173
-                name: Feed-in
-                color: "#8b67e0"
-              - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13147
-                name: Grid Import
-                color: "#3b86f0"
+    type: panel
+    cards:
+      - type: custom:gosungrow-energy-history-card-v1
+        sources_path: data-sources
+        labels:
+          period_day: Day
+          period_week: Week
+          period_month: Month
+          previous: Previous period
+          next: Next period
+          today: Today
+          sources: Data Sources
+          home_supply: Home Supply
+          solar_allocation: Solar Allocation
+          battery_level: Battery Level
+          consumption: Consumption
+          production: PV Yield
+          between: Between {low} and {high} %
+          solar_to_home: Direct From Solar
+          battery_to_home: Out Of Battery
+          grid_to_home: Grid Import
+          pv_to_home: Direct To Home
+          pv_to_battery: Into Battery
+          feed_in: Feed-in
+          no_data: No values in this period
+          incomplete: Some values are missing in this period.
+          failed: History unavailable
+        entities:
+          pv_to_load_power: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_pv_to_load_power
+          battery_to_load_power: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_battery_to_load_power
+          grid_to_load_power: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_grid_to_load_power
+          pv_to_battery_power: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_pv_to_battery_power
+          pv_to_grid_power: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_pv_to_grid_power
+          battery_soc: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13141
 
   - title: Data Sources
     path: data-sources
-    icon: mdi:tune-variant
     type: panel
+    subview: true
     cards:
       - type: custom:gosungrow-source-mapping-card-v1
         mapping_id: YOUR_ESS_PS_KEY

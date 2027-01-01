@@ -24,10 +24,9 @@ type dashboardLocaleBundle struct {
 var defaultDashboardLocaleBundle = dashboardLocaleBundle{
 	Dashboard: map[string]string{
 		"view_overview":                 "Overview",
-		"view_aggregates":               "Aggregates",
-		"view_trends":                   "Trends",
+		"view_aggregates":               "Energy",
+		"view_trends":                   "History",
 		"view_data_sources":             "Data Sources",
-		"source_title":                  "Data Sources",
 		"source_withheld":               "Source withheld. Review Data Sources.",
 		"source_manual_unverified":      "Unverified manual source. Review Data Sources.",
 		"source_unverified":             "Unverified manual source",
@@ -40,7 +39,6 @@ var defaultDashboardLocaleBundle = dashboardLocaleBundle{
 		"source_meaning_conflict":       "Canonical source meaning conflicts with this metric",
 		"source_unit_missing":           "Source unit not observed",
 		"source_review":                 "Review Data Sources.",
-		"source_subtitle":               "Review automatic matches or choose a dashboard override.",
 		"native_fallback_source_notice": "Enhanced dashboard cards are temporarily unavailable. Live data remains available, but source editing may be unavailable until automatic recovery completes.",
 		"source_automatic":              "Automatic",
 		"source_manual":                 "Manual",
@@ -56,7 +54,6 @@ var defaultDashboardLocaleBundle = dashboardLocaleBundle{
 		"source_match_update":           "A safer automatic source is available.",
 		"source_match_unverified":       "The current automatic source could not be verified.",
 		"source_adopted":                "Automatic source updated.",
-		"source_legacy_automatic":       "Legacy automatic — review required",
 		"source_unsupported_calculated": "Unsupported calculated source",
 		"source_native_unavailable":     "Native source unavailable",
 		"source_recommended_automatic":  "Recommended automatic source",
@@ -69,11 +66,6 @@ var defaultDashboardLocaleBundle = dashboardLocaleBundle{
 		"source_stale":                  "Dashboard changed; reload and try again.",
 		"source_incompatible":           "This entity is no longer an available compatible source.",
 		"source_save_error":             "Could not save the data source. Check your administrator access and connection, then try again.",
-		"source_confidence_high":        "High confidence",
-		"source_confidence_medium":      "Medium confidence",
-		"source_confidence_low":         "Low confidence",
-		"source_confidence_manual":      "User selected",
-		"source_confidence_unknown":     "Confidence unavailable",
 		"source_compatible":             "Compatible source",
 		"source_group_live":             "Live power",
 		"source_group_today":            "Today's energy",
@@ -90,27 +82,12 @@ var defaultDashboardLocaleBundle = dashboardLocaleBundle{
 		"heading_battery":          "Battery",
 		"heading_daily_energy":     "Daily Energy",
 		"heading_solar_allocation": "Solar Allocation",
-		"heading_load_sources":     "Consumption Sources",
-		"heading_grid_exchange":    "Grid Exchange",
-		"heading_battery_flow":     "Battery Flow",
-		"heading_battery_soc":      "Battery SOC",
-		"heading_energy_summary":   "Energy Summary",
 		"name_pv_yield":            "PV Yield",
 		"name_pv_to_load":          "PV To Home",
 		"name_pv_to_battery":       "PV To Battery",
-		"name_pv_to_grid":          "PV To Grid",
 		"name_feed_in":             "Feed-in",
 		"name_grid_import":         "Grid Import",
-		"name_production":          "Production",
 		"name_consumption":         "Consumption",
-		"name_to_grid":             "To Grid",
-		"name_from_grid":           "From Grid",
-		"name_to_battery":          "To Battery",
-		"name_from_battery":        "From Battery",
-		"name_grid_to_load":        "Grid To Home",
-		"name_battery_to_load":     "Battery To Home",
-		"name_grid_to_battery":     "Grid To Battery",
-		"name_grid_net":            "Grid Net",
 		"today_pv_to_home":         "Direct To Home",
 		"today_pv_to_battery":      "Into Battery",
 		"today_from_solar":         "Direct From Solar",
@@ -121,17 +98,39 @@ var defaultDashboardLocaleBundle = dashboardLocaleBundle{
 		"chart_last_change":        "Last change",
 		"chart_unavailable":        "History unavailable",
 		"name_battery_soc":         "Battery SOC",
-		"name_battery_power":       "Battery Power",
-		"name_discharge":           "Discharge",
 		"period_day":               "Day",
 		"period_month":             "Month",
 		"period_year":              "Year",
 		"unavailable":              "Unavailable",
 		"statistics_unavailable":   "Statistics unavailable",
-		"no_statistics":            "No statistics yet",
 		"name_pv":                  "PV",
 		"name_grid":                "Grid",
 		"name_battery":             "Battery",
+		"heading_home_supply":      "Home Supply",
+		"period_week":              "Week",
+		"period_total":             "Total",
+		"period_previous":          "Previous period",
+		"period_next":              "Next period",
+		"period_since":             "Since {date}",
+		"period_average":           "Ø {value} per day",
+		"period_no_data":           "No values in this period",
+		"period_incomplete":        "Some values are missing in this period.",
+		"balance_consumption":      "Where did the electricity come from?",
+		"balance_solar":            "Where did the solar power go?",
+		"unit_per_day":             "kWh per day",
+		"unit_per_month":           "kWh per month",
+		"unit_per_year":            "kWh per year",
+		"chart_between":            "Between {low} and {high} %",
+		"source_all_fine":          "All {count} sources are fine",
+		"source_all_automatic":     "Assigned automatically. There is nothing to do.",
+		"source_some_manual":       "Selected manually: {count}. There is nothing to do.",
+		"source_check_one":         "Check 1 source",
+		"source_check_many":        "Check {count} sources",
+		"source_others_fine":       "Other sources in order: {count}",
+		"source_count_one":         "1 source",
+		"source_count_many":        "{count} sources",
+		"source_choose":            "Choose source",
+		"source_change":            "Change",
 	},
 	FlowCard: map[string]string{
 		"node_pv":                    "PV",
@@ -230,6 +229,12 @@ func mergeDashboardLocale(base dashboardLocaleBundle, override dashboardLocaleBu
 	return ret
 }
 
+// dashboardFormerViewTitles lists the titles of renamed views in all languages.
+var dashboardFormerViewTitles = map[string][]string{
+	"view_aggregates": {"Aggregates", "Aggregate", "Aggregat", "Acumulados"},
+	"view_trends":     {"Trends", "Trender", "Tendencias"},
+}
+
 // dashboardViewTitles maps every supported translation of a prototype view
 // title to its translation in the current bundle.
 func dashboardViewTitles(assetDir string, current dashboardLocaleBundle) (map[string]string, error) {
@@ -243,6 +248,11 @@ func dashboardViewTitles(assetDir string, current dashboardLocaleBundle) (map[st
 			if strings.HasPrefix(key, "view_") {
 				ret[title] = current.Dashboard[key]
 			}
+		}
+	}
+	for key, titles := range dashboardFormerViewTitles {
+		for _, title := range titles {
+			ret[title] = current.Dashboard[key]
 		}
 	}
 	return ret, nil

@@ -192,16 +192,11 @@ func TestDashboardHistoryChartColors(t *testing.T) {
 	if err := yaml.Unmarshal(raw, &dashboard); err != nil {
 		t.Fatal(err)
 	}
-	const solar, solarDetail, battery, discharge, gridImport, export, neutral = "#e8a200", "#b86e00", "#16a765", "#0e7c7b", "#3b86f0", "#8b67e0", "#87919a"
+	const solar, solarDetail, battery, gridImport, export, neutral = "#e8a200", "#b86e00", "#16a765", "#3b86f0", "#8b67e0", "#87919a"
 	expected := map[string][]string{
-		"Power Balance":       {solar, neutral, gridImport, battery},
-		"Battery":             {battery},
-		"Daily Energy":        {solar, solarDetail, battery, export, gridImport},
-		"Solar Allocation":    {solar, battery, export},
-		"Consumption Sources": {solar, battery, gridImport},
-		"Grid Exchange":       {neutral, gridImport, export},
-		"Battery Flow":        {neutral, battery, gridImport, discharge},
-		"Battery SOC":         {battery},
+		"Power Balance": {solar, neutral, gridImport, battery},
+		"Battery":       {battery},
+		"Daily Energy":  {solar, solarDetail, battery, export, gridImport},
 	}
 	charts := 0
 	for _, view := range dashboard.Views {
@@ -211,7 +206,7 @@ func TestDashboardHistoryChartColors(t *testing.T) {
 				if card.Type == "heading" {
 					heading = card.Heading
 				}
-				if want := map[bool]string{true: dashboardHistoryChartCardType, false: "history-graph"}[view.Path == "overview"]; card.Type != want {
+				if card.Type != dashboardHistoryChartCardType {
 					continue
 				}
 				charts++
@@ -225,8 +220,8 @@ func TestDashboardHistoryChartColors(t *testing.T) {
 			}
 		}
 	}
-	if charts != 10 {
-		t.Fatalf("checked %d history charts, want 10", charts)
+	if charts != 3 {
+		t.Fatalf("checked %d history charts, want 3", charts)
 	}
 
 	card, err := os.ReadFile(filepath.Join(assetDir, "gosungrow-energy-flow-card-v2.js"))
@@ -299,7 +294,7 @@ func TestDashboardViewTitlesFollowTheLanguage(t *testing.T) {
 		t.Fatal(err)
 	}
 	for saved, want := range map[string]string{
-		"Overview": "Übersicht", "Agregat": "Agregat", "Aggregat": "Aggregate", "Fuentes de datos": "Datenquellen", "Trends": "Trends",
+		"Overview": "Übersicht", "Agregat": "Agregat", "Aggregat": "Energie", "Roof Aggregates": "Roof Energie", "Tendencias": "Verlauf", "Historik": "Verlauf", "Fuentes de datos": "Datenquellen", "Trends": "Verlauf",
 		"Roof Data Sources": "Roof Datenquellen", "My view": "My view", "RoofOverview": "RoofOverview",
 	} {
 		if got := relocalizeDashboardViewTitle(saved, titles); got != want {

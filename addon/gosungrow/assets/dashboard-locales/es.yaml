@@ -13,11 +13,9 @@ dashboard:
   source_review: Revisa las fuentes de datos.
   native_fallback_source_notice: Las tarjetas avanzadas no estan disponibles temporalmente. Los datos en directo siguen visibles; la edicion de fuentes puede no estar disponible hasta la recuperacion automatica.
   view_overview: Vista general
-  view_aggregates: Acumulados
-  view_trends: Tendencias
+  view_aggregates: Energía
+  view_trends: Historial
   view_data_sources: Fuentes de datos
-  source_title: Fuentes de datos
-  source_subtitle: Revisa los emparejamientos automáticos o selecciona una fuente personalizada para el dashboard.
   source_automatic: Automático
   source_manual: Manual
   source_needs_review: Requiere revisión
@@ -32,7 +30,6 @@ dashboard:
   source_match_update: Hay disponible una fuente automática más precisa.
   source_match_unverified: No se pudo verificar la fuente automática actual.
   source_adopted: Fuente automática actualizada.
-  source_legacy_automatic: Automática heredada — requiere revisión
   source_unsupported_calculated: Fuente calculada no compatible
   source_native_unavailable: Fuente nativa no disponible
   source_recommended_automatic: Fuente automática recomendada
@@ -44,11 +41,6 @@ dashboard:
   source_stale: El dashboard ha cambiado; recarga e inténtalo de nuevo.
   source_incompatible: Esta entidad ya no está disponible como fuente compatible.
   source_save_error: No se pudo guardar la fuente de datos. Comprueba tus permisos de administrador y la conexión, e inténtalo de nuevo.
-  source_confidence_high: Alta confianza
-  source_confidence_medium: Confianza media
-  source_confidence_low: Baja confianza
-  source_confidence_manual: Seleccionada por el usuario
-  source_confidence_unknown: Confianza no disponible
   source_compatible: Fuente compatible
   source_readonly: Solo los administradores de Home Assistant pueden cambiar las fuentes de datos.
   source_group_live: Potencia en tiempo real
@@ -79,26 +71,12 @@ dashboard:
   heading_battery: Batería
   heading_daily_energy: Energía diaria
   heading_solar_allocation: Distribución solar
-  heading_load_sources: Fuentes de consumo
-  heading_grid_exchange: Intercambio con la red
-  heading_battery_flow: Flujo de batería
-  heading_battery_soc: Carga de batería (SOC)
-  heading_energy_summary: Resumen energético
   name_pv_yield: Rendimiento FV
   name_pv_to_load: FV a Casa
   name_pv_to_battery: FV a Batería
-  name_pv_to_grid: FV a Red
   name_feed_in: Inyección a la red
   name_grid_import: Importación de red
-  name_production: Producción
   name_consumption: Consumo
-  name_to_grid: A la red
-  name_from_grid: De la red
-  name_to_battery: A la batería
-  name_from_battery: De la batería
-  name_grid_to_load: Red a Casa
-  name_battery_to_load: Batería a Casa
-  name_grid_to_battery: Red a Batería
   today_pv_to_home: Directo a casa
   today_pv_to_battery: A la batería
   today_from_solar: Directo del sol
@@ -108,19 +86,40 @@ dashboard:
   chart_period: Últimas 24 horas
   chart_last_change: Último cambio
   chart_unavailable: Historial no disponible
-  name_grid_net: Red neto
   name_battery_soc: Carga de batería (SOC)
-  name_battery_power: Potencia de batería
-  name_discharge: Descarga
   period_day: Día
   period_month: Mes
   period_year: Año
   unavailable: No disponible
   statistics_unavailable: Estadísticas no disponibles
-  no_statistics: Sin estadísticas aún
   name_pv: Solar
   name_grid: Red
   name_battery: Batería
+  heading_home_supply: Suministro de la casa
+  period_week: Semana
+  period_total: Total
+  period_previous: Período anterior
+  period_next: Período siguiente
+  period_since: "Desde el {date}"
+  period_average: "Ø {value} por día"
+  period_no_data: Sin valores en este período
+  period_incomplete: Faltan algunos valores en este período.
+  balance_consumption: "¿De dónde vino la electricidad?"
+  balance_solar: "¿Adónde fue la energía solar?"
+  unit_per_day: kWh por día
+  unit_per_month: kWh por mes
+  unit_per_year: kWh por año
+  chart_between: "Entre {low} y {high} %"
+  source_all_fine: "Las {count} fuentes están bien"
+  source_all_automatic: Asignadas automáticamente. No tienes que hacer nada.
+  source_some_manual: "Seleccionadas manualmente: {count}. No tienes que hacer nada."
+  source_check_one: Revisar 1 fuente
+  source_check_many: "Revisar {count} fuentes"
+  source_others_fine: "Otras fuentes en orden: {count}"
+  source_count_one: 1 fuente
+  source_count_many: "{count} fuentes"
+  source_choose: Elegir fuente
+  source_change: Cambiar
 flow_card:
   node_pv: Solar
   node_grid: Red

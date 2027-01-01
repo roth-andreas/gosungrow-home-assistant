@@ -276,3 +276,7 @@ REQ-DASH-055 and REQ-ACC-287: `cmd/dashboard_i18n.go`, `cmd/dashboard_target_dis
 REQ-CARD-034, REQ-LIVE-040 and REQ-ACC-288 to REQ-ACC-290: `addon/gosungrow/assets/gosungrow-energy-flow-card-v2.js` and `cmd/dashboard_live_session.go`, covered by `tools/test_energy_summary_card.mjs` and `cmd/dashboard_live_test.go`.
 
 REQ-CARD-035 to REQ-CARD-037 and REQ-ACC-291 to REQ-ACC-293: `addon/gosungrow/assets/gosungrow-energy-flow-card-v2.js`, covered by `tools/test_energy_summary_card.mjs` and responsive review.
+
+REQ-CARD-038 to REQ-CARD-041, REQ-SRC-035, REQ-ACC-294 to REQ-ACC-298 and REQ-ACC-300: `addon/gosungrow/assets/gosungrow-energy-flow-card-v2.js`, covered by `tools/test_energy_summary_card.mjs`, `tools/preview/gosungrow-source-mapping-card.test.cjs` and responsive review.
+
+REQ-DASH-008, REQ-DASH-010, REQ-DASH-016, REQ-DASH-032 and REQ-ACC-299: `addon/gosungrow/assets/home-assistant-sungrow-flow.yaml`, `cmd/dashboard_i18n.go`, `cmd/dashboard_pages.go` and `cmd/dashboard_asset_lifecycle.go`, covered by `cmd/dashboard_pages_test.go` and `cmd/dashboard_i18n_test.go`.

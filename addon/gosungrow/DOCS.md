@@ -1,6 +1,6 @@
 # Home Assistant App: GoSungrow
 
-GoSungrow connects to Sungrow iSolarCloud, publishes MQTT discovery data for Home Assistant, and installs managed dashboards for live flow and trends.
+GoSungrow connects to Sungrow iSolarCloud, publishes MQTT discovery data for Home Assistant, and installs managed dashboards for live flow, energy balance and history.
 
 Exact program behavior is defined by the repository's `specs/` directory; this document is installation and operating guidance.
 

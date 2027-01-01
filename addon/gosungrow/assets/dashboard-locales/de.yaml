@@ -13,11 +13,9 @@ dashboard:
   source_review: Bitte Datenquellen prüfen.
   native_fallback_source_notice: Erweiterte Dashboard-Karten sind voruebergehend nicht verfuegbar. Live-Daten bleiben sichtbar; die Quellenauswahl kann bis zur automatischen Wiederherstellung nicht verfuegbar sein.
   view_overview: "\u00dcbersicht"
-  view_aggregates: Aggregate
-  view_trends: Trends
+  view_aggregates: Energie
+  view_trends: Verlauf
   view_data_sources: Datenquellen
-  source_title: Datenquellen
-  source_subtitle: Automatische Zuordnungen prüfen oder eine Dashboard-Quelle auswählen.
   source_automatic: Automatisch
   source_manual: Manuell
   source_needs_review: Prüfung nötig
@@ -32,7 +30,6 @@ dashboard:
   source_match_update: Eine sicherere automatische Quelle ist verfügbar.
   source_match_unverified: Die aktuelle automatische Quelle konnte nicht verifiziert werden.
   source_adopted: Automatische Quelle aktualisiert.
-  source_legacy_automatic: Veraltete automatische Zuordnung — Prüfung erforderlich
   source_unsupported_calculated: Nicht unterstützte berechnete Quelle
   source_native_unavailable: Native Quelle nicht verfügbar
   source_recommended_automatic: Empfohlene automatische Quelle
@@ -44,11 +41,6 @@ dashboard:
   source_stale: Das Dashboard wurde geändert. Bitte neu laden und erneut versuchen.
   source_incompatible: Diese Entität ist nicht mehr als kompatible Quelle verfügbar.
   source_save_error: Datenquelle konnte nicht gespeichert werden. Administratorrechte und Verbindung prüfen und erneut versuchen.
-  source_confidence_high: Hohe Zuverlässigkeit
-  source_confidence_medium: Mittlere Zuverlässigkeit
-  source_confidence_low: Niedrige Zuverlässigkeit
-  source_confidence_manual: Vom Benutzer gewählt
-  source_confidence_unknown: Zuverlässigkeit unbekannt
   source_compatible: Kompatible Quelle
   source_readonly: Nur Home-Assistant-Administratoren können Datenquellen ändern.
   source_group_live: Aktuelle Leistung
@@ -78,27 +70,13 @@ dashboard:
   heading_power_balance: Leistungsbilanz
   heading_battery: Batterie
   heading_daily_energy: Tagesenergie
-  heading_solar_allocation: Solare Verteilung
-  heading_load_sources: Verbrauchsquellen
-  heading_grid_exchange: Netzaustausch
-  heading_battery_flow: Batteriefluss
-  heading_battery_soc: Batterie-SOC
-  heading_energy_summary: Energieübersicht
+  heading_solar_allocation: Solarverteilung
   name_pv_yield: PV-Ertrag
   name_pv_to_load: PV zu Haus
   name_pv_to_battery: PV zu Batterie
-  name_pv_to_grid: PV zu Netz
   name_feed_in: Einspeisung
   name_grid_import: Netzbezug
-  name_production: Produktion
   name_consumption: Verbrauch
-  name_to_grid: Ins Netz
-  name_from_grid: Aus dem Netz
-  name_to_battery: In die Batterie
-  name_from_battery: Aus der Batterie
-  name_grid_to_load: Netz zu Haus
-  name_battery_to_load: Batterie zu Haus
-  name_grid_to_battery: Netz zu Batterie
   today_pv_to_home: Direkt ins Haus
   today_pv_to_battery: In die Batterie
   today_from_solar: Direkt von Solar
@@ -108,19 +86,40 @@ dashboard:
   chart_period: Letzte 24 Stunden
   chart_last_change: Letzte Änderung
   chart_unavailable: Verlauf nicht verfügbar
-  name_grid_net: Netz Netto
   name_battery_soc: Batterie-SOC
-  name_battery_power: Batterieleistung
-  name_discharge: Entladen
   period_day: Tag
   period_month: Monat
   period_year: Jahr
   unavailable: Nicht verfügbar
   statistics_unavailable: Statistik nicht verfügbar
-  no_statistics: Noch keine Statistik
   name_pv: PV
   name_grid: Netz
   name_battery: Batterie
+  heading_home_supply: Hausversorgung
+  period_week: Woche
+  period_total: Gesamt
+  period_previous: Vorheriger Zeitraum
+  period_next: Nächster Zeitraum
+  period_since: "Seit {date}"
+  period_average: "Ø {value} pro Tag"
+  period_no_data: Keine Werte in diesem Zeitraum
+  period_incomplete: In diesem Zeitraum fehlen einige Werte.
+  balance_consumption: Woher kam der Strom?
+  balance_solar: Wohin ging der Solarstrom?
+  unit_per_day: kWh pro Tag
+  unit_per_month: kWh pro Monat
+  unit_per_year: kWh pro Jahr
+  chart_between: "Zwischen {low} und {high} %"
+  source_all_fine: "Alle {count} Quellen in Ordnung"
+  source_all_automatic: Automatisch zugeordnet. Du musst nichts tun.
+  source_some_manual: "Manuell ausgewählt: {count}. Du musst nichts tun."
+  source_check_one: 1 Quelle prüfen
+  source_check_many: "{count} Quellen prüfen"
+  source_others_fine: "Andere Quellen in Ordnung: {count}"
+  source_count_one: 1 Quelle
+  source_count_many: "{count} Quellen"
+  source_choose: Quelle wählen
+  source_change: Ändern
 flow_card:
   node_pv: PV
   node_grid: Netz

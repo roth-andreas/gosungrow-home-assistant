@@ -588,7 +588,7 @@ func TestNativeDashboardFallbackRemovesCustomCardsAndKeepsCanonicalOrder(t *test
 				},
 			}}},
 			map[string]any{"path": "aggregates", "cards": []any{map[string]any{
-				"type": "custom:gosungrow-energy-summary-card-v1", "entities": map[string]any{"production": "sensor.production", "consumption": "sensor.consumption"},
+				"type": dashboardEnergyPageCardType, "entities": map[string]any{"production": "sensor.production", "consumption": "sensor.consumption"},
 			}}},
 			map[string]any{"path": "data-sources", "cards": []any{map[string]any{"type": dashboardSourceMappingCardType}}},
 			map[string]any{"path": "today", "cards": []any{map[string]any{
@@ -620,7 +620,7 @@ func TestNativeDashboardFallbackRemovesCustomCardsAndKeepsCanonicalOrder(t *test
 		t.Fatalf("source mapping was not replaced with native informational card: %v", got)
 	}
 	today := views[3].(map[string]any)["cards"].([]any)[0].(map[string]any)
-	if rows := today["entities"].([]any); today["title"] != "Today" || len(rows) != 2 || rows[0].(map[string]any)["name"] != "Production" || rows[1].(map[string]any)["entity"] != "sensor.soc" {
+	if rows := today["entities"].([]any); today["title"] != "Today" || len(rows) != 2 || rows[0].(map[string]any)["name"] != "PV Yield" || rows[1].(map[string]any)["entity"] != "sensor.soc" {
 		t.Fatalf("unexpected native balance: %#v", today)
 	}
 }
@@ -1170,22 +1170,26 @@ func TestBundledDashboardTemplateRenders(t *testing.T) {
 	if got := views[3].(map[string]any)["path"]; got != "data-sources" {
 		t.Fatalf("expected fourth bundled dashboard view to be data-sources, got %v", got)
 	}
-	if got := views[3].(map[string]any)["type"]; got != "panel" {
-		t.Fatalf("expected data-sources to use a full-width panel view, got %v", got)
+	for _, raw := range views[1:] {
+		if view := raw.(map[string]any); view["type"] != "panel" {
+			t.Fatalf("expected a full-width panel view, got %v", view)
+		}
+	}
+	if got := views[3].(map[string]any)["subview"]; got != true {
+		t.Fatalf("expected data-sources to be a subview, got %v", got)
 	}
 
 	text := string(rendered)
 	if !strings.Contains(text, "\"type\":\"custom:gosungrow-energy-flow-card-v2\"") {
 		t.Fatal("expected custom GoSungrow flow card in bundled dashboard")
 	}
-	if !strings.Contains(text, "\"type\":\"custom:gosungrow-energy-summary-card-v1\"") {
-		t.Fatal("expected custom GoSungrow energy summary card in bundled dashboard")
+	for _, kind := range []string{dashboardEnergyPageCardType, dashboardHistoryPageCardType} {
+		if !strings.Contains(text, "\"type\":\""+kind+"\"") {
+			t.Fatalf("expected %s in bundled dashboard", kind)
+		}
 	}
 	if !strings.Contains(text, "\"type\":\"custom:gosungrow-source-mapping-card-v1\"") {
 		t.Fatal("expected custom GoSungrow source mapping card in bundled dashboard")
-	}
-	if !strings.Contains(text, "\"buckets\":{\"day\":14,\"month\":12,\"year\":5}") {
-		t.Fatal("expected summary card bucket defaults in bundled dashboard")
 	}
 	if !strings.Contains(text, "sensor.gosungrow_virtual_5072099_14_1_1_pv_to_grid_power") {
 		t.Fatal("expected pv_to_grid flow sensor in bundled dashboard")
@@ -1236,11 +1240,11 @@ func TestBundledDashboardTemplateRendersSwedishAndInjectsCardLabels(t *testing.T
 	if !strings.Contains(text, "\"labels\":{\"node_battery\":\"Batteri\"") && !strings.Contains(text, "\"node_battery\":\"Batteri\"") {
 		t.Fatal("expected localized flow-card labels to be injected")
 	}
-	if !strings.Contains(text, "\"heading\":\"Energisammanfattning\"") {
-		t.Fatal("expected swedish localized summary heading")
+	if !strings.Contains(text, "\"title\":\"Energi\"") {
+		t.Fatal("expected swedish localized page title")
 	}
 	if !strings.Contains(text, "\"period_month\":\"Månad\"") {
-		t.Fatal("expected swedish localized summary card labels")
+		t.Fatal("expected swedish localized page card labels")
 	}
 }
 

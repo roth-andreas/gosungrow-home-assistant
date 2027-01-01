@@ -122,6 +122,8 @@ async function provisionDashboard(token) {
             { type: "custom:gosungrow-energy-flow-card-v2", entities: {} },
             { type: "custom:gosungrow-energy-today-card-v1", entities: {} },
             { type: "custom:gosungrow-history-chart-card-v1", hours_to_show: 24, entities: [{ entity: "sensor.gosungrow_e2e_daily_production", name: "Production", color: "#e8a200" }] },
+            { type: "custom:gosungrow-energy-history-card-v1", entities: {} },
+            { type: "custom:gosungrow-energy-balance-card-v1", entities: {} },
             { type: "custom:gosungrow-energy-summary-card-v1", entities: {} },
             { type: "custom:gosungrow-source-mapping-card-v1", schema_version: 1, mapping_id: "ci", dashboard_url_path: "gosungrow-flow", metrics: [], candidates: {}, defaults: {}, overrides: {}, bindings: {}, labels: {} },
           ],
@@ -129,7 +131,7 @@ async function provisionDashboard(token) {
       },
     });
     const saved = await socket.call({ type: "lovelace/config", url_path: "gosungrow-flow", force: true });
-    assert.equal(saved.views?.[0]?.cards?.length, 5, "Home Assistant must re-read the saved managed dashboard");
+    assert.equal(saved.views?.[0]?.cards?.length, 7, "Home Assistant must re-read the saved managed dashboard");
   } finally {
     socket.close();
   }
@@ -152,7 +154,9 @@ async function verifyBrowser() {
     page.on("pageerror", (error) => pageErrors.push(error.stack || error.message));
     await page.goto(`${baseURL}/gosungrow-flow/overview`, { waitUntil: "networkidle", timeout: 90_000 });
     await page.waitForFunction(() => [
+      "gosungrow-energy-balance-card-v1",
       "gosungrow-energy-flow-card-v2",
+      "gosungrow-energy-history-card-v1",
       "gosungrow-energy-summary-card-v1",
       "gosungrow-energy-today-card-v1",
       "gosungrow-history-chart-card-v1",
@@ -172,7 +176,9 @@ async function verifyBrowser() {
       };
     });
     assert.deepEqual(result.cards, [
+      "gosungrow-energy-balance-card-v1",
       "gosungrow-energy-flow-card-v2",
+      "gosungrow-energy-history-card-v1",
       "gosungrow-energy-summary-card-v1",
       "gosungrow-energy-today-card-v1",
       "gosungrow-history-chart-card-v1",

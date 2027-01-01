@@ -1,11 +1,11 @@
 # Dashboard custom cards
 
 Status: Normative  
-Scope: Live flow, today's balance, history charts, aggregate statistics, formatting, localization, interaction, and registration
+Scope: Live flow, today's balance, history charts, history and energy pages, aggregate statistics, formatting, localization, interaction, and registration
 
 ## Common contract
 
-- **REQ-CARD-001** — The bundle MUST register `gosungrow-energy-flow-card-v2`, `gosungrow-energy-today-card-v1`, `gosungrow-history-chart-card-v1`, `gosungrow-energy-summary-card-v1`, and `gosungrow-source-mapping-card-v1`, and advertise all five in `window.customCards`.
+- **REQ-CARD-001** — The bundle MUST register `gosungrow-energy-flow-card-v2`, `gosungrow-energy-today-card-v1`, `gosungrow-history-chart-card-v1`, `gosungrow-energy-history-card-v1`, `gosungrow-energy-balance-card-v1`, `gosungrow-energy-summary-card-v1`, and `gosungrow-source-mapping-card-v1`, and advertise all seven in `window.customCards`.
 - **REQ-CARD-002** — Cards MUST reject missing required entity configuration, render in shadow DOM, escape all interpolated user/entity text, use Home Assistant theme variables, and rerender on `hass` updates.
 
 ## Live energy flow
@@ -44,7 +44,38 @@ Scope: Live flow, today's balance, history charts, aggregate statistics, formatt
 - **REQ-CARD-032** — List every series below the chart with its color, name and current value. Above the chart show the localized label “Last change” with the time of the most recent change among the shown current values, and the weekday when it was not today. Omit it when no value has a time. It explains differences from Live Flow, whose readings may be newer. While a pointer or the keyboard selects a time, show that time and the values valid at that time instead. Clicking a list entry opens more-info. Text MUST measure at least 13 CSS px at every card width without distortion. The chart MUST expose an accessible name and be operable with the arrow keys. Missing history shows a localized notice and never invented values.
 - **REQ-CARD-033** — Both cards take their texts from configured labels under REQ-CARD-016–017 and follow the Home Assistant locale for numbers and times. They MUST NOT request or display withheld sources.
 
+## History and energy pages
+
+- **REQ-CARD-038** — The history card and the energy card each fill one page. Their controls select a kind of period and move through the periods of that kind with a back and a forward button. Between them stands the shown period. Name the current and the previous day relative to today. Outside the current period a further button returns to it.
+  - Periods follow the local calendar. A week starts on the weekday of the Home Assistant locale, or on Monday where neither the locale nor the browser names one. Changing the kind keeps the shown time where data exists. A card that shows the current period MUST move on at the change of day.
+  - Back MUST stop at the first period with statistics of a displayed source, forward at the current period. Before statistics have answered, back stays available.
+  - Show both charts of a pair side by side where each keeps at least 430 px, otherwise one below the other. Where they stand side by side, the charts use the height that the window leaves or lacks within readable limits. Otherwise they keep fixed heights and the page scrolls.
+  - Text MUST measure at least 13 CSS px. Controls MUST measure at least 40 CSS px, have accessible names and work with the keyboard. A state update MUST NOT move the keyboard focus. Nothing may overflow from 320 px on.
+  - When `sources_path` is configured, a button opens that view of the same dashboard.
+  - Texts come from configured labels under REQ-CARD-016–017. REQ-CARD-021 and REQ-CARD-026 apply. Withheld sources MUST NOT be requested. Warned and withheld sources show their notice. Metrics removed under REQ-DASH-011 are not shown.
+- **REQ-CARD-039** — The history card offers day, week and month and starts with the current day. It shows three charts over time.
+
+  | Chart | Fields from bottom to top | Metrics | Colors |
+  |---|---|---|---|
+  | Home supply | `pv_to_load_power`, `battery_to_load_power`, `grid_to_load_power` | same names | solar, battery, import |
+  | Solar allocation | `pv_to_load_power`, `pv_to_battery_power`, `pv_to_grid_power` | same names | solar, battery, export |
+  | Battery level | `battery_soc` | `p13141` | battery |
+
+  - Stack the first two in kW. Battery level uses a fixed scale from 0 to 100 %. Negative values of a route count as zero.
+  - Read `mean` with `recorder/statistics_during_period`, for a day in 5-minute steps and for hours without them in hourly steps, for week and month in hourly steps.
+  - Below each stacked chart list every part with its color, name and energy in the period. Above it show their sum. Calculate energy from the displayed averages and their duration and mark the sum with “≈”. Above battery level show the lowest and highest displayed value.
+  - Pointer, touch or arrow keys select one time in all charts. Then show that time and the values at that time instead. Clicking a list entry opens more-info.
+- **REQ-CARD-040** — The energy card uses the fields and metrics of REQ-CARD-030 except `battery_soc`. It offers week, month, year and total and starts with the current week. Two tiles show consumption and PV yield of the period with the average per day over its completed days with a value. Two charts show stacked bars: where the consumption came from (`pv_to_home`, `battery_discharge`, `grid_import`) and where the solar yield went (`pv_to_home`, `pv_to_battery`, `feed_in`).
+  - A bar is one day in week and month, one calendar month in year and one calendar year in total. Total starts with the first day with statistics.
+  - Daily values follow REQ-CARD-009–012 for requests, daily totals and today's live value, with the recorder's `energy` unit set to kWh. Today's value MUST follow state updates without a reload.
+  - Show an unexplained remainder under the rule of REQ-CARD-030 per day and add it up for longer bars. Never correct a source value to make parts add up.
+  - List every part with its color, name and value for the period. A selected bar shows its own name and values instead, by pointer, touch or arrow keys.
+  - Self-sufficiency, self-consumption and comparisons with other periods MUST NOT be shown.
+- **REQ-CARD-041** — Both page cards MUST distinguish missing values from zero. A missing value leaves a gap and adds nothing. A part without any value in the period shows “–”. Without any value show a localized notice in place of the drawing. Show a notice when at least 5 % of the elapsed steps of a displayed route, or at least one completed day of a displayed daily source, have no value. Failed requests show a notice, keep values already loaded and MUST NOT present today's live value as the total of a longer period. Load only while the card is visible. Load a completed period once and a period that contains the last hour at most every five minutes, repeat a failed request after one minute, and discard results for replaced sources. Never write or alter statistics.
+
 ## Energy summary
+
+The summary card stays available for dashboards of the user. The managed dashboard uses the energy card.
 
 - **REQ-CARD-008** — Summary metrics and order are production, consumption, to grid, from grid, to battery, from battery with the colors of REQ-CARD-026: solar, home, export, import, battery and `#0e7c7b` for discharge beside charge. All text in the card MUST measure at least 13 CSS px without distortion at every card width, and no control may overflow the card. Axis values follow the Home Assistant number format. Show a card title only when one is configured. Selecting a metric tile shows only its series in the chart, selecting it again shows all. Tiles MUST work with the keyboard and expose their state. A bar MUST be at least 5 CSS px wide. Where the buckets do not fit, show the latest ones that do. This never changes totals. Display permission MUST follow REQ-SRC-029 and REQ-CARD-021 independently of whether a saved mapping exists.
 - **REQ-CARD-009** — Periods are day, month, year; default bucket counts are 14, 12, 5 and configured counts MUST be integers 1–60. For displayed series, the browser MUST request Home Assistant `recorder/statistics_during_period` daily rows with types `max`, `state`, and `sum` for all views. A withheld source's statistics MUST NOT enter the metric's displayed series.

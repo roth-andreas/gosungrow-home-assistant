@@ -13,11 +13,9 @@ dashboard:
   source_review: Granska datakällor.
   native_fallback_source_notice: De avancerade panelkorten ar tillfalligt otillgangliga. Livedata visas fortfarande; kallredigering kan saknas tills automatisk aterstallning ar klar.
   view_overview: "\u00d6versikt"
-  view_aggregates: Aggregat
-  view_trends: Trender
+  view_aggregates: Energi
+  view_trends: Historik
   view_data_sources: Datakällor
-  source_title: Datakällor
-  source_subtitle: Granska automatiska matchningar eller välj en källa för instrumentpanelen.
   source_automatic: Automatisk
   source_manual: Manuell
   source_needs_review: Behöver granskas
@@ -32,7 +30,6 @@ dashboard:
   source_match_update: En säkrare automatisk källa är tillgänglig.
   source_match_unverified: Den aktuella automatiska källan kunde inte verifieras.
   source_adopted: Automatisk källa uppdaterad.
-  source_legacy_automatic: Äldre automatisk matchning — granskning krävs
   source_unsupported_calculated: Beräknad källa som inte stöds
   source_native_unavailable: Ursprunglig källa saknas
   source_recommended_automatic: Rekommenderad automatisk källa
@@ -44,11 +41,6 @@ dashboard:
   source_stale: Instrumentpanelen har ändrats. Läs in sidan igen och försök på nytt.
   source_incompatible: Entiteten är inte längre tillgänglig som kompatibel källa.
   source_save_error: Datakällan kunde inte sparas. Kontrollera administratörsbehörighet och anslutning och försök igen.
-  source_confidence_high: Hög säkerhet
-  source_confidence_medium: Medelhög säkerhet
-  source_confidence_low: Låg säkerhet
-  source_confidence_manual: Användarvald
-  source_confidence_unknown: Säkerhet saknas
   source_compatible: Kompatibel källa
   source_readonly: Endast Home Assistant-administratörer kan ändra datakällor.
   source_group_live: Aktuell effekt
@@ -78,27 +70,13 @@ dashboard:
   heading_power_balance: Effektbalans
   heading_battery: Batteri
   heading_daily_energy: Dagens energi
-  heading_solar_allocation: "Solf\u00f6rdelning"
-  heading_load_sources: Förbrukningskällor
-  heading_grid_exchange: "N\u00e4tutbyte"
-  heading_battery_flow: "Batterifl\u00f6de"
-  heading_battery_soc: Batteri SOC
-  heading_energy_summary: Energisammanfattning
+  heading_solar_allocation: Solfördelning
   name_pv_yield: PV-produktion
   name_pv_to_load: PV till hem
   name_pv_to_battery: PV till batteri
-  name_pv_to_grid: "PV till n\u00e4t"
   name_feed_in: Inmatning
   name_grid_import: "N\u00e4timport"
-  name_production: Produktion
   name_consumption: Förbrukning
-  name_to_grid: "Till n\u00e4t"
-  name_from_grid: "Fr\u00e5n n\u00e4t"
-  name_to_battery: Till batteri
-  name_from_battery: Från batteri
-  name_grid_to_load: Nät till hem
-  name_battery_to_load: Batteri till hem
-  name_grid_to_battery: Nät till batteri
   today_pv_to_home: Direkt till hemmet
   today_pv_to_battery: Till batteriet
   today_from_solar: Direkt från solen
@@ -108,19 +86,40 @@ dashboard:
   chart_period: Senaste 24 timmarna
   chart_last_change: Senaste ändring
   chart_unavailable: Historik ej tillgänglig
-  name_grid_net: "N\u00e4t netto"
   name_battery_soc: Batteri SOC
-  name_battery_power: Batterieffekt
-  name_discharge: Urladdning
   period_day: Dag
   period_month: Månad
   period_year: År
   unavailable: Inte tillgänglig
   statistics_unavailable: Statistik saknas
-  no_statistics: Ingen statistik än
   name_pv: PV
   name_grid: "N\u00e4t"
   name_battery: Batteri
+  heading_home_supply: Hemmets försörjning
+  period_week: Vecka
+  period_total: Totalt
+  period_previous: Föregående period
+  period_next: Nästa period
+  period_since: "Sedan {date}"
+  period_average: "Ø {value} per dag"
+  period_no_data: Inga värden under perioden
+  period_incomplete: Vissa värden saknas under perioden.
+  balance_consumption: Varifrån kom elen?
+  balance_solar: Vart tog solelen vägen?
+  unit_per_day: kWh per dag
+  unit_per_month: kWh per månad
+  unit_per_year: kWh per år
+  chart_between: "Mellan {low} och {high} %"
+  source_all_fine: "Alla {count} källor är i ordning"
+  source_all_automatic: Automatiskt tilldelade. Du behöver inte göra något.
+  source_some_manual: "Manuellt valda: {count}. Du behöver inte göra något."
+  source_check_one: Kontrollera 1 källa
+  source_check_many: "Kontrollera {count} källor"
+  source_others_fine: "Övriga källor i ordning: {count}"
+  source_count_one: 1 källa
+  source_count_many: "{count} källor"
+  source_choose: Välj källa
+  source_change: Ändra
 flow_card:
   node_pv: PV
   node_grid: "N\u00e4t"

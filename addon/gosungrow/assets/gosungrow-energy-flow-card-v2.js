@@ -1092,7 +1092,7 @@ const goSungrowBaseStyles = `
   .value { color: var(--primary-text-color); font-weight: 500; white-space: nowrap; }
 `;
 
-// Shared behavior of the today card and the history chart card.
+// Shared behavior of the today card, the history chart card and the page cards.
 class GoSungrowBaseCard extends HTMLElement {
   setConfig(config) {
     this._config = config;
@@ -1143,6 +1143,15 @@ class GoSungrowBaseCard extends HTMLElement {
 
   _escape(value) {
     return String(value).replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+  }
+
+  _notices() {
+    return Object.entries(this._config.source_policy?.metrics || {}).filter(([, policy]) => policy.display_decision !== "normal")
+      .map(([metric, policy]) => {
+        const warned = policy.display_decision === "warned";
+        const notice = this._label(warned ? "source_manual_unverified" : "source_withheld", warned ? "Unverified manual source. Review Data Sources." : "Source withheld. Review Data Sources.");
+        return `<div class="note" role="note">${this._escape(`${this._label(`source_metric_${metric}`, metric)}: ${notice}`)}</div>`;
+      }).join("");
   }
 }
 
@@ -1217,12 +1226,6 @@ class GoSungrowEnergyTodayCard extends GoSungrowBaseCard {
     const { solar, battery, gridImport, gridExport } = goSungrowColors;
     const soc = this._reading("battery_soc");
     if (soc) soc.color = battery;
-    const notices = Object.entries(this._config.source_policy?.metrics || {}).filter(([, policy]) => policy.display_decision !== "normal")
-      .map(([metric, policy]) => {
-        const warned = policy.display_decision === "warned";
-        const notice = this._label(warned ? "source_manual_unverified" : "source_withheld", warned ? "Unverified manual source. Review Data Sources." : "Source withheld. Review Data Sources.");
-        return `<div class="note" role="note">${this._escape(`${this._label(`source_metric_${metric}`, metric)}: ${notice}`)}</div>`;
-      });
     const blocks = [
       this._balance("production", this._label("production", "PV Yield"), [
         ["pv_to_home", this._label("pv_to_home", "Direct To Home"), solar],
@@ -1239,11 +1242,18 @@ class GoSungrowEnergyTodayCard extends GoSungrowBaseCard {
     const grow = this._grow || 0;
     this._give = 8 * (blocks.length - 1);
     const style = blocks.length > 1 ? `--spread:${(grow / (blocks.length - 1)).toFixed(1)}px` : `padding-bottom:${grow.toFixed(1)}px`;
-    this._paint(`${notices.join("")}<div${grow ? ` style="${style}"` : ""}>${blocks.join("")}</div>`);
+    this._paint(`${this._notices()}<div${grow ? ` style="${style}"` : ""}>${blocks.join("")}</div>`);
   }
 }
 
 const goSungrowHour = 3600000;
+
+function goSungrowAxis(low, high) {
+  const rough = ((high - low) || 1) / 4;
+  const power = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 5, 10].find((factor) => factor * power >= rough) * power;
+  return { low: Math.floor(low / step + 1e-9) * step, high: Math.max(step, Math.ceil(high / step - 1e-9) * step), step };
+}
 
 // An unchanged state is recorded once. A value therefore holds until shortly
 // before the next one instead of drifting towards it.
@@ -1428,11 +1438,7 @@ class GoSungrowHistoryChartCard extends GoSungrowBaseCard {
   _axis(series, unit) {
     if (unit === "%") return { low: 0, high: 100, step: 25 };
     const values = series.flatMap(({ runs }) => runs.flat().map(([, value]) => value));
-    const low = Math.min(0, ...values), high = Math.max(0, ...values);
-    const rough = ((high - low) || 1) / 4;
-    const power = 10 ** Math.floor(Math.log10(rough));
-    const step = [1, 2, 5, 10].find((factor) => factor * power >= rough) * power;
-    return { low: Math.floor(low / step + 1e-9) * step, high: Math.max(step, Math.ceil(high / step - 1e-9) * step), step };
+    return goSungrowAxis(Math.min(0, ...values), Math.max(0, ...values));
   }
 
   _select(event) {
@@ -1548,6 +1554,719 @@ class GoSungrowHistoryChartCard extends GoSungrowBaseCard {
         ${cursor === undefined ? "" : `<path class="cursor" d="M${x(cursor)} ${top}V${bottom}"></path>`}
         ${dots.join("")}
       </svg>`;
+  }
+}
+
+// A counter may still report the previous day shortly after midnight. The daily
+// maximum then repeats that value and the closing state is the total.
+function goSungrowDailyTotals(rows) {
+  return rows.map(({ start, max, state, sum }, index) => {
+    if (!Number.isFinite(max)) return Number.isFinite(state) ? state : sum;
+    const previous = rows[index - 1];
+    const dayBefore = new Date(start);
+    dayBefore.setDate(dayBefore.getDate() - 1);
+    const carried = previous && new Date(previous.start).toDateString() === dayBefore.toDateString()
+      && state < max && max >= previous.state && max <= previous.state * 1.1;
+    return carried ? state : max;
+  });
+}
+
+const goSungrowStep = 300000;
+const goSungrowIcons = {
+  back: "M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z",
+  forward: "M8.6 16.6 10 18l6-6-6-6-1.4 1.4L13.2 12z",
+  sources: "M12 15.5A3.5 3.5 0 0 1 8.5 12 3.5 3.5 0 0 1 12 8.5a3.5 3.5 0 0 1 3.5 3.5 3.5 3.5 0 0 1-3.5 3.5m7.43-2.53c.04-.32.07-.64.07-.97s-.03-.66-.07-1l2.11-1.63c.19-.15.24-.42.12-.64l-2-3.46c-.12-.22-.39-.31-.61-.22l-2.49 1c-.52-.39-1.06-.73-1.69-.98l-.37-2.65A.506.506 0 0 0 14 2h-4c-.25 0-.46.18-.5.42l-.37 2.65c-.63.25-1.17.59-1.69.98l-2.49-1c-.22-.09-.49 0-.61.22l-2 3.46c-.13.22-.07.49.12.64L4.57 11c-.04.34-.07.67-.07 1s.03.65.07.97l-2.11 1.66c-.19.15-.25.42-.12.64l2 3.46c.12.22.39.3.61.22l2.49-1.01c.52.4 1.06.74 1.69.99l.37 2.65c.04.24.25.42.5.42h4c.25 0 .46-.18.5-.42l.37-2.65c.63-.26 1.17-.59 1.69-.99l2.49 1.01c.22.08.49 0 .61-.22l2-3.46c.12-.22.07-.49-.12-.64z",
+};
+const goSungrowIcon = (name) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${goSungrowIcons[name]}"></path></svg>`;
+
+// Home Assistant names the first weekday or leaves it to the language.
+function goSungrowFirstWeekday(locale) {
+  const chosen = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"].indexOf(locale?.first_weekday);
+  if (chosen >= 0) return chosen;
+  try {
+    const language = new Intl.Locale(locale?.language || navigator.language);
+    return (language.getWeekInfo?.() || language.weekInfo).firstDay % 7;
+  } catch {
+    return 1;
+  }
+}
+
+function goSungrowPeriodStart(period, at, firstWeekday = 1) {
+  const date = new Date(at);
+  date.setHours(0, 0, 0, 0);
+  if (period === "week") date.setDate(date.getDate() - (date.getDay() - firstWeekday + 7) % 7);
+  if (period === "month" || period === "year") date.setDate(1);
+  if (period === "year") date.setMonth(0);
+  return date.getTime();
+}
+
+function goSungrowPeriodMove(period, start, count) {
+  const date = new Date(start);
+  if (period === "year") date.setFullYear(date.getFullYear() + count);
+  else if (period === "month") date.setMonth(date.getMonth() + count);
+  else date.setDate(date.getDate() + count * (period === "week" ? 7 : 1));
+  return date.getTime();
+}
+
+// Shared behavior of the history and the energy page: choosing a period, moving
+// through periods, loading their statistics and fitting into the window.
+class GoSungrowPeriodCard extends GoSungrowBaseCard {
+  _period = this.constructor.periods[0];
+  _extra = 0;
+
+  static styles = `
+    ha-card { background: none; border: 0; box-shadow: none; padding: 20px clamp(16px, 3vw, 50px) 16px; }
+    .page { display: grid; gap: 20px; max-width: 1920px; margin: 0 auto; }
+    .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+    .periods { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--card-background-color, #1c1c1c); border: 1px solid var(--divider-color, #87919a55); }
+    .periods button { min-height: 40px; padding: 0 16px; border-radius: 7px; font-size: 15px; font-weight: 500; color: var(--secondary-text-color); text-align: center; }
+    .periods button[aria-pressed="true"] { color: var(--primary-text-color); background: var(--divider-color, #87919a55); }
+    .steps { display: flex; align-items: center; gap: 4px; }
+    .when { min-width: 170px; font-size: 17px; font-weight: 500; text-align: center; }
+    .round { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; }
+    .round:disabled { opacity: 0.3; cursor: default; }
+    .icon { width: 26px; fill: currentColor; }
+    .plain { min-height: 40px; padding: 0 16px; border-radius: 10px; font-weight: 500; background: var(--card-background-color, #1c1c1c); border: 1px solid var(--divider-color, #87919a55); }
+    .gear { margin-left: auto; color: var(--secondary-text-color); }
+    .charts { display: grid; gap: 24px 40px; }
+    .wide .charts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .wide .full { grid-column: 1 / -1; }
+    section { min-width: 0; }
+    h2 { margin: 0 0 8px; font-size: 16px; font-weight: 500; }
+    .top { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; color: var(--secondary-text-color); }
+    .chart { display: block; width: 100%; margin-top: 4px; touch-action: pan-y; }
+    .chart text { font-size: 13px; fill: var(--secondary-text-color); }
+    .chart .none { font-size: 15px; }
+    .grid { stroke: var(--divider-color, #87919a55); }
+    .cursor { stroke: var(--secondary-text-color); stroke-dasharray: 3 5; }
+    .part { stroke: var(--primary-background-color, #111); stroke-width: 1; }
+    .level { fill: none; stroke-width: 2.2; stroke-linejoin: round; }
+    .legend { display: flex; flex-wrap: wrap; gap: 6px 30px; margin-top: 10px; font-size: 15px; color: var(--secondary-text-color); }
+    .legend button { display: flex; align-items: center; gap: 8px; }
+    .legend i { flex: none; width: 11px; height: 11px; border-radius: 3px; }
+    .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+    .wide .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px; }
+    .tile { padding: 14px 18px; border-radius: 12px; font-size: 14px; color: var(--secondary-text-color); background: var(--card-background-color, #1c1c1c); border: 1px solid var(--divider-color, #87919a55); }
+    .tile span { display: block; }
+    .tile .value { margin: 2px 0; font-size: 25px; font-weight: 400; }
+    .narrow .periods { flex: 1; }
+    .narrow .periods button { flex: 1; padding: 0 4px; }
+    .narrow .steps { order: 1; width: 100%; }
+    .narrow .when { flex: 1; min-width: 0; }
+    .narrow .legend { display: grid; }
+    .narrow .legend .value { margin-left: auto; }
+    .narrow .tile { padding: 12px; }
+    .narrow .tile .value { font-size: 21px; }
+  `;
+
+  setConfig(config) {
+    if (!config?.entities) throw new Error("Missing required config.entities");
+    const sources = JSON.stringify([config.entities, config.source_policy]);
+    if (sources !== this._sources) {
+      this._sources = sources;
+      this._store = { periods: new Map() };
+    }
+    const first = !this.shadowRoot;
+    super.setConfig(config);
+    if (first) {
+      this.shadowRoot.addEventListener("click", (event) => this._press(event));
+      this.shadowRoot.addEventListener("pointermove", (event) => this._select(event));
+      this.shadowRoot.addEventListener("pointerdown", (event) => this._select(event));
+      this.shadowRoot.addEventListener("keydown", (event) => this._key(event));
+      this.shadowRoot.addEventListener("focusout", () => this._point());
+      this.addEventListener("pointerleave", () => this._point());
+    }
+    this._schedule();
+  }
+
+  // Most state changes concern other entities.
+  set hass(hass) {
+    const previous = this._hass;
+    if (previous && previous.locale === hass?.locale && Object.values(this._config?.entities || {}).every((entity) => previous.states?.[entity] === hass?.states?.[entity])) this._hass = hass;
+    else super.hass = hass;
+    this._schedule();
+  }
+
+  connectedCallback() {
+    this._visible = typeof IntersectionObserver === "undefined";
+    if (!this._visible) {
+      this._intersection = new IntersectionObserver((entries) => {
+        this._visible = entries[entries.length - 1].isIntersecting;
+        this._schedule();
+      });
+      this._intersection.observe(this);
+    }
+    this._onResize = () => {
+      if (this._frame || typeof requestAnimationFrame === "undefined") return;
+      this._frame = requestAnimationFrame(() => {
+        this._frame = 0;
+        if (this._width() !== this._drawnWidth) this._render();
+        this._fit();
+      });
+    };
+    if (typeof ResizeObserver !== "undefined") {
+      this._resize = new ResizeObserver(this._onResize);
+      this._resize.observe(this);
+    }
+    this._onVisibility = () => this._schedule();
+    window.addEventListener?.("resize", this._onResize);
+    document.addEventListener("visibilitychange", this._onVisibility);
+    this._schedule();
+  }
+
+  disconnectedCallback() {
+    window.removeEventListener?.("resize", this._onResize);
+    document.removeEventListener("visibilitychange", this._onVisibility);
+    this._intersection?.disconnect();
+    this._resize?.disconnect();
+    clearTimeout(this._timer);
+    this._visible = false;
+  }
+
+  getCardSize() { return 12; }
+  _now() { return Date.now(); }
+  _width() { return this.shadowRoot?.querySelector?.(".page")?.clientWidth || 800; }
+  _wide() { return this._drawnWidth >= 900; }
+  _chartWidth(full) { return this._wide() && !full ? (this._drawnWidth - 40) / 2 : this._drawnWidth; }
+
+  // Charts beside each other take the height that the window leaves or lacks.
+  _fit() {
+    const page = this.shadowRoot?.querySelector?.(".page")?.getBoundingClientRect();
+    if (!page?.width) return;
+    let extra = 0;
+    if (this._wide()) {
+      const natural = page.height - this._extra;
+      const free = Math.floor(document.documentElement.clientHeight - page.top - window.scrollY - natural - 17);
+      if (free >= this.constructor.smallest) extra = Math.min(500, free);
+    }
+    if (extra === this._extra) return;
+    this._extra = extra;
+    this._render();
+  }
+
+  // Configured fields with their entity, without withheld sources.
+  _fields() {
+    return Object.entries(this.constructor.metrics)
+      .map(([field, metric]) => ({ field, entity: this._config.entities[field], metric }))
+      .filter(({ entity, metric }) => entity && goSungrowSourceDecision(this._config, metric, entity) !== "withheld");
+  }
+
+  _range() {
+    const now = this._now();
+    if (this._period === "total") {
+      const start = this._store.oldest ?? goSungrowPeriodStart("day", now);
+      return { period: "total", key: "total", start, end: goSungrowPeriodMove("day", goSungrowPeriodStart("day", now), 1), current: true };
+    }
+    const first = goSungrowFirstWeekday(this._hass?.locale);
+    const latest = goSungrowPeriodStart(this._period, now, first);
+    const at = this._at === undefined ? now : Math.max(this._at, this._store.oldest ?? this._at);
+    const start = Math.min(latest, goSungrowPeriodStart(this._period, at, first));
+    return { period: this._period, key: `${this._period}:${start}`, start, end: goSungrowPeriodMove(this._period, start, 1), current: start === latest };
+  }
+
+  _press(event) {
+    const button = event.target.closest("button");
+    if (!button) return;
+    const { period, step, now, sources } = button.dataset;
+    if (period) {
+      // The other kind of period shows the same time.
+      if (!this._range().current) this._at = this._range().start;
+      this._period = period;
+      if (this._range().current) this._at = undefined;
+    } else if (step) {
+      const range = this._range();
+      this._at = goSungrowPeriodMove(range.period, range.start, Number(step));
+      if (this._range().current) this._at = undefined;
+    } else if (now !== undefined) this._at = undefined;
+    else if (sources !== undefined) {
+      history.pushState(null, "", `/${location.pathname.split("/")[1]}/${this._config.sources_path}`);
+      window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+      return;
+    } else return;
+    this._cursor = undefined;
+    this._render();
+    this._schedule();
+  }
+
+  // Load what the shown period lacks and only while the card can be seen.
+  _schedule() {
+    clearTimeout(this._timer);
+    if (!this.isConnected || !this._visible || document.visibilityState === "hidden" || !this._hass?.callWS || !this._fields().length) return;
+    const range = this._range();
+    const entry = this._store.periods.get(range.key);
+    if (entry?.pending) return;
+    if (entry && !entry.failed && range.end <= entry.at - goSungrowHour) return;
+    const wait = entry ? entry.at + (entry.failed ? 60000 : goSungrowStep) - this._now() : 0;
+    if (wait > 0) this._timer = setTimeout(() => this._schedule(), wait);
+    else this._fetch(range);
+  }
+
+  async _fetch(range) {
+    const store = this._store;
+    const entry = store.periods.get(range.key) || {};
+    store.periods.set(range.key, entry);
+    entry.pending = true;
+    entry.at = this._now();
+    try {
+      const oldest = this._findOldest(store);
+      if (range.period === "total") range = { ...range, start: await oldest };
+      else oldest.catch(() => {});
+      entry.data = await this._load(range);
+      entry.failed = false;
+    } catch {
+      entry.failed = true;
+    }
+    entry.pending = false;
+    if (store !== this._store) return;
+    this._render();
+    this._schedule();
+  }
+
+  // The first day with statistics: first its month, then the day itself.
+  _findOldest(store) {
+    store.search ||= (async () => {
+      const { types } = this.constructor;
+      const first = (response) => Math.min(...Object.values(response || {}).flat().map(({ start }) => new Date(start).getTime()).filter(Number.isFinite));
+      const month = first(await this._statistics(0, this._now(), "month", types));
+      const day = Number.isFinite(month) ? first(await this._statistics(month, month + 32 * 24 * goSungrowHour, "day", types)) : NaN;
+      store.oldest = goSungrowPeriodStart("day", Number.isFinite(day) ? day : this._now());
+      if (store === this._store) this._render();
+      return store.oldest;
+    })();
+    store.search.catch(() => { store.search = null; });
+    return store.search;
+  }
+
+  _statistics(start, end, period, types) {
+    return this._hass.callWS({
+      type: "recorder/statistics_during_period",
+      start_time: new Date(start).toISOString(),
+      end_time: new Date(end).toISOString(),
+      statistic_ids: [...new Set(this._fields().map(({ entity }) => entity))],
+      period,
+      types,
+      units: { energy: "kWh", power: "kW" },
+    });
+  }
+
+  _date(at, options) { return new Intl.DateTimeFormat(this._locale(), options).format(at); }
+  _year(at) { return new Date(at).getFullYear() === new Date(this._now()).getFullYear() ? {} : { year: "numeric" }; }
+
+  _dayName(at) {
+    const day = { day: "numeric", month: "long" };
+    const ago = Math.round((goSungrowPeriodStart("day", this._now()) - at) / 24 / goSungrowHour);
+    if (ago > 1) return this._date(at, { weekday: "short", ...day, ...this._year(at) });
+    const name = new Intl.RelativeTimeFormat(this._locale(), { numeric: "auto" }).format(-ago, "day");
+    return `${name.charAt(0).toLocaleUpperCase(this._locale())}${name.slice(1)}, ${this._date(at, day)}`;
+  }
+
+  _periodName({ period, start, end }) {
+    if (period === "day") return this._dayName(start);
+    if (period === "month") return this._date(start, { month: "long", year: "numeric" });
+    if (period === "year") return this._date(start, { year: "numeric" });
+    if (period === "total") return this._label("since", "Since {date}").replace("{date}", this._date(start, { day: "numeric", month: "long", year: "numeric" }));
+    const last = goSungrowPeriodMove("day", end, -1);
+    return new Intl.DateTimeFormat(this._locale(), { day: "numeric", month: "long", ...this._year(start), ...this._year(last) }).formatRange(start, last);
+  }
+
+  _tools(range) {
+    const names = { day: "Day", week: "Week", month: "Month", year: "Year", total: "Total" };
+    const step = (direction, key, fallback, icon, disabled) => `<button type="button" class="round" data-step="${direction}" aria-label="${this._escape(this._label(key, fallback))}"${disabled ? " disabled" : ""}>${goSungrowIcon(icon)}</button>`;
+    const total = range.period === "total";
+    return `
+      <div class="tools">
+        <div class="periods">${this.constructor.periods.map((period) => `<button type="button" data-period="${period}" aria-pressed="${period === range.period}">${this._escape(this._label(`period_${period}`, names[period]))}</button>`).join("")}</div>
+        <div class="steps">
+          ${step(-1, "previous", "Previous period", "back", total || range.start <= this._store.oldest)}
+          <span class="when" aria-live="polite">${this._escape(this._periodName(range))}</span>
+          ${step(1, "next", "Next period", "forward", total || range.current)}
+          ${range.current ? "" : `<button type="button" class="plain" data-now>${this._escape(this._label("today", "Today"))}</button>`}
+        </div>
+        ${this._config.sources_path ? `<button type="button" class="round gear" data-sources aria-label="${this._escape(this._label("sources", "Data Sources"))}" title="${this._escape(this._label("sources", "Data Sources"))}">${goSungrowIcon("sources")}</button>` : ""}
+      </div>`;
+  }
+
+  _render() {
+    if (!this.shadowRoot || !this._hass) return;
+    this._drawnWidth = this._width();
+    const range = this._range();
+    const entry = this._store.periods.get(range.key) || {};
+    const { body, incomplete } = this._content(range, entry.data);
+    const note = (text) => `<div class="note" role="status">${this._escape(text)}</div>`;
+    this._paint(`
+      <div class="page${this._wide() ? " wide" : this._drawnWidth < 600 ? " narrow" : ""}">
+        ${this._tools(range)}
+        ${this._notices()}
+        ${entry.failed ? note(this._label("failed", "Statistics unavailable")) : ""}
+        ${body}
+        ${incomplete ? note(this._label("incomplete", "Some values are missing in this period.")) : ""}
+      </div>`);
+  }
+
+  _select(event) {
+    const chart = event.target.closest?.(".chart");
+    if (!chart) return this._point();
+    const { left, right } = chart.dataset;
+    const ratio = (event.clientX - chart.getBoundingClientRect().left - left) / (right - left);
+    this._point(this._pick(Math.max(0, Math.min(1, ratio))));
+  }
+
+  _key(event) {
+    if (!event.target.closest?.(".chart")) return;
+    if (event.key === "Escape") this._point();
+    const last = this._count - 1;
+    const target = { ArrowLeft: (this._cursor ?? last + 1) - 1, ArrowRight: (this._cursor ?? last) + 1, Home: 0, End: last }[event.key];
+    if (target === undefined) return;
+    event.preventDefault();
+    this._point(Math.max(0, Math.min(last, target)));
+  }
+
+  // The cursor is the index of a time slot or a bar.
+  _point(index) {
+    if (index === this._cursor || index < 0) return;
+    this._cursor = index;
+    this._render();
+  }
+
+  _section(title, top, unit, chart, parts, full = false) {
+    return `
+      <section${full ? ` class="full"` : ""}>
+        <h2>${this._escape(title)}</h2>
+        <div class="top"><span>${this._escape(top)}</span><span>${this._escape(unit)}</span></div>
+        ${chart}
+        ${parts.length ? `<div class="legend">${parts.map(({ entity, color, label, text }) => `<button type="button" ${entity ? `data-entity="${this._escape(entity)}"` : "disabled"}><i style="background:${color}"></i><span>${this._escape(label)}</span><span class="value">${this._escape(text)}</span></button>`).join("")}</div>` : ""}
+      </section>`;
+  }
+
+  // Frame, scale and labels of a chart. `draw` receives the two scales.
+  _plot({ width, height, high, step, name, empty, labels, draw }) {
+    const top = 10, bottom = height - 24;
+    const digits = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
+    const ticks = Array.from({ length: Math.round(high / step) + 1 }, (_, index) => index * step);
+    const texts = ticks.map((tick) => this._number(tick, digits));
+    const left = Math.ceil(Math.max(...texts.map((text) => text.length)) * 7.4 + 10), right = Math.floor(width - 6);
+    const x = (ratio) => left + ratio * (right - left);
+    const y = (value) => bottom - value / high * (bottom - top);
+    const axis = ticks.map((tick, index) => `<path class="grid" d="M${left} ${y(tick).toFixed(1)}H${right}"></path><text x="${left - 8}" y="${(y(tick) + 4).toFixed(1)}" text-anchor="end">${this._escape(texts[index])}</text>`).join("");
+    return `
+      <svg class="chart" style="height:${height}px" viewBox="0 0 ${width} ${height}" data-left="${left}" data-right="${right}" tabindex="0" role="img" aria-label="${this._escape(name)}">
+        ${axis}
+        ${labels.map(({ ratio, text }) => `<text x="${x(ratio).toFixed(1)}" y="${height - 5}" text-anchor="middle">${this._escape(text)}</text>`).join("")}
+        ${empty ? `<text class="none" x="${x(0.5).toFixed(1)}" y="${(top + bottom) / 2}" text-anchor="middle">${this._escape(this._label("no_data", "No values in this period"))}</text>` : draw(x, y, top, bottom)}
+      </svg>`;
+  }
+}
+
+class GoSungrowEnergyHistoryCard extends GoSungrowPeriodCard {
+  static periods = ["day", "week", "month"];
+  static metrics = Object.fromEntries(["pv_to_load_power", "battery_to_load_power", "grid_to_load_power", "pv_to_battery_power", "pv_to_grid_power", "battery_soc"].map((field) => [field, goSungrowFlowMetrics[field]]));
+  static types = ["mean"];
+  static smallest = -150;
+
+  static getStubConfig() {
+    return {
+      type: "custom:gosungrow-energy-history-card-v1",
+      entities: Object.fromEntries(Object.keys(this.metrics).map((field) => [field, `sensor.example_${field}`])),
+    };
+  }
+
+  async _load(range) {
+    const end = Math.min(range.end, this._now());
+    const [hours, steps] = await Promise.all([
+      this._statistics(range.start, end, "hour", ["mean"]),
+      range.period === "day" ? this._statistics(range.start, end, "5minute", ["mean"]) : {},
+    ]);
+    return this._slots(range.start, end, hours, steps);
+  }
+
+  // Averages in time order. An hour uses its 5-minute values where they exist.
+  _slots(start, end, hours, steps) {
+    const fields = this._fields();
+    const read = (response) => Object.fromEntries(fields.map(({ field, entity }) => [field, new Map((response?.[entity] || [])
+      .map((row) => [new Date(row.start).getTime(), goSungrowFiniteNumber(row.mean)]))]));
+    const hourly = read(hours), fine = read(steps);
+    const slots = [];
+    for (let hour = Math.floor(start / goSungrowHour) * goSungrowHour; hour < end; hour += goSungrowHour) {
+      const times = Array.from({ length: 12 }, (_, index) => hour + index * goSungrowStep);
+      const detailed = new Set(fields.map(({ field }) => field).filter((field) => times.some((at) => fine[field].has(at))));
+      for (const at of detailed.size ? times : [hour]) {
+        const slot = { start: Math.max(start, at), end: at + (detailed.size ? goSungrowStep : goSungrowHour), values: {} };
+        if (slot.end <= start || slot.start >= end) continue;
+        for (const { field } of fields) {
+          const value = (detailed.has(field) ? fine[field].get(at) : hourly[field].get(hour)) ?? NaN;
+          slot.values[field] = field === "battery_soc" ? value : Math.max(0, value);
+        }
+        slots.push(slot);
+      }
+    }
+    // Home Assistant completes the latest averages with a delay.
+    const filled = ({ values }) => Object.values(values).some(Number.isFinite);
+    while (slots.length && !filled(slots[slots.length - 1]) && slots[slots.length - 1].end > end - 2 * goSungrowHour) slots.pop();
+    return slots;
+  }
+
+  _pick(ratio) {
+    const { start, end } = this._shown;
+    const at = start + ratio * (end - start);
+    return this._slotsShown.reduce((best, slot, index) => slot.start <= at ? index : best, 0);
+  }
+
+  _content(range, slots = []) {
+    const { solar, battery, gridImport, gridExport } = goSungrowColors;
+    this._shown = range;
+    this._slotsShown = slots;
+    this._count = slots.length;
+    const slot = slots[this._cursor];
+    const duration = (list) => list.reduce((sum, { start, end }) => sum + end - start, 0);
+    const known = (field) => slots.filter(({ values }) => Number.isFinite(values[field]));
+    const energy = (field) => known(field).length ? known(field).reduce((sum, { start, end, values }) => sum + values[field] * (end - start) / goSungrowHour, 0) : NaN;
+    const time = { hour: "2-digit", minute: "2-digit" };
+    const when = slot && this._date(slot.start, range.period === "day" ? time : { weekday: "short", day: "numeric", ...time });
+    const stacked = (key, title, totalKey, total, list) => {
+      const parts = list.map(([field, labelKey, label, color]) => ({ field, label: this._label(labelKey, label), color, entity: this._config.entities[field] })).filter(({ entity }) => entity);
+      if (!parts.length) return "";
+      const values = parts.map(({ field }) => slot ? slot.values[field] : energy(field));
+      const format = (value) => !Number.isFinite(value) ? "–" : slot ? goSungrowPower(value, "kW", this._locale()) : this._energy(value);
+      const finite = values.filter(Number.isFinite);
+      const sum = finite.length ? finite.reduce((result, value) => result + value, 0) : NaN;
+      const text = `${slot ? `${when} · ` : ""}${this._label(totalKey, total)} ${slot || !finite.length ? "" : "≈ "}${format(sum)}`;
+      parts.forEach((part, index) => { part.text = format(values[index]); });
+      const name = this._label(key, title);
+      return this._section(name, text, "kW", this._area(range, parts, `${name}, ${this._periodName(range)}, ${text}`), parts);
+    };
+    const level = this._config.entities.battery_soc;
+    const levels = known("battery_soc").map(({ values }) => values.battery_soc);
+    const percent = (value) => Number.isFinite(value) ? `${this._number(value, 0)} %` : "–";
+    const levelName = this._label("battery_level", "Battery Level");
+    const levelText = slot ? `${when} · ${percent(slot.values.battery_soc)}`
+      : levels.length ? this._label("between", "Between {low} and {high} %").replace("{low}", this._number(Math.min(...levels), 0)).replace("{high}", this._number(Math.max(...levels), 0)) : "–";
+    return {
+      incomplete: this._fields().some(({ field }) => known(field).length) && this._fields().some(({ field }) => duration(slots) - duration(known(field)) >= 0.05 * duration(slots)),
+      body: `<div class="charts">${[
+        stacked("home_supply", "Home Supply", "consumption", "Consumption", [
+          ["pv_to_load_power", "solar_to_home", "Direct From Solar", solar],
+          ["battery_to_load_power", "battery_to_home", "Out Of Battery", battery],
+          ["grid_to_load_power", "grid_to_home", "Grid Import", gridImport],
+        ]),
+        stacked("solar_allocation", "Solar Allocation", "production", "PV Yield", [
+          ["pv_to_load_power", "pv_to_home", "Direct To Home", solar],
+          ["pv_to_battery_power", "pv_to_battery", "Into Battery", battery],
+          ["pv_to_grid_power", "feed_in", "Feed-in", gridExport],
+        ]),
+        level ? this._section(levelName, levelText, "%", this._area(range, [{ field: "battery_soc", color: battery }], `${levelName}, ${this._periodName(range)}, ${levelText}`, true), [], true) : "",
+      ].join("")}</div>`,
+    };
+  }
+
+  _labels({ period, start, end }, width) {
+    const ratio = (at) => (at - start) / (end - start);
+    const labels = [];
+    if (period === "day") {
+      const every = width > 1000 ? 3 : 6;
+      for (const at = new Date(start); at.getTime() < end; at.setHours(at.getHours() + every)) {
+        if (at.getTime() > start) labels.push({ ratio: ratio(at.getTime()), text: this._date(at, { hour: "2-digit", minute: "2-digit" }) });
+      }
+      return labels;
+    }
+    const days = Math.round((end - start) / 24 / goSungrowHour);
+    const every = Math.ceil(30 * days / width);
+    for (let day = 0; day < days; day += every) {
+      const at = goSungrowPeriodMove("day", start, day), next = goSungrowPeriodMove("day", at, 1);
+      const number = this._date(at, { day: "numeric" });
+      labels.push({ ratio: ratio((at + next) / 2), text: period === "month" ? number : width < 420 ? this._date(at, { weekday: "short" }) : `${this._date(at, { weekday: "short" })} ${number}` });
+    }
+    return labels;
+  }
+
+  _area(range, parts, name, level = false) {
+    const width = this._chartWidth(level);
+    const height = this._wide() ? Math.round(level ? 170 + this._extra * 0.4 : 250 + this._extra * 0.6) : level ? 170 : 210;
+    const runs = [];
+    let run = null;
+    this._slotsShown.forEach((slot) => {
+      if (!parts.some(({ field }) => Number.isFinite(slot.values[field]))) { run = null; return; }
+      if (!run) runs.push(run = []);
+      run.push(slot);
+    });
+    const value = (slot, { field }) => slot.values[field] || 0;
+    const highest = Math.max(0, ...runs.flat().map((slot) => parts.reduce((sum, part) => sum + value(slot, part), 0)));
+    const { high, step } = level ? { high: 100, step: 25 } : goSungrowAxis(0, highest || 1);
+    return this._plot({
+      width, height, high, step, name, empty: !runs.length && this._store.periods.get(range.key)?.data,
+      labels: this._labels(range, width),
+      draw: (x, y, top, bottom) => {
+        const position = (at) => x((at - range.start) / (range.end - range.start)).toFixed(1);
+        // A value stands for its whole slot: centered, and extended to the ends of a run.
+        const points = (slots, sums) => [[slots[0].start, sums[0]], ...slots.map((slot, index) => [(slot.start + slot.end) / 2, sums[index]]), [slots[slots.length - 1].end, sums[sums.length - 1]]]
+          .map(([at, sum]) => `${position(at)} ${y(sum).toFixed(1)}`);
+        const areas = [], lines = [];
+        for (const slots of runs) {
+          let base = slots.map(() => 0);
+          for (const part of parts) {
+            const sums = slots.map((slot, index) => base[index] + value(slot, part));
+            const edge = points(slots, sums).join("L");
+            areas.push(`<path class="${level ? "" : "part"}" style="fill:${part.color};fill-opacity:${level ? 0.16 : 0.85}" d="M${edge}L${points(slots, base).reverse().join("L")}Z"></path>`);
+            if (level) lines.push(`<path class="level" style="stroke:${part.color}" d="M${edge}"></path>`);
+            base = sums;
+          }
+        }
+        const slot = this._slotsShown[this._cursor];
+        return `${areas.join("")}${lines.join("")}${slot ? `<path class="cursor" d="M${position((slot.start + slot.end) / 2)} ${top}V${bottom}"></path>` : ""}`;
+      },
+    });
+  }
+}
+
+class GoSungrowEnergyBalanceCard extends GoSungrowPeriodCard {
+  static periods = ["week", "month", "year", "total"];
+  static metrics = Object.fromEntries(Object.entries(goSungrowTodayMetrics).filter(([field]) => field !== "battery_soc"));
+  static types = ["max", "state", "sum"];
+  static smallest = -180;
+
+  static getStubConfig() {
+    return {
+      type: "custom:gosungrow-energy-balance-card-v1",
+      entities: Object.fromEntries(Object.keys(this.metrics).map((field) => [field, `sensor.example_${field}`])),
+    };
+  }
+
+  // Totals of completed days by the start of the day.
+  async _load(range) {
+    const response = await this._statistics(goSungrowPeriodMove("day", range.start, -1), Math.min(range.end, this._now()), "day", this.constructor.types);
+    const days = new Map();
+    for (const { field, entity } of this._fields()) {
+      const rows = (response?.[entity] || [])
+        .map(({ start, max, state, sum }) => ({ start: new Date(start).getTime(), max: goSungrowFiniteNumber(max), state: goSungrowFiniteNumber(state), sum: goSungrowFiniteNumber(sum) }))
+        .filter(({ start }) => Number.isFinite(start))
+        .sort((left, right) => left.start - right.start);
+      goSungrowDailyTotals(rows).forEach((value, index) => {
+        const day = goSungrowPeriodStart("day", rows[index].start);
+        if (!Number.isFinite(value)) return;
+        if (!days.has(day)) days.set(day, {});
+        days.get(day)[field] = value;
+      });
+    }
+    return days;
+  }
+
+  _live(entity) {
+    const state = this._hass.states?.[entity];
+    const value = goSungrowFiniteNumber(state?.state) * { Wh: 0.001, kWh: 1, MWh: 1000 }[state?.attributes?.unit_of_measurement];
+    return value >= 0 ? value : NaN;
+  }
+
+  _balances() {
+    const { solar, battery, gridImport, gridExport } = goSungrowColors;
+    return [
+      { total: "consumption", name: this._label("consumption", "Consumption"), title: this._label("consumption_sources", "Where did the electricity come from?"), parts: [
+        ["pv_to_home", this._label("solar_to_home", "Direct From Solar"), solar],
+        ["battery_discharge", this._label("battery_discharge", "Out Of Battery"), battery],
+        ["grid_import", this._label("grid_import", "Grid Import"), gridImport],
+      ] },
+      { total: "production", name: this._label("production", "PV Yield"), title: this._label("solar_use", "Where did the solar power go?"), parts: [
+        ["pv_to_home", this._label("pv_to_home", "Direct To Home"), solar],
+        ["pv_to_battery", this._label("pv_to_battery", "Into Battery"), battery],
+        ["feed_in", this._label("feed_in", "Feed-in"), gridExport],
+      ] },
+    ];
+  }
+
+  // Every day of the period up to today with its values and remainders.
+  _days(range, data) {
+    const today = goSungrowPeriodStart("day", this._now());
+    const fields = this._fields();
+    const days = [];
+    for (let at = range.start; at < range.end && at <= today; at = goSungrowPeriodMove("day", at, 1)) {
+      const values = Object.fromEntries(fields.map(({ field, entity }) => [field, at === today ? this._live(entity) : data.get(at)?.[field] ?? NaN]));
+      for (const { total, parts } of this._balances()) {
+        const rest = values[total] - parts.reduce((sum, [field]) => sum + values[field], 0);
+        values[`${total}_rest`] = rest >= 0.05 ? rest : NaN;
+      }
+      days.push({ at, completed: at < today, values });
+    }
+    return days;
+  }
+
+  _buckets(range, days) {
+    const unit = { year: "month", total: "year" }[range.period] || "day";
+    const buckets = [];
+    for (let at = goSungrowPeriodStart(unit, range.start); at < range.end; at = goSungrowPeriodMove(unit, at, 1)) {
+      const end = goSungrowPeriodMove(unit, at, 1);
+      buckets.push({ at, unit, days: days.filter((day) => day.at >= at && day.at < end) });
+    }
+    return buckets;
+  }
+
+  _sum(days, field) {
+    const values = days.map((day) => day.values[field]).filter(Number.isFinite);
+    return values.length ? values.reduce((sum, value) => sum + value, 0) : NaN;
+  }
+
+  _pick(ratio) { return Math.min(this._count - 1, Math.floor(ratio * this._count)); }
+
+  _content(range, data) {
+    const days = data ? this._days(range, data) : [];
+    const buckets = this._buckets(range, days);
+    this._count = buckets.length;
+    const bucket = buckets[this._cursor];
+    const shown = bucket ? bucket.days : days;
+    const format = (value) => Number.isFinite(value) ? this._energy(value) : "–";
+    const name = bucket && (bucket.unit === "day" ? this._dayName(bucket.at) : this._date(bucket.at, bucket.unit === "month" ? { month: "long" } : { year: "numeric" }));
+    const per = { year: ["per_month", "kWh per month"], total: ["per_year", "kWh per year"] }[range.period] || ["per_day", "kWh per day"];
+    const balances = this._balances().map((balance) => ({
+      ...balance,
+      parts: balance.parts.map(([field, label, color]) => ({ field, label, color, entity: this._config.entities[field] })).filter(({ entity }) => entity)
+        .concat({ field: `${balance.total}_rest`, label: this._label("not_assigned", "Not assigned"), color: "var(--secondary-text-color)" })
+        .map((part) => ({ ...part, text: format(this._sum(shown, part.field)) }))
+        .filter(({ entity, field }) => entity || Number.isFinite(this._sum(days, field))),
+    })).filter(({ parts, total }) => parts.length || this._config.entities[total]);
+    const tiles = balances.filter(({ total }) => this._config.entities[total]).map(({ total, name: label }) => {
+      const completed = days.filter((day) => day.completed && Number.isFinite(day.values[total]));
+      const average = completed.length ? this._label("average", "Ø {value} per day").replace("{value}", this._energy(this._sum(completed, total) / completed.length)) : "–";
+      return `<button type="button" class="tile" data-entity="${this._escape(this._config.entities[total])}"><span>${this._escape(label)}</span><span class="value">${this._escape(format(this._sum(days, total)))}</span><span>${this._escape(average)}</span></button>`;
+    });
+    return {
+      incomplete: days.some((day) => Object.values(day.values).some(Number.isFinite)) && days.some((day) => day.completed && this._fields().some(({ field }) => !Number.isFinite(day.values[field]))),
+      body: `<div class="tiles">${tiles.join("")}</div><div class="charts">${balances.map((balance) => {
+        const text = `${name ? `${name} · ` : ""}${balance.name} ${format(this._sum(shown, balance.total))}`;
+        return this._section(balance.title, text, this._label(...per), this._bars(buckets, balance.parts, `${balance.title} ${this._periodName(range)}, ${text}`, Boolean(data)), balance.parts);
+      }).join("")}</div>`,
+    };
+  }
+
+  _bars(buckets, parts, name, loaded) {
+    const width = this._chartWidth();
+    const height = this._wide() ? 380 + this._extra : 230;
+    const stacks = buckets.map(({ days }) => parts.map((part) => ({ ...part, value: this._sum(days, part.field) })).filter(({ value }) => value > 0));
+    const highest = Math.max(0, ...stacks.map((stack) => stack.reduce((sum, { value }) => sum + value, 0)));
+    const { high, step } = goSungrowAxis(0, highest || 1);
+    const space = (width - 50) / buckets.length;
+    const label = ({ at, unit }) => {
+      if (unit === "year") return this._date(at, { year: "numeric" });
+      if (unit === "month") return this._date(at, { month: space < 38 ? "narrow" : "short" });
+      const number = this._date(at, { day: "numeric" });
+      if (buckets.length > 7) return number;
+      return space < 60 ? this._date(at, { weekday: "short" }) : `${this._date(at, { weekday: "short" })} ${number}`;
+    };
+    const every = buckets.length > 12 ? Math.ceil(24 / space) : 1;
+    return this._plot({
+      width, height, high, step, name, empty: loaded && !buckets.some(({ days }) => parts.some(({ field }) => Number.isFinite(this._sum(days, field)))),
+      labels: buckets.map((bucket, index) => ({ ratio: (index + 0.5) / buckets.length, text: label(bucket) })).filter((_, index) => index % every === 0),
+      draw: (x, y) => stacks.map((stack, index) => {
+        const slot = x(1 / buckets.length) - x(0);
+        const size = Math.min(56, slot * 0.68);
+        const left = x((index + 0.5) / buckets.length) - size / 2;
+        let base = 0;
+        const bars = stack.map(({ value, color }, position) => {
+          const lower = y(base) - (position ? 2 : 0);
+          base += value;
+          const tall = Math.max(1, lower - y(base));
+          const round = position === stack.length - 1 ? Math.min(4, size / 2, tall) : 0;
+          return `<path style="fill:${color}" d="M${left.toFixed(1)} ${lower.toFixed(1)}v${(round - tall).toFixed(1)}q0 ${-round} ${round} ${-round}h${(size - 2 * round).toFixed(1)}q${round} 0 ${round} ${round}v${(tall - round).toFixed(1)}z"></path>`;
+        }).join("");
+        return `<g${this._cursor === undefined || this._cursor === index ? "" : ` opacity="0.45"`}>${bars}</g>`;
+      }).join(""),
+    });
   }
 }
 
@@ -2406,7 +3125,7 @@ class GoSungrowEnergySummaryCard extends HTMLElement {
         .sort((a, b) => this._timeForStatisticStart(a.start) - this._timeForStatisticStart(b.start));
 
       if (numericRows.length > 0) {
-        const bucketRows = this._dailyTotals(numericRows);
+        const bucketRows = goSungrowDailyTotals(numericRows);
         numericRows.forEach((row, rowIndex) => {
           if (this._bucketKeyForStart("day", row.start) === todayKey) {
             return;
@@ -2451,20 +3170,6 @@ class GoSungrowEnergySummaryCard extends HTMLElement {
     }
     const current = bucket.values[entityID];
     bucket.values[entityID] = Number.isFinite(current) ? current + source.value : source.value;
-  }
-
-  // A counter may still report the previous day shortly after midnight. The
-  // daily maximum then repeats that value and the closing state is the total.
-  _dailyTotals(rows) {
-    return rows.map(({ start, max, state, sum }, index) => {
-      if (!Number.isFinite(max)) return Number.isFinite(state) ? state : sum;
-      const previous = rows[index - 1];
-      const dayBefore = new Date(start);
-      dayBefore.setDate(dayBefore.getDate() - 1);
-      const carried = previous && this._bucketKeyForStart("day", previous.start) === this._bucketKey("day", dayBefore)
-        && state < max && max >= previous.state && max <= previous.state * 1.1;
-      return carried ? state : max;
-    });
   }
 
   _emptyBuckets(period) {
@@ -2653,6 +3358,7 @@ class GoSungrowSourceMappingCard extends HTMLElement {
     this._lastFocusMetric = null;
     this._pendingEntity = null;
     this._expandedOther = new Set();
+    this._expandedGroups = new Set();
     this._dialogScroll = 0;
     this._dialogFocus = null;
   }
@@ -2768,53 +3474,62 @@ class GoSungrowSourceMappingCard extends HTMLElement {
     return { automatic: this._label("automatic", "Automatic"), manual: this._label("manual", "Manual"), needs_review: this._label("needs_review", "Needs review"), unavailable: this._label("unavailable", "Unavailable") }[status] || status;
   }
 
-  _confidenceLabel(confidence) {
-    return { high: this._label("confidence_high", "High confidence"), medium: this._label("confidence_medium", "Medium confidence"), low: this._label("confidence_low", "Low confidence"), manual: this._label("confidence_manual", "User selected") }[confidence] || this._label("confidence_unknown", "Confidence unavailable");
-  }
+  _count(key, fallback, count) { return this._label(key, fallback).replace("{count}", count); }
 
   _render() {
     if (!this.shadowRoot) return;
-    const labels = this._config?.labels || {};
-    const groups = labels.groups || {};
-    const order = ["live_power", "today_energy", "battery", "energy_summary"];
-    const sections = order.map((group) => {
-      const metrics = this._metrics().filter((metric) => metric.group === group);
-      if (!metrics.length) return "";
-      return `<section class="source-group"><h3>${this._escape(groups[group] || group)}</h3>${metrics.map((metric) => this._row(metric)).join("")}</section>`;
+    const focus = this._focusedControl();
+    const groups = this._config?.labels?.groups || {};
+    const names = { live_power: "Live power", today_energy: "Today's energy", battery: "Battery", energy_summary: "Energy summary" };
+    const entries = this._metrics().map((metric) => ({ metric, status: this._status(metric) }));
+    const fine = entries.filter(({ status }) => status === "automatic" || status === "manual");
+    const review = entries.filter((entry) => !fine.includes(entry));
+    const sections = Object.keys(names).map((group) => {
+      const own = fine.filter(({ metric }) => metric.group === group);
+      if (!own.length) return "";
+      const count = own.length === 1 ? this._label("count_one", "1 source") : this._count("count_many", "{count} sources", own.length);
+      return `<details class="panel group" data-group="${group}" ${this._expandedGroups.has(group) ? "open" : ""}><summary><ha-icon class="chevron" icon="mdi:chevron-right"></ha-icon><strong>${this._escape(groups[group] || names[group])}</strong><span>${this._escape(count)}</span><ha-icon class="fine" icon="mdi:check-circle"></ha-icon></summary>${own.map((entry) => this._row(entry)).join("")}</details>`;
     }).join("");
     this.shadowRoot.innerHTML = `<style>${this._styles()}</style><ha-card>
-      <div class="header"><div class="header-icon"><ha-icon icon="mdi:tune-variant"></ha-icon></div><div><h2>${this._escape(this._label("title", "Data Sources"))}</h2><p>${this._escape(this._label("subtitle", "Review automatic matches or choose a dashboard override."))}</p></div></div>
+      ${entries.length ? this._summary(fine, review) : `<div class="empty">${this._escape(this._label("unavailable", "Unavailable"))}</div>`}
       ${!this._isAdmin() ? `<div class="readonly"><ha-icon icon="mdi:lock-outline"></ha-icon>${this._escape(this._label("readonly", "Only Home Assistant administrators can change data sources."))}</div>` : ""}
-      <div class="groups">${sections || `<div class="empty">${this._escape(this._label("unavailable", "Unavailable"))}</div>`}</div>
+      ${review.map((entry) => this._review(entry)).join("")}
+      ${sections}
       ${this._notice ? `<div class="toast" role="status">${this._escape(this._notice)}</div>` : ""}
     </ha-card>${this._activeMetric ? this._dialog(this._activeMetric) : ""}`;
     this._wire();
+    if (focus && !this._activeMetric) this.shadowRoot.querySelector(focus)?.focus();
   }
 
-  _row(metric) {
-    const status = this._status(metric);
+  _focusedControl() {
+    const { metric, group } = this.shadowRoot.activeElement?.dataset || {};
+    const parent = this.shadowRoot.activeElement?.parentElement?.dataset?.group;
+    return metric && !this._activeMetric ? `.change[data-metric="${metric}"]` : group || parent ? `[data-group="${group || parent}"] > summary` : "";
+  }
+
+  _summary(fine, review) {
+    const manual = fine.filter(({ status }) => status === "manual").length;
+    const title = !review.length ? this._count("all_fine", "All {count} sources are fine", fine.length)
+      : review.length === 1 ? this._label("check_one", "Check 1 source") : this._count("check_many", "Check {count} sources", review.length);
+    const text = review.length ? this._count("others_fine", "Other sources in order: {count}", fine.length)
+      : manual ? this._count("some_manual", "Selected manually: {count}. There is nothing to do.", manual) : this._label("all_automatic", "Assigned automatically. There is nothing to do.");
+    return `<div class="summary ${review.length ? "review" : "fine"}"><ha-icon icon="${review.length ? "mdi:alert" : "mdi:check-circle"}"></ha-icon><div><h2>${this._escape(title)}</h2><p>${this._escape(text)}</p></div></div>`;
+  }
+
+  _change(metric, key, fallback, kind = "") {
+    const label = this._label(key, fallback);
+    return `<button class="change ${kind}" data-metric="${this._escape(metric.key)}" ${!this._isAdmin() ? "disabled" : ""} aria-label="${this._escape(`${label}: ${metric.label || metric.key}`)}">${this._escape(label)}</button>`;
+  }
+
+  // A source that needs a decision, with its reason.
+  _review({ metric, status }) {
     const selected = this._selected(metric);
-    const state = this._state(selected);
-    const friendly = state?.attributes?.friendly_name || selected || this._label("source_native_unavailable", "Native source unavailable");
-    const peerNames = this._metrics().map((entry) => {
-      const entityID = this._selected(entry);
-      return this._state(entityID)?.attributes?.friendly_name || entityID;
-    });
-    const displayName = this._compactCandidateText(friendly, peerNames, 58);
-    const warning = this._warning(metric);
-    const statusLabel = metric.unsupported_calculated
-      ? this._label("source_unsupported_calculated", "Unsupported calculated source")
-      : metric.native_unavailable
-        ? this._label("source_native_unavailable", "Native source unavailable")
-        : metric.needs_review && !this._config?.overrides?.[metric.key]
-          ? this._label("source_legacy_automatic", "Legacy automatic — review required")
-          : this._statusLabel(status);
-    return `<article class="metric-row ${status === "needs_review" ? "warning" : ""}">
-      <div class="metric-icon"><ha-icon icon="${this._escape(metric.icon || "mdi:chart-line")}"></ha-icon></div>
-      <div class="metric-main"><div class="metric-title-line"><strong>${this._escape(metric.label || metric.key)}</strong><span class="badge ${status}"><span class="badge-dot"></span>${this._escape(statusLabel)}</span></div>
-      <div class="metric-value">${this._escape(this._displayValue(metric))}</div><div class="entity-name" title="${this._escape(selected ? `${friendly} · ${selected}` : friendly)}" aria-label="${this._escape(selected ? `${friendly}; ${selected}` : friendly)}">${this._escape(displayName)}</div><div class="match-reason"><span>${this._escape(this._confidenceLabel(metric.confidence))}</span>${this._escape(metric.reason || this._label("source_compatible", "Compatible source"))}</div>${warning ? `<div class="warning-text"><ha-icon icon="mdi:alert-circle-outline"></ha-icon>${this._escape(warning)}</div>` : ""}</div>
-      <button class="configure" data-metric="${this._escape(metric.key)}" ${!this._isAdmin() ? "disabled" : ""} aria-label="${this._escape(this._label("configure", "Configure"))} ${this._escape(metric.label || metric.key)}"><ha-icon icon="mdi:tune"></ha-icon><span>${this._escape(this._label("configure", "Configure"))}</span></button>
-    </article>`;
+    return `<article class="panel problem"><div><strong>${this._escape(metric.label || metric.key)}</strong><p><span class="state">${this._escape(this._statusLabel(status))}:</span> ${this._escape(this._warning(metric))}</p>${selected ? `<code>${this._escape(selected)}</code>` : ""}</div>${this._change(metric, "choose", "Choose source", "primary")}</article>`;
+  }
+
+  _row({ metric, status }) {
+    const selected = this._selected(metric);
+    return `<article class="metric"><div><strong>${this._escape(metric.label || metric.key)}</strong> <span class="value">${this._escape(this._displayValue(metric))}</span><p>${this._escape(this._statusLabel(status))} · <code title="${this._escape(this._state(selected)?.attributes?.friendly_name || selected)}">${this._escape(selected)}</code></p></div>${this._change(metric, "change", "Change")}</article>`;
   }
 
   _dialog(metric) {
@@ -2856,7 +3571,7 @@ class GoSungrowSourceMappingCard extends HTMLElement {
     const semantic = [...new Set([candidate.canonical_point, candidate.period, candidate.scope, candidate.role, candidate.provenance].filter(Boolean))].join(" · ");
     const reason = recommendedUpdate
       ? this._label("source_recommended_automatic", "Recommended automatic source")
-      : candidate.reason || candidate.source || "Compatible entity";
+      : candidate.reason || candidate.source || this._label("source_compatible", "Compatible source");
     return `<button class="candidate ${recommendedUpdate ? "recommended-update" : ""} ${selected ? "selected" : ""}" data-select="${this._escape(candidate.entity_id)}" data-metric="${this._escape(metric.key)}" aria-label="${this._escape(accessible)}" ${disabled ? "disabled" : ""}>
       <span class="radio"><span></span></span><span class="candidate-main">${recommendedUpdate ? `<span class="recommendation-badge"><ha-icon icon="mdi:shield-check-outline"></ha-icon>${this._escape(reason)}</span>` : ""}<strong title="${this._escape(friendly)}">${this._escape(displayName)}</strong><code title="${this._escape(candidate.entity_id)}">${this._escape(displayID)}</code><small>${this._escape([candidate.device, candidate.point_id].filter(Boolean).join(" · "))}</small>${recommendedUpdate ? "" : `<small>${this._escape(reason)}</small>`}${semantic ? `<small>${this._escape(semantic)}</small>` : ""}</span><span class="candidate-value">${this._escape(value)}</span>
     </button>`;
@@ -2887,6 +3602,9 @@ class GoSungrowSourceMappingCard extends HTMLElement {
     this.shadowRoot.querySelector(".scrim")?.addEventListener("click", (event) => { if (event.target?.dataset?.close) this._close(); });
     this.shadowRoot.querySelector("input[type=search]")?.addEventListener("input", (event) => { this._search = event.target.value; this._render(); queueMicrotask(() => { const input = this.shadowRoot.querySelector("input[type=search]"); input?.focus(); input?.setSelectionRange(this._search.length, this._search.length); }); });
     this.shadowRoot.querySelectorAll("[data-select]").forEach((button) => button.addEventListener("click", () => { const entity = button.dataset.select; this._pendingEntity = entity; this._render(); queueMicrotask(() => [...this.shadowRoot.querySelectorAll("[data-select]")].find((entry) => entry.dataset.select === entity)?.focus()); }));
+    this.shadowRoot.querySelectorAll("details[data-group]").forEach((details) => details.addEventListener("toggle", () => {
+      if (details.open) this._expandedGroups.add(details.dataset.group); else this._expandedGroups.delete(details.dataset.group);
+    }));
     this.shadowRoot.querySelector("details[data-other-metric]")?.addEventListener("toggle", (event) => {
       const key = event.currentTarget.dataset.otherMetric;
       if (event.currentTarget.open) this._expandedOther.add(key); else this._expandedOther.delete(key);
@@ -3147,6 +3865,8 @@ class GoSungrowSourceMappingCard extends HTMLElement {
         const metrics = {
           "custom:gosungrow-energy-flow-card-v2": goSungrowFlowMetrics,
           "custom:gosungrow-energy-today-card-v1": goSungrowTodayMetrics,
+          "custom:gosungrow-energy-history-card-v1": GoSungrowEnergyHistoryCard.metrics,
+          "custom:gosungrow-energy-balance-card-v1": GoSungrowEnergyBalanceCard.metrics,
           "custom:gosungrow-energy-summary-card-v1": goSungrowSummaryMetrics,
         }[card.type] || {};
         const owned = {};
@@ -3199,14 +3919,24 @@ class GoSungrowSourceMappingCard extends HTMLElement {
 
   _styles() { return `
     ha-card{display:block}
-    .recommendation-help{display:flex;gap:10px;align-items:center;margin:0 clamp(16px,3vw,22px) 14px;padding:11px 13px;border:1px solid color-mix(in srgb,var(--success-color,#22c55e) 48%,transparent);border-radius:12px;background:color-mix(in srgb,var(--success-color,#22c55e) 12%,transparent);color:var(--primary-text-color);font-size:13px}.recommendation-help>ha-icon{color:var(--success-color,#22c55e)}.recommendation-help div{display:grid;gap:2px}.recommendation-help span{color:var(--secondary-text-color)}.candidate.recommended-update.recommended-update{border-color:color-mix(in srgb,var(--success-color,#22c55e) 72%,var(--divider-color));box-shadow:inset 4px 0 var(--success-color,#22c55e);background:color-mix(in srgb,var(--success-color,#22c55e) 9%,transparent)}.candidate.recommended-update.recommended-update:hover,.candidate.recommended-update.recommended-update.selected{border-color:var(--success-color,#22c55e);background:color-mix(in srgb,var(--success-color,#22c55e) 14%,transparent)}.candidate-main .recommendation-badge{display:flex;align-items:center;gap:5px;width:max-content;max-width:100%;margin-bottom:3px;color:var(--success-color,#22c55e);font-size:11px;font-weight:750;line-height:1.25;white-space:normal}.recommendation-badge ha-icon{--mdc-icon-size:16px;flex:0 0 auto}
-    :host{display:block;color:var(--primary-text-color);font-family:var(--paper-font-body1_-_font-family,system-ui,sans-serif)}ha-card{position:relative;padding:22px;border-radius:18px;overflow:hidden}.header{display:flex;gap:14px;align-items:flex-start;margin-bottom:18px}.header-icon{display:grid;place-items:center;width:44px;height:44px;border-radius:14px;background:color-mix(in srgb,var(--primary-color) 16%,transparent);color:var(--primary-color);flex:0 0 auto}.header h2{font-size:20px;line-height:1.2;margin:1px 0 5px}.header p{margin:0;color:var(--secondary-text-color);font-size:14px}.readonly,.dialog-warning{display:flex;gap:10px;align-items:center;border-radius:12px;padding:11px 13px;margin:0 0 16px;background:color-mix(in srgb,var(--warning-color,#f59e0b) 12%,transparent);color:var(--primary-text-color);font-size:13px}.groups{display:grid;gap:18px}.source-group{border:1px solid var(--divider-color);border-radius:16px;overflow:hidden;background:color-mix(in srgb,var(--card-background-color) 94%,var(--primary-text-color) 6%)}.source-group h3{font-size:13px;letter-spacing:.02em;text-transform:uppercase;color:var(--secondary-text-color);margin:0;padding:14px 16px 10px}.metric-row{display:grid;grid-template-columns:42px minmax(0,1fr) auto;gap:12px;align-items:center;padding:14px 16px;border-top:1px solid var(--divider-color)}.metric-row.warning{background:color-mix(in srgb,var(--warning-color,#f59e0b) 7%,transparent)}.metric-icon{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:color-mix(in srgb,var(--primary-color) 11%,transparent);color:var(--primary-color)}.metric-title-line{display:flex;gap:9px;align-items:center;flex-wrap:wrap}.metric-title-line strong{font-size:15px}.metric-value{font-size:18px;font-weight:700;margin-top:4px}.entity-name{font-size:12px;color:var(--secondary-text-color);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:58ch}.badge{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:3px 8px;font-size:11px;font-weight:650;background:var(--secondary-background-color)}.badge-dot{width:6px;height:6px;border-radius:50%;background:var(--secondary-text-color)}.badge.manual{color:var(--primary-color)}.badge.manual .badge-dot{background:var(--primary-color)}.badge.needs_review{color:var(--warning-color,#f59e0b)}.badge.needs_review .badge-dot{background:var(--warning-color,#f59e0b)}.badge.unavailable{color:var(--error-color,#ef4444)}.badge.unavailable .badge-dot{background:var(--error-color,#ef4444)}.warning-text{display:flex;gap:5px;align-items:flex-start;color:var(--warning-color,#f59e0b);font-size:12px;margin-top:6px}.warning-text ha-icon{--mdc-icon-size:16px}.configure,.icon-button,.cancel,.reset{min-height:44px;border:0;border-radius:12px;padding:0 14px;background:var(--secondary-background-color);color:var(--primary-text-color);font:inherit;font-weight:600;cursor:pointer}.configure{display:flex;gap:7px;align-items:center}.configure ha-icon{--mdc-icon-size:18px}.configure:disabled{opacity:.45;cursor:not-allowed}button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid color-mix(in srgb,var(--primary-color) 55%,transparent);outline-offset:2px}.scrim{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;padding:20px;background:rgba(0,0,0,.58);backdrop-filter:blur(3px)}.dialog{display:flex;flex-direction:column;width:min(680px,calc(100vw - 32px));max-height:min(780px,calc(100vh - 40px));border-radius:22px;background:var(--card-background-color);box-shadow:0 24px 80px rgba(0,0,0,.36);overflow:hidden}.dialog-head{display:flex;justify-content:space-between;gap:16px;padding:22px 22px 12px}.dialog-head h2{margin:3px 0 0;font-size:22px}.eyebrow{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--primary-color);font-weight:700}.icon-button{width:44px;padding:0}.dialog-warning{margin:0 22px 14px}.dialog-warning div{display:grid;gap:2px}.dialog-warning span{font-size:13px;color:var(--secondary-text-color)}.search{display:flex;align-items:center;gap:9px;margin:0 22px 12px;border:1px solid var(--divider-color);border-radius:12px;padding:0 12px;min-height:46px;background:var(--secondary-background-color)}.search input{flex:1;min-width:0;border:0;background:transparent;color:var(--primary-text-color);font:inherit;outline:0}.candidate-scroll{overflow:auto;padding:0 22px 16px}.candidate-scroll h3{font-size:13px;color:var(--secondary-text-color);margin:10px 0}.candidate{display:grid;grid-template-columns:22px minmax(0,1fr) auto;align-items:center;gap:11px;width:100%;min-height:70px;text-align:left;border:1px solid var(--divider-color);border-radius:14px;padding:11px 13px;margin:8px 0;background:transparent;color:var(--primary-text-color);cursor:pointer}.candidate:hover,.candidate.selected{border-color:var(--primary-color);background:color-mix(in srgb,var(--primary-color) 8%,transparent)}.radio{display:grid;place-items:center;width:18px;height:18px;border:2px solid var(--secondary-text-color);border-radius:50%}.selected .radio{border-color:var(--primary-color)}.selected .radio span{width:9px;height:9px;border-radius:50%;background:var(--primary-color)}.candidate-main{display:grid;min-width:0;gap:2px}.candidate-main strong,.candidate-main code,.candidate-main small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.candidate-main code{font-size:11px;color:var(--secondary-text-color)}.candidate-main small{font-size:11px;color:var(--secondary-text-color)}.candidate-value{text-align:right;font-weight:700}.candidate-value small{display:block;color:var(--secondary-text-color);font-weight:400}details summary{display:flex;justify-content:space-between;cursor:pointer;padding:12px 2px;color:var(--secondary-text-color);font-size:13px;font-weight:600}.dialog-actions{display:flex;justify-content:flex-end;gap:9px;padding:14px 22px 20px;border-top:1px solid var(--divider-color)}.reset{margin-right:auto;color:var(--error-color,#ef4444)}.toast{position:sticky;bottom:10px;margin:16px auto 0;width:max-content;max-width:90%;padding:10px 14px;border-radius:999px;background:var(--primary-text-color);color:var(--card-background-color);font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,.22)}.empty{padding:20px;color:var(--secondary-text-color);text-align:center}
-    @media(max-width:600px){ha-card{padding:16px;border-radius:16px}.header{margin-bottom:14px}.metric-row{grid-template-columns:38px minmax(0,1fr);padding:13px 12px}.configure{grid-column:2;width:100%;justify-content:center;margin-top:2px}.entity-name{max-width:100%}.scrim{place-items:end center;padding:0}.dialog{width:100%;max-height:92vh;border-radius:22px 22px 0 0}.dialog-head,.candidate-scroll{padding-left:16px;padding-right:16px}.search,.dialog-warning{margin-left:16px;margin-right:16px}.dialog-actions{padding:12px 16px 18px;flex-wrap:wrap}.reset{width:100%;margin:0;order:2}.cancel{margin-left:auto}.candidate{grid-template-columns:20px minmax(0,1fr)}.candidate-value{grid-column:2;text-align:left}.configure span{display:inline}}
+    .recommendation-help{display:flex;gap:10px;align-items:center;margin:0 clamp(16px,3vw,22px) 14px;padding:11px 13px;border:1px solid color-mix(in srgb,var(--success-color,#22c55e) 48%,transparent);border-radius:12px;background:color-mix(in srgb,var(--success-color,#22c55e) 12%,transparent);color:var(--primary-text-color);font-size:13px}.recommendation-help>ha-icon{color:var(--success-color,#22c55e)}.recommendation-help div{display:grid;gap:2px}.recommendation-help span{color:var(--secondary-text-color)}.candidate.recommended-update.recommended-update{border-color:color-mix(in srgb,var(--success-color,#22c55e) 72%,var(--divider-color));box-shadow:inset 4px 0 var(--success-color,#22c55e);background:color-mix(in srgb,var(--success-color,#22c55e) 9%,transparent)}.candidate.recommended-update.recommended-update:hover,.candidate.recommended-update.recommended-update.selected{border-color:var(--success-color,#22c55e);background:color-mix(in srgb,var(--success-color,#22c55e) 14%,transparent)}.candidate-main .recommendation-badge{display:flex;align-items:center;gap:5px;width:max-content;max-width:100%;margin-bottom:3px;color:var(--success-color,#22c55e);font-size:13px;font-weight:750;line-height:1.25;white-space:normal}.recommendation-badge ha-icon{--mdc-icon-size:16px;flex:0 0 auto}
+    :host{display:block;color:var(--primary-text-color);font-family:var(--paper-font-body1_-_font-family,system-ui,sans-serif)}ha-card{position:relative}.readonly,.dialog-warning{display:flex;gap:10px;align-items:center;border-radius:12px;padding:11px 13px;margin:0 0 16px;background:color-mix(in srgb,var(--warning-color,#f59e0b) 12%,transparent);color:var(--primary-text-color);font-size:13px}.icon-button,.cancel,.reset{min-height:44px;border:0;border-radius:12px;padding:0 14px;background:var(--secondary-background-color);color:var(--primary-text-color);font:inherit;font-weight:600;cursor:pointer}button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid color-mix(in srgb,var(--primary-color) 55%,transparent);outline-offset:2px}.scrim{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;padding:20px;background:rgba(0,0,0,.58);backdrop-filter:blur(3px)}.dialog{display:flex;flex-direction:column;width:min(680px,calc(100vw - 32px));max-height:min(780px,calc(100vh - 40px));border-radius:22px;background:var(--card-background-color);box-shadow:0 24px 80px rgba(0,0,0,.36);overflow:hidden}.dialog-head{display:flex;justify-content:space-between;gap:16px;padding:22px 22px 12px}.dialog-head h2{margin:3px 0 0;font-size:22px}.eyebrow{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--primary-color);font-weight:700}.icon-button{width:44px;padding:0}.dialog-warning{margin:0 22px 14px}.dialog-warning div{display:grid;gap:2px}.dialog-warning span{font-size:13px;color:var(--secondary-text-color)}.search{display:flex;align-items:center;gap:9px;margin:0 22px 12px;border:1px solid var(--divider-color);border-radius:12px;padding:0 12px;min-height:46px;background:var(--secondary-background-color)}.search input{flex:1;min-width:0;border:0;background:transparent;color:var(--primary-text-color);font:inherit;outline:0}.candidate-scroll{overflow:auto;padding:0 22px 16px}.candidate-scroll h3{font-size:13px;color:var(--secondary-text-color);margin:10px 0}.candidate{display:grid;grid-template-columns:22px minmax(0,1fr) auto;align-items:center;gap:11px;width:100%;min-height:70px;text-align:left;border:1px solid var(--divider-color);border-radius:14px;padding:11px 13px;margin:8px 0;background:transparent;color:var(--primary-text-color);cursor:pointer}.candidate:hover,.candidate.selected{border-color:var(--primary-color);background:color-mix(in srgb,var(--primary-color) 8%,transparent)}.radio{display:grid;place-items:center;width:18px;height:18px;border:2px solid var(--secondary-text-color);border-radius:50%}.selected .radio{border-color:var(--primary-color)}.selected .radio span{width:9px;height:9px;border-radius:50%;background:var(--primary-color)}.candidate-main{display:grid;min-width:0;gap:2px}.candidate-main strong,.candidate-main code,.candidate-main small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.candidate-main code{font-size:13px;color:var(--secondary-text-color)}.candidate-main small{font-size:13px;color:var(--secondary-text-color)}.candidate-value{text-align:right;font-weight:700}.candidate-value small{display:block;color:var(--secondary-text-color);font-weight:400}details summary{display:flex;justify-content:space-between;cursor:pointer;padding:12px 2px;color:var(--secondary-text-color);font-size:13px;font-weight:600}.dialog-actions{display:flex;justify-content:flex-end;gap:9px;padding:14px 22px 20px;border-top:1px solid var(--divider-color)}.reset{margin-right:auto;color:var(--error-color,#ef4444)}.toast{position:sticky;bottom:10px;margin:16px auto 0;width:max-content;max-width:90%;padding:10px 14px;border-radius:999px;background:var(--primary-text-color);color:var(--card-background-color);font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,.22)}.empty{padding:20px;color:var(--secondary-text-color);text-align:center}
+    @media(max-width:600px){ha-card{padding:16px;border-radius:16px}.scrim{place-items:end center;padding:0}.dialog{width:100%;max-height:92vh;border-radius:22px 22px 0 0}.dialog-head,.candidate-scroll{padding-left:16px;padding-right:16px}.search,.dialog-warning{margin-left:16px;margin-right:16px}.dialog-actions{padding:12px 16px 18px;flex-wrap:wrap}.reset{width:100%;margin:0;order:2}.cancel{margin-left:auto}.candidate{grid-template-columns:20px minmax(0,1fr)}.candidate-value{grid-column:2;text-align:left}}
     .use-source{min-height:44px;border:0;border-radius:12px;padding:0 16px;background:var(--primary-color);color:var(--text-primary-color,#fff);font:inherit;font-weight:700;cursor:pointer}.use-source:disabled,button:disabled{opacity:.48;cursor:not-allowed}
-    .match-reason{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:5px;color:var(--secondary-text-color);font-size:11px}.match-reason span{border:1px solid var(--divider-color);border-radius:999px;padding:2px 7px;color:var(--primary-text-color);font-weight:650}
-    :host{padding:24px}ha-card{max-width:1280px;margin:0 auto;padding:24px}.groups{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}.candidate-main strong{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.3}.candidate-main code{direction:ltr}.candidate-main strong,.candidate-main code{overflow-wrap:anywhere}
-    @media(max-width:900px){.groups{grid-template-columns:1fr}}
-    @media(max-width:600px){:host{padding:0}ha-card{padding:16px}}
+
+    ha-card{max-width:960px;margin:0 auto;padding:24px clamp(16px,3vw,50px);overflow:visible;background:none;border:0;box-shadow:none;font-size:15px}
+    .summary{display:flex;gap:16px;align-items:center;padding:18px 20px;border:1px solid;border-radius:14px}.summary ha-icon{--mdc-icon-size:32px;flex:none}.summary h2{margin:0;font-size:19px;font-weight:500}.summary p{margin:2px 0 0;color:var(--secondary-text-color)}
+    .summary.fine{border-color:color-mix(in srgb,var(--success-color,#16a765) 40%,transparent);background:color-mix(in srgb,var(--success-color,#16a765) 12%,transparent)}.summary.fine ha-icon,.group .fine{color:var(--success-color,#16a765)}
+    .summary.review{border-color:color-mix(in srgb,var(--warning-color,#f59e0b) 50%,transparent);background:color-mix(in srgb,var(--warning-color,#f59e0b) 12%,transparent)}.summary.review ha-icon{color:var(--warning-color,#f59e0b)}.state{color:var(--primary-text-color);font-weight:500}
+    .readonly{margin:12px 0 0}
+    .panel{margin-top:12px;border:1px solid var(--divider-color);border-radius:14px;background:var(--card-background-color)}
+    .panel strong{font-size:16px;font-weight:500}.panel p{margin:3px 0 0;color:var(--secondary-text-color);font-size:14px}.panel code{font-size:13px;overflow-wrap:anywhere;color:var(--secondary-text-color)}
+    .problem,.metric{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:center;padding:13px 18px}.problem{border-color:color-mix(in srgb,var(--warning-color,#f59e0b) 45%,transparent)}.metric{border-top:1px solid var(--divider-color)}.metric strong{font-size:15px;font-weight:400}.metric .value{font-weight:500;white-space:nowrap}
+    .group summary{display:flex;align-items:center;justify-content:flex-start;gap:12px;min-height:56px;box-sizing:border-box;padding:0 18px;color:var(--primary-text-color);font-weight:400;list-style:none}.group summary::-webkit-details-marker{display:none}.group summary strong{min-width:0;overflow-wrap:anywhere}.group summary ha-icon{flex:none}.group summary span{margin-left:auto;white-space:nowrap;color:var(--secondary-text-color);font-size:15px}.group .fine{--mdc-icon-size:20px}.chevron{color:var(--secondary-text-color)}.group[open] .chevron{transform:rotate(90deg)}
+    .change{min-height:44px;border:0;border-radius:10px;padding:0 16px;background:var(--secondary-background-color);color:var(--primary-text-color);font:inherit;font-weight:500;cursor:pointer}.change.primary{background:var(--primary-color);color:var(--text-primary-color,#fff)}
+    @media(max-width:600px){.problem{grid-template-columns:minmax(0,1fr)}.metric{gap:10px;padding:12px 14px}.change{padding:0 12px}.group summary{gap:8px;padding:0 12px}}
+    .candidate-main strong{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.3}.candidate-main code{direction:ltr}.candidate-main strong,.candidate-main code{overflow-wrap:anywhere}
+    @media(max-width:600px){ha-card{padding:16px}}
   `; }
 }
 
@@ -3214,6 +3944,8 @@ const goSungrowElements = [
   ["gosungrow-energy-flow-card-v2", GoSungrowEnergyFlowCard],
   ["gosungrow-energy-today-card-v1", GoSungrowEnergyTodayCard],
   ["gosungrow-history-chart-card-v1", GoSungrowHistoryChartCard],
+  ["gosungrow-energy-history-card-v1", GoSungrowEnergyHistoryCard],
+  ["gosungrow-energy-balance-card-v1", GoSungrowEnergyBalanceCard],
   ["gosungrow-energy-summary-card-v1", GoSungrowEnergySummaryCard],
   ["gosungrow-source-mapping-card-v1", GoSungrowSourceMappingCard],
 ];
@@ -3234,6 +3966,14 @@ const goSungrowCardMetadata = [{
   type: "gosungrow-history-chart-card-v1",
   name: "GoSungrow History Chart Card",
   description: "History chart in the GoSungrow dashboard colors with values at any time.",
+}, {
+  type: "gosungrow-energy-history-card-v1",
+  name: "GoSungrow History Page",
+  description: "Home supply, solar allocation and battery level by day, week or month.",
+}, {
+  type: "gosungrow-energy-balance-card-v1",
+  name: "GoSungrow Energy Page",
+  description: "Where electricity came from and where solar power went by week, month, year or in total.",
 }, {
   type: "gosungrow-source-mapping-card-v1",
   name: "GoSungrow Data Sources",

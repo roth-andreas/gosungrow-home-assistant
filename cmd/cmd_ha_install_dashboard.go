@@ -456,6 +456,8 @@ func reconcileManagedDashboardWithAssetRoots(parent context.Context, targets []h
 		}
 	}
 
+	linkDashboardSourcePages(config)
+
 	diagnostics := dashboardInstallDiagnostics{
 		SourceObservedAt:    time.Now().UTC(),
 		SourceTargets:       targets,

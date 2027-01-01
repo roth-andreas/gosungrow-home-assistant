@@ -469,6 +469,13 @@ func nativeDashboardFallback(config map[string]any, locale dashboardLocaleBundle
 	if !ok {
 		return nil, fmt.Errorf("native dashboard fallback has unexpected type %T", converted)
 	}
+	// Only the page cards link to the Data Sources subview.
+	views, _ := ret["views"].([]any)
+	for _, raw := range views {
+		if view, ok := raw.(map[string]any); ok {
+			delete(view, "subview")
+		}
+	}
 	return ret, nil
 }
 
@@ -505,8 +512,10 @@ func convertDashboardCardsToNative(value any, locale dashboardLocaleBundle) (any
 			return nativeDashboardEntitiesCard(typed, dashboardNativeTodayEntityOrder, localeText(locale, "heading_today", "Today"), locale)
 		case dashboardEnergyFlowCardType:
 			return nativeDashboardEntitiesCard(typed, dashboardNativeFlowEntityOrder, localeText(locale, "heading_live_flow", "Live Flow"), locale)
-		case "custom:gosungrow-energy-summary-card-v1":
-			return nativeDashboardEntitiesCard(typed, dashboardNativeSummaryEntityOrder, localeText(locale, "heading_energy_summary", "Energy Summary"), locale)
+		case dashboardHistoryPageCardType:
+			return nativeDashboardHistoryPage(typed, locale)
+		case dashboardEnergyPageCardType:
+			return nativeDashboardEntitiesCard(typed, dashboardNativeTodayEntityOrder, localeText(locale, "view_aggregates", "Energy"), locale)
 		case dashboardSourceMappingCardType:
 			retained := make(map[string]any)
 			for _, key := range []string{"schema_version", "matcher_version", "mapping_id", "dashboard_url_path", "defaults", "pinned_defaults", "overrides"} {
@@ -560,17 +569,12 @@ var dashboardNativeFlowEntityOrder = []string{
 	"pv_to_battery_power", "pv_to_grid_power", "grid_to_load_power", "grid_to_battery_power", "battery_to_load_power", "battery_soc",
 }
 
-var dashboardNativeSummaryEntityOrder = []string{
-	"production", "consumption", "to_grid", "from_grid", "to_battery", "from_battery",
-}
-
 var dashboardNativeEntityLabels = map[string]string{
 	"solar_power": "source_metric_pv_power", "load_power": "source_metric_load_power", "grid_power": "source_metric_grid_power",
 	"battery_power": "source_metric_battery_power", "pv_to_load_power": "source_metric_pv_to_load_power",
 	"pv_to_battery_power": "source_metric_pv_to_battery_power", "pv_to_grid_power": "source_metric_pv_to_grid_power",
 	"grid_to_load_power": "source_metric_grid_to_load_power", "grid_to_battery_power": "source_metric_grid_to_battery_power", "battery_to_load_power": "source_metric_battery_to_load_power",
-	"battery_soc": "source_metric_p13141", "production": "name_production", "consumption": "name_consumption",
-	"to_grid": "name_to_grid", "from_grid": "name_from_grid", "to_battery": "name_to_battery", "from_battery": "name_from_battery",
+	"battery_soc": "source_metric_p13141", "production": "name_pv_yield", "consumption": "name_consumption",
 	"pv_to_home": "today_pv_to_home", "pv_to_battery": "today_pv_to_battery", "feed_in": "name_feed_in",
 	"battery_discharge": "today_from_battery", "grid_import": "name_grid_import",
 }
@@ -624,20 +628,15 @@ func nativeDashboardEntitiesCard(card map[string]any, order []string, title stri
 	owned := make(map[string]any)
 	source, hasPolicy := card["source_policy"].(map[string]any)
 	metrics, _ := source["metrics"].(map[string]any)
-	summaryMetrics := map[string]string{"production": "p13112", "consumption": "p13199", "to_grid": "p13173", "from_grid": "p13147", "to_battery": "p13174", "from_battery": "p13029"}
 	for _, key := range order {
 		entity := strings.TrimSpace(stringValue(entities[key]))
 		if entity == "" {
 			continue
 		}
 		fallback := strings.ReplaceAll(key, "_", " ")
-		metric := dashboardFlowEntityMetrics[key]
-		switch stringValue(card["type"]) {
-		case dashboardEnergyFlowCardType:
-		case dashboardTodayCardType:
-			metric = dashboardTodayEntityMetrics[key]
-		default:
-			metric = summaryMetrics[key]
+		metric := dashboardTodayEntityMetrics[key]
+		if stringValue(card["type"]) == dashboardEnergyFlowCardType {
+			metric = dashboardFlowEntityMetrics[key]
 		}
 		if _, ok := metrics[metric]; ok {
 			owned[metric] = []any{"/entities/" + strconv.Itoa(len(rows)) + "/entity"}

@@ -62,7 +62,9 @@ function verifiedPolicy(entities) {
 
 test("bundle registration is synchronous and idempotent across compatible upgrades", () => {
   assert.deepEqual([...registry.keys()].sort(), [
+    "gosungrow-energy-balance-card-v1",
     "gosungrow-energy-flow-card-v2",
+    "gosungrow-energy-history-card-v1",
     "gosungrow-energy-summary-card-v1",
     "gosungrow-energy-today-card-v1",
     "gosungrow-history-chart-card-v1",
@@ -73,8 +75,8 @@ test("bundle registration is synchronous and idempotent across compatible upgrad
   const upgradeSandbox = { ...sandbox };
   vm.createContext(upgradeSandbox);
   vm.runInContext(bundleSource, upgradeSandbox, { filename: assetPath });
-  assert.equal(registry.size, 5);
-  assert.equal(sandbox.window.customCards.length, 5);
+  assert.equal(registry.size, 7);
+  assert.equal(sandbox.window.customCards.length, 7);
 });
 
 function createCard(now, liveValue) {
@@ -528,7 +530,7 @@ test("source mapping card renders automatic and manual status without changing d
   card._hass.states["sensor.manual"] = { state: "41.9", attributes: { unit_of_measurement: "kWh", friendly_name: "Manual solar" } };
   card._render();
   assert.match(card.shadowRoot.innerHTML, /Manual/);
-  assert.match(card.shadowRoot.innerHTML, /Manual solar/);
+  assert.match(card.shadowRoot.innerHTML, /title="Manual solar">sensor\.manual/);
   assert.equal(card._config.defaults.p13112, "sensor.auto");
 });
 
@@ -745,27 +747,35 @@ test("source mapping candidate labels remove shared prefixes while preserving fu
   assert.doesNotMatch(html, />GoSungrow 5072099 roof inverter overview total DC power<\/strong>/);
 });
 
-test("source mapping rows remove shared prefixes while preserving full accessible identity", () => {
+test("source mapping page sums up, lists problems first and keeps groups open", () => {
   const card = new SourceCard();
+  const ids = { pv_power: "sensor.roof_pv", load_power: "sensor.roof_load", p13112: "sensor.roof_yield" };
   card.setConfig({
-    schema_version: 1,
-    mapping_id: "target",
-    defaults: { pv: "sensor.roof_pv_power", load: "sensor.roof_load_power" },
-    metrics: [
-      { key: "pv", group: "live_power", label: "Solar power", default: "sensor.roof_pv_power" },
-      { key: "load", group: "live_power", label: "Home power", default: "sensor.roof_load_power" },
-    ],
-    labels: { groups: { live_power: "Live" } },
+    schema_version: 1, mapping_id: "target", defaults: ids, overrides: {},
+    metrics: Object.entries(ids).map(([key, entity]) => ({ key, group: key === "p13112" ? "today_energy" : "live_power", label: `Label ${key}`, default: entity })),
   });
-  card.hass = { user: { is_admin: true }, states: {
-    "sensor.roof_pv_power": { state: "4.2", attributes: { friendly_name: "GoSungrow 5072099 roof inverter overview PV power", unit_of_measurement: "kW" } },
-    "sensor.roof_load_power": { state: "1.4", attributes: { friendly_name: "GoSungrow 5072099 roof inverter overview Load power", unit_of_measurement: "kW" } },
-  } };
-  const html = card._row(card._metrics()[0]);
-  assert.match(html, />PV power<\/div>/);
-  assert.match(html, /title="GoSungrow 5072099 roof inverter overview PV power · sensor\.roof_pv_power"/);
-  assert.match(html, /aria-label="GoSungrow 5072099 roof inverter overview PV power; sensor\.roof_pv_power"/);
-  assert.doesNotMatch(html, />GoSungrow 5072099 roof inverter overview PV power<\/div>/);
+  const states = Object.fromEntries(Object.values(ids).map((id) => [id, { state: "4.2", attributes: { friendly_name: `Name ${id}`, unit_of_measurement: "kW" } }]));
+  const update = (next = {}) => { card.hass = { user: { is_admin: true }, states: { ...states, ...next } }; return card.shadowRoot.innerHTML; };
+  let html = update();
+  assert.match(html, /All 3 sources are fine/);
+  assert.match(html, /Assigned automatically/);
+  assert.match(html, /2 sources<\/span>/);
+  assert.match(html, /1 source<\/span>/);
+  assert.ok(!html.includes(" open>"));
+  assert.match(html, /title="Name sensor\.roof_pv">sensor\.roof_pv<\/code>/);
+
+  card._expandedGroups.add("live_power");
+  card._config.overrides.pv_power = ids.pv_power;
+  html = update();
+  assert.match(html, /Selected manually: 1/);
+  assert.match(html, /data-group="live_power" open>/);
+
+  html = update({ [ids.p13112]: undefined });
+  assert.match(html, /Check 1 source</);
+  assert.match(html, /Other sources in order: 2/);
+  assert.match(html, /Unavailable:<\/span> The selected entity is unavailable or non-numeric\./);
+  assert.ok(html.indexOf("Label p13112") < html.indexOf("Label pv_power"));
+  assert.ok(!html.includes('data-group="today_energy"'));
 });
 
 test("source mapping verifies the persisted dashboard before changing local state", async () => {
@@ -1832,4 +1842,181 @@ test("drawings lose height without touching their text", () => {
     assert.ok(nodes.home.y - nodes.home.r - nodes.solar.y - nodes.solar.r >= 50, "room for the label");
     assert.equal(flow._layout(400).height, 476);
   }
+});
+
+const HistoryPage = registry.get("gosungrow-energy-history-card-v1");
+const EnergyPage = registry.get("gosungrow-energy-balance-card-v1");
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+function inTimeZone(zone, run) {
+  const before = process.env.TZ;
+  process.env.TZ = zone;
+  try { return run(); } finally { if (before === undefined) delete process.env.TZ; else process.env.TZ = before; }
+}
+
+function pageCard(Card, now, { fields = Object.keys(Card.metrics), states = {}, locale = { language: "en-US", first_weekday: "monday" }, answer = async () => ({}) } = {}) {
+  const card = new Card(), requests = [];
+  card._now = () => new Date(now).getTime();
+  card._config = { entities: Object.fromEntries(fields.map((field) => [field, `sensor.${field}`])) };
+  card._store = { periods: new Map() };
+  card._hass = { locale, states, callWS: async (request) => { requests.push(request); return answer(request); } };
+  card._visible = card.isConnected = true;
+  card._schedule = () => {};
+  return Object.assign(card, { requests });
+}
+const press = (card, dataset) => card._press({ target: { closest: () => ({ dataset }) } });
+const legend = (body, label) => body.match(new RegExp(`<span>${label}</span><span class="value">([^<]+)<`))?.[1];
+
+test("pages move through local periods and stop at both ends", () => {
+  inTimeZone("Europe/Berlin", () => {
+    const card = pageCard(HistoryPage, "2027-01-01T12:00:00+01:00");
+    const shown = () => { const { start, end, current } = card._range(); return [new Date(start).toDateString(), (end - start) / 3600000, current]; };
+    assert.deepEqual(shown(), ["Fri Jan 01 2027", 24, true]);
+    assert.equal(card._periodName(card._range()), "Today, January 1");
+    press(card, { step: "-1" });
+    assert.equal(card._periodName(card._range()), "Yesterday, December 31");
+    press(card, { step: "-1" });
+    assert.match(card._periodName(card._range()), /Wed.*December 30.*2026/);
+    press(card, { period: "week" });
+    assert.deepEqual(shown(), ["Mon Dec 28 2026", 168, true]);
+    press(card, { step: "-1" });
+    press(card, { period: "month" });
+    assert.deepEqual(shown(), ["Tue Dec 01 2026", 744, false]);
+    press(card, { now: "" });
+    assert.deepEqual(shown(), ["Fri Jan 01 2027", 744, true]);
+    card._hass.locale = { language: "en-US", first_weekday: "sunday" };
+    press(card, { period: "week" });
+    assert.equal(shown()[0], "Sun Dec 27 2026");
+
+    for (const [day, hours] of [["2026-03-29T12:00:00+02:00", 23], ["2026-10-25T12:00:00+01:00", 25]]) assert.equal((({ start, end }) => (end - start) / 3600000)(pageCard(HistoryPage, day)._range()), hours);
+
+    const limited = pageCard(HistoryPage, "2027-01-01T12:00:00+01:00");
+    limited._store.oldest = new Date("2026-12-31T00:00:00+01:00").getTime();
+    const arrows = () => [...render(limited).matchAll(/data-step="(-?1)"[^>]*?( disabled)?>/g)].map((match) => Boolean(match[2]));
+    assert.deepEqual(arrows(), [false, true]);
+    press(limited, { step: "-1" });
+    assert.deepEqual(arrows(), [true, false]);
+    limited._now = () => new Date("2027-01-02T00:01:00+01:00").getTime();
+    press(limited, { now: "" });
+    assert.equal(limited._range().start, new Date("2027-01-02T00:00:00+01:00").getTime());
+  });
+});
+
+test("history page sums averages by duration, falls back to hours and keeps gaps", () => {
+  const start = Date.parse("2026-07-20T00:00:00Z"), hour = 3600000;
+  const card = pageCard(HistoryPage, start + 6 * hour);
+  const hourly = (values) => values.flatMap((mean, index) => mean === null ? [] : [{ start: start + index * hour, mean }]);
+  const hours = { "sensor.pv_to_load_power": hourly([1, 1, null, 0, 1, 1]), "sensor.battery_to_load_power": hourly([-0.5, 0, null, 0, 0, 0]), "sensor.battery_soc": hourly([50, 40, null, 30, 20, 10]) };
+  const steps = { "sensor.pv_to_load_power": Array.from({ length: 6 }, (_, index) => ({ start: start + hour + index * 300000, mean: 2 })) };
+  const slots = card._slots(start, start + 6 * hour, hours, steps);
+  assert.equal(slots.length, 5 + 12);
+  assert.ok(Number.isNaN(slots[8].values.pv_to_load_power) && slots[8].values.battery_soc === 40);
+  const range = card._range();
+  card._store.periods.set(range.key, { data: slots, at: 0 });
+  let body = render(card);
+  assert.equal(legend(body, "Direct From Solar"), "4.00 kWh");
+  assert.equal(legend(body, "Out Of Battery"), "0.00 kWh");
+  assert.equal(legend(body, "Grid Import"), "–");
+  assert.match(body, /Consumption ≈ 4\.00 kWh/);
+  assert.match(body, /Between 10 and 50 %/);
+  assert.match(body, /Some values are missing/);
+  assert.equal(body.match(/class="level"/g).length, 2);
+
+  card._key({ key: "End", preventDefault() {}, target: { closest: () => true } });
+  body = render(card);
+  assert.equal(legend(body, "Direct From Solar"), "1.00 kW");
+  assert.match(body, /05:00 AM · 10 %/);
+  assert.equal(body.match(/class="cursor"/g).length, 3);
+
+  const plain = pageCard(HistoryPage, start, { fields: ["pv_to_load_power", "grid_to_load_power", "pv_to_grid_power"] });
+  assert.doesNotMatch(render(plain), /Battery/);
+  plain._store.periods.set(plain._range().key, { data: [], at: 0 });
+  assert.match(render(plain), /No values in this period/);
+});
+
+test("energy page keeps the daily totals, follows today and explains the rest", async () => {
+  const now = "2026-07-23T12:00:00Z", day = (index) => Date.parse(`2026-07-${index}T00:00:00Z`);
+  const states = {};
+  const live = (values) => Object.entries(values).forEach(([field, value]) => { states[`sensor.${field}`] = { state: String(value), attributes: { unit_of_measurement: field === "grid_import" ? "Wh" : "kWh" } }; });
+  live({ consumption: 4, pv_to_home: 1, battery_discharge: 1, grid_import: 2000, production: 5, pv_to_battery: 3, feed_in: 1 });
+  const totals = { consumption: [9, 10, 10, 8], pv_to_home: [1, 4, 4, 3], battery_discharge: [1, 3, 3, 3], grid_import: [1, 2, 3, 2], production: [5, 9, 9, 9], pv_to_battery: [1, 5, 5, 5], feed_in: [1, 0, 0, 0] };
+  const answer = async ({ statistic_ids, period }) => period === "day" ? Object.fromEntries(statistic_ids.map((id) => [id, totals[id.slice(7)].map((max, index) => ({ start: day(19 + index), max }))])) : {};
+  const card = pageCard(EnergyPage, now, { states, answer });
+  await card._fetch(card._range());
+  const request = card.requests.find(({ period }) => period === "day");
+  assert.equal(request.start_time, "2026-07-19T00:00:00.000Z");
+  assert.deepEqual([...request.types], ["max", "state", "sum"]);
+  assert.equal(request.units.energy, "kWh");
+  let body = render(card);
+  assert.match(body, /Consumption<\/span><span class="value">32\.0 kWh<\/span><span>Ø 9\.33 kWh per day/);
+  assert.equal(legend(body, "Direct From Solar"), "12.0 kWh");
+  assert.equal(legend(body, "Grid Import"), "9.00 kWh");
+  assert.equal(legend(body, "Not assigned"), "1.00 kWh");
+  live({ consumption: 6 });
+  assert.match(render(card), /class="value">34\.0 kWh/);
+  card._point(0);
+  body = render(card);
+  assert.match(body, /July 20 · Consumption 10\.0 kWh/);
+  assert.equal(legend(body, "Not assigned"), "1.00 kWh");
+  card._point();
+
+  card._hass.callWS = async () => { throw new Error("offline"); };
+  await card._fetch(card._range());
+  body = render(card);
+  assert.match(body, /Statistics unavailable/);
+  assert.match(body, /class="value">34\.0 kWh/);
+  press(card, { period: "month" });
+  await card._fetch(card._range());
+  body = render(card);
+  assert.match(body, /Statistics unavailable/);
+  assert.match(body, /Consumption<\/span><span class="value">–/);
+});
+
+test("energy page applies the shared rule for values carried over midnight", async () => {
+  const rows = [{ start: Date.parse("2026-07-20T00:00:00Z"), max: 1.9, state: 1.9 }, { start: Date.parse("2026-07-21T00:00:00Z"), max: 1.9, state: 1.2 }];
+  const card = pageCard(EnergyPage, "2026-07-23T12:00:00Z", { fields: ["production"], answer: async () => ({ "sensor.production": rows }) });
+  const data = await card._load(card._range());
+  assert.deepEqual([...data.values()].map(({ production }) => production), [1.9, 1.2]);
+});
+
+test("pages load visible periods once, renew the current one and drop replaced sources", async () => {
+  let now = Date.parse("2026-07-23T12:00:00Z");
+  const policy = { mapping_id: "source-test", metrics: { p13112: { entity_id: "sensor.production", selection_origin: "automatic", verification: "verified", display_decision: "normal", reason: "Verified" }, p13199: { entity_id: "sensor.consumption", selection_origin: "automatic", verification: "unverified", display_decision: "withheld", reason: "Review" } } };
+  const card = pageCard(EnergyPage, now, { fields: ["production", "consumption"], answer: async ({ start_time, period }) => period === "month" ? { a: [{ start: "2026-05-01T00:00:00Z" }] } : start_time.startsWith("2026-05-01") ? { a: [{ start: Date.parse("2026-05-09T00:00:00Z") }] } : {} });
+  card._now = () => now;
+  card._config.source_policy = policy;
+  delete card._schedule;
+  sandbox.document = { visibilityState: "visible" };
+  sandbox.setTimeout = () => 1;
+  sandbox.clearTimeout = () => {};
+  card._visible = false;
+  card._schedule();
+  assert.equal(card.requests.length, 0);
+  card._visible = true;
+  card._schedule();
+  await flush();
+  assert.equal(card.requests.length, 3);
+  assert.ok(card.requests.every(({ statistic_ids }) => statistic_ids.length === 1 && statistic_ids[0] === "sensor.production"));
+  assert.equal(new Date(card._store.oldest).toISOString(), "2026-05-09T00:00:00.000Z");
+  card._schedule();
+  now += 299000;
+  card._schedule();
+  await flush();
+  assert.equal(card.requests.length, 3);
+  now += 2000;
+  card._schedule();
+  await flush();
+  assert.equal(card.requests.length, 4);
+  press(card, { step: "-1" });
+  await flush();
+  now += 3600000;
+  card._schedule();
+  await flush();
+  assert.equal(card.requests.length, 5);
+
+  const store = card._store;
+  const pending = card._fetch({ ...card._range(), key: "week:old" });
+  card._store = { periods: new Map() };
+  await pending;
+  assert.ok(store.periods.has("week:old") && !card._store.periods.size);
 });
