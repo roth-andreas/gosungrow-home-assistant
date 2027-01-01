@@ -1712,3 +1712,51 @@ test("history chart fetches only its visible entities and reports missing histor
   assert.match(body, /50 %/);
   assert.ok(!body.includes('class="line'));
 });
+
+test("cards beside each other in a sections view end at the same height", () => {
+  const rows = vm.runInContext("goSungrowRows", sandbox);
+  const before = new Set(rows.cards);
+  rows.cards.clear();
+  const view = (localName) => ({ localName });
+  const place = (parent, top, natural, config = {}) => {
+    const card = { parentNode: { host: parent }, _config: config, renders: 0, _render() { this.renders += 1; }, natural,
+      getBoundingClientRect() { return { top, width: 300, height: this.natural + (this._grow || 0) }; } };
+    rows.cards.add(card);
+    return card;
+  };
+  const overview = view("hui-sections-view");
+  const grow = (...cards) => cards.map((card) => card._grow || 0);
+  const [balance, battery, daily] = [place(overview, 500, 367), place(overview, 500.4, 301), place(overview, 500, 389)];
+  const alone = place(overview, 900, 250), masonry = place(view("hui-masonry-view"), 500, 100), other = place(view("hui-sections-view"), 500, 700);
+  const fixed = place(overview, 500, 900, { grid_options: { rows: 6 } });
+  rows.align();
+  assert.deepEqual(grow(balance, battery, daily, alone, masonry, other, fixed), [22, 88, 0, 0, 0, 0, 0]);
+  const renders = battery.renders;
+  rows.align();
+  assert.equal(battery.renders, renders, "settled heights cause no further work");
+  daily.natural = 340;
+  rows.align();
+  assert.deepEqual(grow(balance, battery, daily), [0, 66, 27]);
+  rows.cards.delete(balance);
+  rows.cards.delete(daily);
+  rows.align();
+  assert.deepEqual(grow(battery), [0]);
+  rows.cards.clear();
+  before.forEach((card) => rows.cards.add(card));
+});
+
+test("additional height goes to the drawing and the spacing, not to the values", () => {
+  const now = Date.parse("2026-05-16T12:00:00Z");
+  const chart = chartCard([{ entity: "sensor.soc", name: "SOC", color: "#16a765" }], {}, { "sensor.soc": { state: "50", attributes: { unit_of_measurement: "%" }, last_updated: new Date(now).toISOString() } }, now);
+  assert.match(render(chart), /style="height:220px" viewBox="0 0 500 220"/);
+  chart._grow = 88;
+  assert.match(render(chart), /style="height:308px" viewBox="0 0 500 308"/);
+  const today = new TodayCard();
+  today._config = { entities: { production: "sensor.a", consumption: "sensor.b", battery_soc: "sensor.c" } };
+  today._hass = { states: {} };
+  assert.doesNotMatch(render(today), /--spread:/);
+  today._grow = 50;
+  assert.match(render(today), /--spread:25\.0px/);
+  today._config = { entities: { production: "sensor.a" } };
+  assert.match(render(today), /padding-bottom:50\.0px/);
+});

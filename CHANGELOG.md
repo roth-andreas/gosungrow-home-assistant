@@ -18,6 +18,7 @@
 - Show the time of the regular values in Live Flow while live data connects, is interrupted or is unavailable, and show them paler while connecting.
 - Match connections and circles in the standard view by using the same plant readings for both where they are available. Sensors stay unchanged.
 - Show battery power that flows into the grid on the connection between battery and grid.
+- Align the heights of Overview cards beside each other on every screen size. Charts use the additional space. A single column keeps its compact heights.
 - Fix Live Flow staying on “Connecting” or dropping readings when the browser clock differs from the Home Assistant clock. Live readings still expire after 45 seconds.
 
 ## 3.4.0

@@ -218,6 +218,52 @@ function goSungrowPatch(current, next) {
   before.slice(after.length).forEach((node) => node.remove());
 }
 
+// Cards beside each other in a sections view end at the same height. Every card
+// adds `_grow` pixels to its own content, so its natural height stays known.
+const goSungrowRows = {
+  cards: new Set(),
+  join(card) {
+    this.cards.add(card);
+    if (typeof ResizeObserver !== "undefined") {
+      this.observer ||= new ResizeObserver(() => this.schedule());
+      this.observer.observe(card);
+    }
+    this.schedule();
+  },
+  leave(card) {
+    this.cards.delete(card);
+    this.observer?.unobserve(card);
+    this.schedule();
+  },
+  schedule() {
+    if (this.frame || typeof requestAnimationFrame === "undefined") return;
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0;
+      this.align();
+    });
+  },
+  view(card) {
+    let node = card;
+    while (node && node.localName !== "hui-sections-view") node = node.assignedSlot || node.parentNode || node.host;
+    return node;
+  },
+  align() {
+    const places = [...this.cards].map((card) => {
+      const { top, height, width } = card.getBoundingClientRect();
+      const { grid_options: grid, layout_options: layout } = card._config || {};
+      const fixed = Number(grid?.rows ?? layout?.grid_rows) > 0;
+      return { card, top, width, natural: height - (card._grow || 0), view: fixed ? null : this.view(card) };
+    }).filter(({ width }) => width > 0);
+    for (const { card, top, natural, view } of places) {
+      const row = view ? places.filter((other) => other.view === view && Math.abs(other.top - top) < 2) : [];
+      const grow = Math.round(Math.max(0, ...row.map((other) => other.natural - natural)));
+      if (grow === (card._grow || 0)) continue;
+      card._grow = grow;
+      card._render();
+    }
+  },
+};
+
 class GoSungrowEnergyFlowCard extends HTMLElement {
   connectedCallback() {
     if (typeof ResizeObserver !== "undefined") {
@@ -226,6 +272,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
       });
       this._sizeObserver.observe(this);
     }
+    goSungrowRows.join(this);
     this._openedAt = Date.now();
     this._visibility = () => this._syncLive();
     document.addEventListener("visibilitychange", this._visibility);
@@ -242,6 +289,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
   disconnectedCallback() {
     document.removeEventListener("visibilitychange", this._visibility);
     this._sizeObserver?.disconnect();
+    goSungrowRows.leave(this);
     this._observer?.disconnect();
     this._visible = false;
     this._leaveLive();
@@ -417,7 +465,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
         ${this._config.title ? `<div class="title">${this._escape(this._config.title)}</div>` : ""}
         ${Object.entries(this._config.source_policy?.metrics || {}).filter(([, policy]) => policy.display_decision !== "normal").map(([metric, policy]) => `<div class="title" role="note">${this._escape(this._label(`source_metric_${metric}`, "Data Sources"))}: ${this._escape(this._label(policy.display_decision === "warned" ? "source_manual_unverified" : "source_withheld", policy.display_decision === "warned" ? "Unverified manual source. Review Data Sources." : "Source withheld. Review Data Sources."))}</div>`).join("")}
         ${this._liveIndicator()}
-        <div class="shell${layout.compact ? " compact" : ""}${waiting ? " waiting" : ""}">
+        <div class="shell${layout.compact ? " compact" : ""}${waiting ? " waiting" : ""}"${this._grow ? ` style="padding-block:${(this._grow / 2).toFixed(1)}px"` : ""}>
           <svg class="stage" viewBox="0 0 ${layout.width} ${layout.height}">
             ${edges.map(([key, edge]) => this._renderEdge(key, edge, flows[key])).join("")}
             ${Object.entries(layout.nodes).map(([key, node]) => this._renderNode(key, node, nodes, flows, layout)).join("")}
@@ -1000,6 +1048,9 @@ class GoSungrowBaseCard extends HTMLElement {
     this._render();
   }
 
+  connectedCallback() { goSungrowRows.join(this); }
+  disconnectedCallback() { goSungrowRows.leave(this); }
+
   getGridOptions() { return { rows: "auto", columns: "full", min_columns: 6 }; }
 
   _paint(body) {
@@ -1041,7 +1092,7 @@ class GoSungrowEnergyTodayCard extends GoSungrowBaseCard {
   }
 
   static styles = `
-    section + section { margin-top: 22px; }
+    section + section { margin-top: calc(22px + var(--spread, 0px)); }
     .head { display: flex; justify-content: space-between; gap: 8px; width: 100%; font-size: 16px; font-weight: 500; }
     .bar { display: flex; gap: 3px; height: 22px; margin-top: 8px; border-radius: 6px; overflow: hidden; background: var(--divider-color, #87919a55); }
     .bar i { border-radius: 3px; }
@@ -1109,18 +1160,22 @@ class GoSungrowEnergyTodayCard extends GoSungrowBaseCard {
         const notice = this._label(warned ? "source_manual_unverified" : "source_withheld", warned ? "Unverified manual source. Review Data Sources." : "Source withheld. Review Data Sources.");
         return `<div class="note" role="note">${this._escape(`${this._label(`source_metric_${metric}`, metric)}: ${notice}`)}</div>`;
       });
-    this._paint(notices.join("") +
+    const blocks = [
       this._balance("production", this._label("production", "PV Yield"), [
         ["pv_to_home", this._label("pv_to_home", "Direct To Home"), solar],
         ["pv_to_battery", this._label("pv_to_battery", "Into Battery"), battery],
         ["feed_in", this._label("feed_in", "Feed-in"), gridExport],
-      ]) +
+      ]),
       this._balance("consumption", this._label("consumption", "Consumption"), [
         ["pv_to_home", this._label("solar_to_home", "Direct From Solar"), solar],
         ["battery_discharge", this._label("battery_discharge", "Out Of Battery"), battery],
         ["grid_import", this._label("grid_import", "Grid Import"), gridImport],
-      ]) +
-      (soc ? this._block(soc, this._label("battery_soc", "Battery Level"), (value) => `${this._number(value, 0)} %`, 100, [soc]) : ""));
+      ]),
+      soc ? this._block(soc, this._label("battery_soc", "Battery Level"), (value) => `${this._number(value, 0)} %`, 100, [soc]) : "",
+    ].filter(Boolean);
+    const grow = this._grow || 0;
+    const style = blocks.length > 1 ? `--spread:${(grow / (blocks.length - 1)).toFixed(1)}px` : `padding-bottom:${grow.toFixed(1)}px`;
+    this._paint(`${notices.join("")}<div${grow ? ` style="${style}"` : ""}>${blocks.join("")}</div>`);
   }
 }
 
@@ -1141,7 +1196,7 @@ class GoSungrowHistoryChartCard extends GoSungrowBaseCard {
 
   static styles = `
     .top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; font-size: 14px; color: var(--secondary-text-color); }
-    .chart { display: block; width: 100%; height: 220px; margin-top: 4px; touch-action: pan-y; }
+    .chart { display: block; width: 100%; margin-top: 4px; touch-action: pan-y; }
     .chart text { font-size: 13px; fill: var(--secondary-text-color); }
     .grid { stroke: var(--divider-color, #87919a55); }
     .mark { stroke: var(--secondary-text-color); stroke-opacity: 0.6; }
@@ -1191,6 +1246,7 @@ class GoSungrowHistoryChartCard extends GoSungrowBaseCard {
   }
 
   connectedCallback() {
+    super.connectedCallback();
     this._visible = typeof IntersectionObserver === "undefined";
     if (!this._visible) {
       this._intersection = new IntersectionObserver((entries) => {
@@ -1209,6 +1265,7 @@ class GoSungrowHistoryChartCard extends GoSungrowBaseCard {
   }
 
   disconnectedCallback() {
+    super.disconnectedCallback();
     document.removeEventListener("visibilitychange", this._onVisibility);
     this._intersection?.disconnect();
     this._resize?.disconnect();
@@ -1385,7 +1442,7 @@ class GoSungrowHistoryChartCard extends GoSungrowBaseCard {
   }
 
   _chart(series, unit, start, end, cursor, names) {
-    const width = this._renderedWidth, height = 220, top = 10, bottom = height - 24;
+    const width = this._renderedWidth, height = 220 + Math.round(this._grow || 0), top = 10, bottom = height - 24;
     const { low, high, step } = this._axis(series, unit);
     const digits = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
     const ticks = Array.from({ length: Math.round((high - low) / step) + 1 }, (_, index) => low + index * step);
@@ -1419,7 +1476,7 @@ class GoSungrowHistoryChartCard extends GoSungrowBaseCard {
       if (paths.length && Number.isFinite(value)) dots.push(`<circle class="dot" style="fill:${this._escape(value < 0 && entry.negative_color || entry.color)}" cx="${x(cursor ?? end)}" cy="${y(value)}" r="4"></circle>`);
     }
     return `
-      <svg class="chart" viewBox="0 0 ${width} ${height}" tabindex="0" role="img" aria-label="${this._escape(`${names}, ${this._label("period", "Last 24 hours")}`)}">
+      <svg class="chart" style="height:${height}px" viewBox="0 0 ${width} ${height}" tabindex="0" role="img" aria-label="${this._escape(`${names}, ${this._label("period", "Last 24 hours")}`)}">
         <defs><clipPath id="above"><rect width="${width}" height="${zero}"></rect></clipPath><clipPath id="below"><rect y="${zero}" width="${width}" height="${height}"></rect></clipPath></defs>
         ${grid.join("")}${areas.join("")}${wide.join("")}${lines.join("")}
         ${cursor === undefined ? "" : `<path class="cursor" d="M${x(cursor)} ${top}V${bottom}"></path>`}
