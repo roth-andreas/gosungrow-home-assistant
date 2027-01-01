@@ -76,7 +76,7 @@ func TestDashboardSourceMappingRepairsIncompatiblePhasePin(t *testing.T) {
 	existingViews := existing["views"].([]any)
 	display := existingViews[0].(map[string]any)["cards"].([]any)[0].(map[string]any)
 	card := findDashboardSourceMappingCard(existing, mappingID)
-	if display["entity"] != betterEntity || anyMapToStringMap(card["pinned_defaults"])["pv_power"] != betterEntity || intValue(card["matcher_version"]) != 7 {
+	if display["entity"] != betterEntity || anyMapToStringMap(card["pinned_defaults"])["pv_power"] != betterEntity || intValue(card["matcher_version"]) != 8 {
 		t.Fatalf("phase pin not corrected: %v %v", display["entity"], card["pinned_defaults"])
 	}
 
@@ -738,7 +738,7 @@ func TestPinnedLoadAdoptsVerifiedPlantDefault(t *testing.T) {
 	}
 }
 
-func TestMatcherSevenRepairsNetPinAcrossBindingsOnce(t *testing.T) {
+func TestMatcherMigrationRepairsNetPinAcrossBindingsOnce(t *testing.T) {
 	target := haDashboardTarget{PsID: "100", PsKey: "100_14_1_1"}
 	id := dashboardSourceMappingID(target)
 	old := dashboardTestState("sensor.gosungrow_100_grid_to_load_power_p13149", "0", "kW")

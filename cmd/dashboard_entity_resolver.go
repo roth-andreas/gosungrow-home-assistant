@@ -48,6 +48,8 @@ type dashboardMetricCandidate struct {
 	Scope         string
 	Role          string
 	Compatibility string
+	PlantPoint    string // Native point owned by the whole plant.
+	PlantPath     bool   // Published at virtual.<ps_id>.
 }
 
 type dashboardMetricTrace struct {

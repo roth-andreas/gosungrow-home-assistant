@@ -3,11 +3,18 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +25,7 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/gorilla/websocket"
 	"github.com/roth-andreas/gosungrow-home-assistant/iSolarCloud"
@@ -437,12 +445,12 @@ func TestVerifyDashboardCardAssetSeparatesSupervisorAndStaticOrigins(t *testing.
 				return dashboardHTTPResponse(request, http.StatusOK, "text/javascript", body), nil
 			})
 
-			verification, err := verifyDashboardCardAssetWithClient(
-				context.Background(), client, "ws://supervisor/core/websocket", "supervisor-secret",
+			verification, err := verifyDashboardCardAssetWithClients(
+				context.Background(), dashboardAssetClients{standard: client, internal: client}, "ws://supervisor/core/websocket", "supervisor-secret",
 				"/local/gosungrow/gosungrow-dashboard-cards.0123456789ab.js", expectedHash,
 			)
 			if err != nil {
-				t.Fatalf("verifyDashboardCardAssetWithClient: %v", err)
+				t.Fatalf("verifyDashboardCardAssetWithClients: %v", err)
 			}
 			if requests != 2 {
 				t.Fatalf("unexpected request count: %d", requests)
@@ -491,8 +499,8 @@ func TestVerifyDashboardCardAssetRejectsInvalidSupervisorMetadataWithoutStaticFa
 				}
 				return dashboardHTTPResponse(request, tt.status, "application/json", []byte(tt.body)), nil
 			})
-			verification, err := verifyDashboardCardAssetWithClient(
-				context.Background(), client, "ws://supervisor/core/websocket", "supervisor-secret",
+			verification, err := verifyDashboardCardAssetWithClients(
+				context.Background(), dashboardAssetClients{standard: client, internal: client}, "ws://supervisor/core/websocket", "supervisor-secret",
 				"/local/gosungrow/card.js", strings.Repeat("a", 64),
 			)
 			if err == nil || !strings.Contains(err.Error(), tt.wantError) {
@@ -546,12 +554,12 @@ func TestVerifyDashboardCardAssetRediscoversSupervisorPort(t *testing.T) {
 	})
 
 	for range ports {
-		_, err := verifyDashboardCardAssetWithClient(
-			context.Background(), client, "ws://supervisor/core/websocket", "supervisor-secret",
+		_, err := verifyDashboardCardAssetWithClients(
+			context.Background(), dashboardAssetClients{standard: client, internal: client}, "ws://supervisor/core/websocket", "supervisor-secret",
 			"/local/gosungrow/card.js", expectedHash,
 		)
 		if err != nil {
-			t.Fatalf("verifyDashboardCardAssetWithClient: %v", err)
+			t.Fatalf("verifyDashboardCardAssetWithClients: %v", err)
 		}
 	}
 	if discoveries != len(ports) {
@@ -1427,5 +1435,97 @@ func TestFallbackDashboardJSONRoundTrip(t *testing.T) {
 	}
 	if before != after {
 		t.Fatalf("dashboard hash changed after JSON round trip: %s to %s", before, after)
+	}
+}
+
+func dashboardTestCertificate(t *testing.T, name string, expires time.Time) tls.Certificate {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: name}, DNSNames: []string{name},
+		NotBefore: expires.Add(-48 * time.Hour), NotAfter: expires,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+}
+
+func TestSupervisorAssetVerificationAcceptsAnyCertificateButNotOtherContent(t *testing.T) {
+	body := []byte("customElements.define('x-test', class extends HTMLElement {});")
+	expectedHash := fmt.Sprintf("%x", sha256.Sum256(body))
+	valid := time.Now().Add(24 * time.Hour)
+	for _, tt := range []struct {
+		name, host, contentType string
+		expires                 time.Time
+		status                  int
+		body                    []byte
+		wantError               string
+	}{
+		{name: "self-signed", host: "homeassistant", expires: valid, body: body},
+		{name: "wrong name", host: "home.example.test", expires: valid, body: body},
+		{name: "expired", host: "homeassistant", expires: time.Now().Add(-24 * time.Hour), body: body},
+		{name: "wrong hash", host: "home.example.test", expires: valid, body: []byte("different"), wantError: "hash mismatch"},
+		{name: "wrong type", host: "home.example.test", expires: valid, body: body, contentType: "text/html", wantError: "non-JavaScript MIME"},
+		{name: "redirect", host: "home.example.test", expires: valid, body: body, status: http.StatusFound, wantError: "HTTP 302"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if len(r.Header.Values("Authorization")) != 0 {
+					t.Error("static request carried a credential")
+				}
+				contentType, status := tt.contentType, tt.status
+				if contentType == "" {
+					contentType = "text/javascript"
+				}
+				if status == 0 {
+					status = http.StatusOK
+				}
+				w.Header().Set("Content-Type", contentType)
+				w.Header().Set("Location", "/elsewhere.js")
+				w.WriteHeader(status)
+				_, _ = w.Write(tt.body)
+			}))
+			server.TLS = &tls.Config{Certificates: []tls.Certificate{dashboardTestCertificate(t, tt.host, tt.expires)}}
+			server.StartTLS()
+			defer server.Close()
+
+			transport := newDashboardInternalTransport()
+			transport.Proxy = nil
+			transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
+			}
+			defer transport.CloseIdleConnections()
+			metadata := dashboardHTTPClientFunc(func(request *http.Request) (*http.Response, error) {
+				if request.URL.String() != dashboardSupervisorCoreInfoURL {
+					t.Errorf("standard client requested %q", request.URL)
+				}
+				return dashboardHTTPResponse(request, http.StatusOK, "application/json", []byte(`{"result":"ok","data":{"port":8123,"ssl":true}}`)), nil
+			})
+			clients := dashboardAssetClients{standard: metadata, internal: newDashboardAssetHTTPClient(transport)}
+			_, err := verifyDashboardCardAssetWithClients(context.Background(), clients, "ws://supervisor/core/websocket", "supervisor-secret", "/local/gosungrow/card.js", expectedHash)
+			if tt.wantError == "" && err != nil {
+				t.Fatal(err)
+			}
+			if tt.wantError != "" && (err == nil || !strings.Contains(err.Error(), tt.wantError)) {
+				t.Fatalf("expected %q, got %v", tt.wantError, err)
+			}
+		})
+	}
+}
+
+func TestStandaloneAssetVerificationRejectsUntrustedCertificate(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("request passed an untrusted certificate")
+	}))
+	defer server.Close()
+	wsURL := "wss" + strings.TrimPrefix(server.URL, "https") + "/api/websocket"
+	_, err := verifyDashboardCardAsset(context.Background(), wsURL, "", "/local/gosungrow/card.js", strings.Repeat("a", 64))
+	if err == nil || err.Error() != "fetch staged dashboard asset: certificate verification failed" {
+		t.Fatalf("unexpected certificate failure: %v", err)
 	}
 }

@@ -9,7 +9,7 @@ import (
 	"github.com/roth-andreas/gosungrow-home-assistant/cmdHassio"
 )
 
-const dashboardSemanticMatcherVersion = 7
+const dashboardSemanticMatcherVersion = 8
 
 type dashboardSemanticSourceSpec struct {
 	Identifier     string
@@ -71,6 +71,7 @@ func dashboardSemanticContractFor(metric string) (dashboardSemanticContract, boo
 			metric: "p13173", daily: true,
 			sources: []dashboardSemanticSourceSpec{
 				native("p13173", "p13173", "plant", 1000), native("p83119", "p13173", "plant", 980),
+				native("p83072", "p13173", "plant", 960),
 				verifiedAlias("feed_in_energy_today", "p13173", "plant", 950), verifiedAlias("export_energy_today", "p13173", "plant", 940),
 				verifiedAlias("pv_to_grid_energy", "p13173", "plant", 930),
 			},
@@ -83,12 +84,12 @@ func dashboardSemanticContractFor(metric string) (dashboardSemanticContract, boo
 				verifiedAlias("energy_purchased_today", "p13147", "plant", 950), verifiedAlias("import_energy_today", "p13147", "plant", 940),
 				verifiedAlias("grid_to_load_energy", "p13147", "plant", 930),
 			},
-			forbidden: []string{"feed_in", "feedin", "export", "p13173", "p83119"},
+			forbidden: []string{"feed_in", "feedin", "export", "p13173", "p83119", "p83072"},
 		},
 		"p13199": {
 			metric: "p13199", daily: true,
 			sources: []dashboardSemanticSourceSpec{
-				native("p13199", "p13199", "plant", 1000),
+				native("p13199", "p13199", "plant", 1000), native("p83118", "p13199", "plant", 980),
 				verifiedAlias("daily_total_energy", "p13199", "plant", 960),
 				verifiedAlias("total_daily_energy", "p13199", "plant", 950),
 				verifiedAlias("total_load_energy", "p13199", "plant", 940),
@@ -166,8 +167,12 @@ func dashboardCanonicalRecommendationAt(target haDashboardTarget, metric string,
 		return dashboardSemanticMatch{Reason: reason, Candidates: values}
 	}
 	confident := true
-	if len(values) > 1 && values[0].Score-values[1].Score < 20 && !dashboardEquivalentDuplicate(values[0], values[1]) {
-		confident = false
+	for _, next := range values[1:] {
+		if dashboardPlantCopies(values[0], next) || dashboardEquivalentDuplicate(values[0], next) {
+			continue
+		}
+		confident = values[0].Score-next.Score >= 20
+		break
 	}
 	if metric == "p13112" && values[0].Scope == "inverter" && dashboardTargetInverterCount(target) != 1 {
 		confident = false
@@ -183,6 +188,18 @@ func dashboardCanonicalRecommendationAt(target haDashboardTarget, metric string,
 		}
 	}
 	return dashboardSemanticMatch{Entity: values[0].Entity, Score: values[0].Score, Confident: confident, Candidates: values, Reason: reason}
+}
+
+// keepingPlantCopy recommends the pinned entity when it is a usable copy of the
+// recommended plant measurement, so equal sources cause no review.
+func (match dashboardSemanticMatch) keepingPlantCopy(pinned string) dashboardSemanticMatch {
+	for _, candidate := range match.Candidates {
+		if strings.EqualFold(candidate.Entity, pinned) && dashboardPlantCopies(match.Candidates[0], candidate) {
+			match.Entity, match.Score, match.Reason = candidate.Entity, candidate.Score, candidate.Reason
+			break
+		}
+	}
+	return match
 }
 
 func dashboardIsCanonicalDailyMetric(metric string) bool {
@@ -244,12 +261,45 @@ func dashboardCanonicalMeaningCandidate(target haDashboardTarget, metric string,
 	if !registryAvailable {
 		compatibility, reason = "unverified", "Canonical-looking entity; registry metadata unavailable, review before selecting"
 	}
+	plantPoint := ""
+	if registryAvailable && source.Provenance == "native" && dashboardPlantOwnsPoint(target, identity, source.Identifier) {
+		plantPoint = source.Identifier
+	}
 	return dashboardMetricCandidate{
 		Entity: strings.TrimSpace(state.EntityID), Metric: metric, Score: score, State: state.State,
 		Unit: dashboardStateUnit(state), Source: "canonical", Reason: reason,
 		PointID: source.CanonicalPoint, Provenance: source.Provenance, Period: source.Period,
 		Scope: scope, Role: role, Compatibility: compatibility,
+		PlantPoint: plantPoint,
+		PlantPath:  plantPoint != "" && strings.EqualFold(identity, cmdHassio.JoinStringsForId("GoSungrow", "virtual."+strings.TrimSpace(target.PsID)+"."+plantPoint)),
 	}, true
+}
+
+// dashboardPlantOwnsPoint reports whether a registry identity names the plant
+// itself, not one of its devices, as the owner of a terminal point.
+func dashboardPlantOwnsPoint(target haDashboardTarget, identity, point string) bool {
+	owner := strings.TrimSuffix(identity, "-"+point)
+	if owner == identity {
+		return false
+	}
+	keys := []string{target.PsID}
+	for _, device := range target.PlantDevices {
+		if device.DeviceType == 11 {
+			keys = append(keys, device.PsKey)
+		}
+	}
+	for _, key := range keys {
+		if key = strings.ToLower(cmdHassio.JoinStringsForId(key)); key != "" && strings.HasSuffix(owner, "-"+key) {
+			return true
+		}
+	}
+	return false
+}
+
+// dashboardPlantCopies reports whether two candidates publish the same plant
+// measurement from different endpoints. Their refresh times may differ.
+func dashboardPlantCopies(a, b dashboardMetricCandidate) bool {
+	return a.PlantPoint != "" && a.PlantPoint == b.PlantPoint
 }
 
 // Registry IDs use MQTT wire separators, while entity IDs use underscores.
@@ -324,10 +374,13 @@ func dashboardLegacySemanticRecommendation(target haDashboardTarget, metric stri
 
 func dashboardSortSemanticCandidates(values []dashboardMetricCandidate) {
 	sort.SliceStable(values, func(i, j int) bool {
-		if values[i].Score == values[j].Score {
-			return values[i].Entity < values[j].Entity
+		if values[i].Score != values[j].Score {
+			return values[i].Score > values[j].Score
 		}
-		return values[i].Score > values[j].Score
+		if values[i].PlantPath != values[j].PlantPath {
+			return values[i].PlantPath
+		}
+		return values[i].Entity < values[j].Entity
 	})
 }
 

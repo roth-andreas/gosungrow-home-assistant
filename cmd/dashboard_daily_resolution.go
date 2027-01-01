@@ -52,6 +52,10 @@ func prepareDashboardSourceTraces(traces []dashboardMetricTrace, targets []haDas
 			} else {
 				match = dashboardSemanticRecommendationAt(target, metric, states, singleTarget, now)
 			}
+			existing := strings.TrimSpace(pinned[mappingID][metric])
+			if match.Confident && existing != "" {
+				match = match.keepingPlantCopy(existing)
+			}
 			resolution := &dashboardDailyResolution{Match: match}
 			if match.Confident {
 				resolution.Default = match.Entity
@@ -59,7 +63,7 @@ func prepareDashboardSourceTraces(traces []dashboardMetricTrace, targets []haDas
 			if (metric == "load_power" || metric == "p13141") && match.Entity == "" {
 				resolution.Default = trace.Resolved
 			}
-			if existing := strings.TrimSpace(pinned[mappingID][metric]); existing != "" {
+			if existing != "" {
 				resolution.Pinned = true
 				if !shouldReplaceDashboardPin(target, metric, existing, match, states, stateByID[strings.ToLower(existing)], now) {
 					resolution.Default = existing

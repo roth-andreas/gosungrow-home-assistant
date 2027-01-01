@@ -206,7 +206,7 @@ Artifact ownership identifies executable evidence; validation results must be re
 | `cmd/cmd_ha_install_dashboard_test.go` | `REQ-DASH-001`–`037`; `REQ-RES-019`; `REQ-REL-004`, `012`–`013`; `REQ-XCUT-021`; `REQ-ACC-012`, `018`–`019`, `033`–`035`, `037`–`038`, `042`. Covers fresh registration and replacement with the YAML-only reload action advertised. `TestFallbackDashboardJSONRoundTrip` checks hash stability for empty bindings after JSON serialization (REQ-DASH-024, REQ-DASH-031). |
 | `cmd/dashboard_test_helpers_test.go` | shared fixtures for `REQ-DASH-*`, `REQ-RES-*`, and `REQ-SRC-*` tests |
 | `cmd/dashboard_entity_resolver_test.go` | `REQ-RES-001`–`009`, `016`–`020`; `REQ-DOM-005`, `017`; `REQ-ACC-013`, `031`, `042` |
-| `cmd/dashboard_semantic_matcher_test.go` | `REQ-RES-007`, `010`–`015`, `019`–`020`; `REQ-DOM-005`; `REQ-ACC-013`, `042` |
+| `cmd/dashboard_semantic_matcher_test.go` | `REQ-RES-007`, `010`–`015`, `019`–`020`, `025`; `REQ-DOM-005`; `REQ-ACC-013`, `042` |
 | `cmd/dashboard_capability_pruner_test.go` | `REQ-DASH-011`–`013`; `REQ-ACC-014` |
 | `cmd/dashboard_source_mapping_test.go` | `REQ-SRC-001`–`016`, `026`, `REQ-DASH-027`; `REQ-ACC-015`–`017`, `019`, `031`, `042` |
 | `cmd/dashboard_i18n_test.go` | `REQ-DASH-010`, `014`–`016`; `REQ-CARD-020`, `026`, `028`; `REQ-ACC-018`, `059`, `275`–`276`. Chart colors, generated charging and grid status labels in all four locales and English fallback |
@@ -284,3 +284,7 @@ REQ-DASH-008, REQ-DASH-010, REQ-DASH-016, REQ-DASH-032 and REQ-ACC-299: `addon/g
 REQ-CARD-009, REQ-CARD-010, REQ-CARD-012, REQ-ACC-284 and REQ-ACC-301 to REQ-ACC-303: `addon/gosungrow/assets/gosungrow-energy-flow-card-v2.js` and `addon/gosungrow/assets/home-assistant-sungrow-flow.yaml`, covered by `tools/test_energy_summary_card.mjs` and responsive review.
 
 REQ-MQTT-031, REQ-HA-004 and REQ-ACC-304: `cmd/cmd_mqtt.go` and `cmdHassio/sensors.go`, covered by `cmdHassio/sensors_expiry_test.go` and `cmd/mqtt_expiry_test.go`.
+
+REQ-RES-011 to REQ-RES-013, REQ-RES-025, REQ-SRC-001, REQ-SRC-007, REQ-ACC-306 and REQ-ACC-307: `cmd/dashboard_semantic_matcher.go` and `cmd/dashboard_daily_resolution.go`, covered by `cmd/dashboard_semantic_matcher_test.go` and `cmd/dashboard_daily_resolution_test.go`.
+
+REQ-DASH-035, REQ-DASH-036, REQ-ACC-037 and REQ-ACC-308: `cmd/dashboard_asset_lifecycle.go`, covered by `cmd/cmd_ha_install_dashboard_test.go`.

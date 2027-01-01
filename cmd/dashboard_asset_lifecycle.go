@@ -3,6 +3,8 @@ package cmd
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -33,11 +35,33 @@ const (
 
 var managedDashboardBundlePattern = regexp.MustCompile(`^gosungrow-dashboard-cards\.([0-9a-f]{12})\.js$`)
 
-var dashboardAssetHTTPClient = &http.Client{
-	Timeout: 15 * time.Second,
-	CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
-		return http.ErrUseLastResponse
-	},
+type dashboardAssetClients struct {
+	standard dashboardHTTPDoer
+	internal dashboardHTTPDoer // Only for the static request discovered through Supervisor.
+}
+
+var dashboardAssetHTTPClients = dashboardAssetClients{
+	standard: newDashboardAssetHTTPClient(http.DefaultTransport),
+	internal: newDashboardAssetHTTPClient(newDashboardInternalTransport()),
+}
+
+func newDashboardAssetHTTPClient(transport http.RoundTripper) *http.Client {
+	return &http.Client{
+		Transport: transport,
+		Timeout:   15 * time.Second,
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}
+
+// newDashboardInternalTransport accepts any certificate. Home Assistant presents
+// one for the user's domain, never for the internal hostname. The fetched asset
+// is only compared with its expected hash and carries no credential (REQ-DASH-035).
+func newDashboardInternalTransport() *http.Transport {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
+	return transport
 }
 
 type dashboardAssetVerification struct {
@@ -100,7 +124,7 @@ func dashboardHTTPResourceURL(websocketURL, resourceURL string) (string, string,
 }
 
 func verifyDashboardCardAsset(ctx context.Context, websocketURL, supervisorToken, resourceURL, expectedHash string) (dashboardAssetVerification, error) {
-	return verifyDashboardCardAssetWithClient(ctx, dashboardAssetHTTPClient, websocketURL, supervisorToken, resourceURL, expectedHash)
+	return verifyDashboardCardAssetWithClients(ctx, dashboardAssetHTTPClients, websocketURL, supervisorToken, resourceURL, expectedHash)
 }
 
 type dashboardHTTPDoer interface {
@@ -123,6 +147,9 @@ func (e *dashboardRequestError) Error() string {
 	case errors.Is(e.err, syscall.ECONNRESET):
 		return e.operation + ": connection reset"
 	}
+	if isCertificateError(e.err) {
+		return e.operation + ": certificate verification failed"
+	}
 	var dnsErr *net.DNSError
 	if errors.As(e.err, &dnsErr) {
 		return e.operation + ": DNS lookup failed"
@@ -138,14 +165,25 @@ func (e *dashboardRequestError) Unwrap() error {
 	return e.err
 }
 
-func verifyDashboardCardAssetWithClient(ctx context.Context, client dashboardHTTPDoer, websocketURL, supervisorToken, resourceURL, expectedHash string) (dashboardAssetVerification, error) {
-	httpURL, verification, err := resolveDashboardHTTPResourceURL(ctx, client, websocketURL, supervisorToken, resourceURL)
+func isCertificateError(err error) bool {
+	var authority x509.UnknownAuthorityError
+	var hostname x509.HostnameError
+	var invalid x509.CertificateInvalidError
+	return errors.As(err, &authority) || errors.As(err, &hostname) || errors.As(err, &invalid)
+}
+
+func verifyDashboardCardAssetWithClients(ctx context.Context, clients dashboardAssetClients, websocketURL, supervisorToken, resourceURL, expectedHash string) (dashboardAssetVerification, error) {
+	httpURL, verification, err := resolveDashboardHTTPResourceURL(ctx, clients.standard, websocketURL, supervisorToken, resourceURL)
 	if err != nil {
 		return verification, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, httpURL, nil)
 	if err != nil {
 		return verification, err
+	}
+	client := clients.standard
+	if verification.Route == dashboardHTTPRouteSupervisorInfo {
+		client = clients.internal
 	}
 	response, err := client.Do(req)
 	if err != nil {

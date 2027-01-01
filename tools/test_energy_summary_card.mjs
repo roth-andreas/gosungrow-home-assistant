@@ -557,7 +557,7 @@ test("source mapping card exposes warning text and admin-only controls", () => {
 function sourceSaveFixture() {
   const config = {
     schema_version: 1,
-    matcher_version: 7,
+    matcher_version: 8,
     mapping_id: "source-test",
     dashboard_url_path: "gosungrow",
     defaults: { p13112: "sensor.auto" },

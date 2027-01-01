@@ -30,6 +30,9 @@
 - Align the heights of Overview cards beside each other on every screen size. Charts use the additional space. A single column keeps its compact heights.
 - Fit the Overview into the window without scrolling where it stays readable. Cards use free height on larger windows, and chart legends use two columns where they fit. Phones and low windows scroll as before.
 - Fix Live Flow staying on “Connecting” or dropping readings when the browser clock differs from the Home Assistant clock. Live readings still expire after 45 seconds.
+- Use the plant readings for feed-in and home consumption today when no better source exists. Both can also be chosen in Data Sources (#24, #33, #35). Saved selections stay unchanged.
+- Treat copies of the same daily plant reading as one source, so it no longer stays empty as ambiguous.
+- Install the enhanced dashboard when Home Assistant itself uses HTTPS with a certificate for your own domain (#31). Only the check of the local dashboard file accepts this certificate, and the file must match exactly.
 
 ## 3.4.3
 

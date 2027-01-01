@@ -74,7 +74,7 @@ On a healthy setup, the app:
 
 No Home Assistant restart is required for the managed dashboards.
 
-The dashboard cards are served locally from a content-addressed `/local/gosungrow/` module. GoSungrow verifies the exact file directly through Home Assistant before referencing it; API and WebSocket traffic continue through Supervisor. Static verification sends no Supervisor credential and keeps the previous verified version for rollback. A browser that was already open during first installation may need one ordinary page reload; a hard refresh is not required.
+The dashboard cards are served locally from a content-addressed `/local/gosungrow/` module. GoSungrow verifies the exact file directly through Home Assistant before referencing it; API and WebSocket traffic continue through Supervisor. Static verification sends no Supervisor credential and keeps the previous verified version for rollback. When Home Assistant uses HTTPS itself, its certificate does not match the internal hostname. Only this file check accepts it, and the file must match the expected hash. A browser that was already open during first installation may need one ordinary page reload; a hard refresh is not required.
 
 If the enhanced card module cannot be activated on a fresh installation, GoSungrow installs a native Home Assistant dashboard automatically. Live MQTT-backed metrics remain usable while flow visualization and source editing are temporarily reduced. A later reconciliation promotes the dashboard to enhanced mode without a Home Assistant restart.
 

@@ -1,6 +1,9 @@
 package cmd
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func issue19SemanticFixture() (haDashboardTarget, []haState) {
 	target := haDashboardTarget{
@@ -131,5 +134,60 @@ func TestDashboardSemanticMatcherDoesNotGuessMissingDailyConsumption(t *testing.
 	match := dashboardSemanticRecommendation(target, "p13199", states, true)
 	if match.Entity != "" || match.Confident {
 		t.Fatalf("lifetime total was accepted as daily consumption: %#v", match)
+	}
+}
+
+func TestPlantDailyPointsFillMissingExportAndConsumption(t *testing.T) {
+	target := haDashboardTarget{PsID: "100", PsKey: "100_14_1_1", DeviceType: 14, PlantDevices: []dashboardPlantDevice{{PsKey: "100_14_1_1", DeviceType: 14}}}
+	export := dashboardTestCanonicalState("sensor.feed_in", "GoSungrow-virtual-100-p83072", "0", "kWh")
+	load := dashboardTestCanonicalState("sensor.load", "GoSungrow-virtual-100-p83118", "12", "kWh")
+	for _, tt := range []struct {
+		metric string
+		point  haState
+		better []haState
+	}{
+		{"p13173", export, []haState{
+			dashboardTestCanonicalState("sensor.inverter", "GoSungrow-virtual-100_14_1_1-p13173", "0", "kWh"),
+			dashboardTestCanonicalState("sensor.detail", "GoSungrow-virtual-100-p83119", "5", "kWh"),
+		}},
+		{"p13199", load, []haState{dashboardTestCanonicalState("sensor.inverter", "GoSungrow-virtual-100_14_1_1-p13199", "11", "kWh")}},
+	} {
+		match := dashboardSemanticRecommendation(target, tt.metric, []haState{export, load}, true)
+		if !match.Confident || match.Entity != tt.point.EntityID {
+			t.Fatalf("%s was not filled: %#v", tt.metric, match)
+		}
+		for _, better := range tt.better {
+			match = dashboardSemanticRecommendation(target, tt.metric, []haState{tt.point, better}, true)
+			if !match.Confident || match.Entity != better.EntityID || len(match.Candidates) != 2 {
+				t.Fatalf("%s lost its precedence: %#v", better.RegistryUniqueID, match)
+			}
+		}
+	}
+	if policy := assessDashboardSource(target, "p13147", export.EntityID, true, []haState{export}, time.Now()); policy.Verification != "incompatible" {
+		t.Fatalf("export accepted as import: %#v", policy)
+	}
+}
+
+func TestPlantPointCopiesAreOneMeasurement(t *testing.T) {
+	target := haDashboardTarget{PsID: "100", PsKey: "100_14_1_1", DeviceType: 14, PlantDevices: []dashboardPlantDevice{{PsKey: "100_14_1_1", DeviceType: 14}, {PsKey: "100_14_2_1", DeviceType: 14}, {PsKey: "100_11_0_0", DeviceType: 11}}}
+	copies := []haState{
+		dashboardTestCanonicalState("sensor.a_detail", "GoSungrow-getPsDetail-100-p83102", "7.1", "kWh"),
+		dashboardTestCanonicalState("sensor.b_record", "GoSungrow-virtual-100_11_0_0-p83102", "7", "kWh"),
+		dashboardTestCanonicalState("sensor.c_plant", "GoSungrow-virtual-100-p83102", "7.2", "kWh"),
+	}
+	match := dashboardSemanticRecommendation(target, "p13147", copies, true)
+	if !match.Confident || match.Entity != "sensor.c_plant" || len(match.Candidates) != 3 {
+		t.Fatalf("copies were treated as ambiguous: %#v", match)
+	}
+	inverters := []haState{
+		dashboardTestCanonicalState("sensor.one", "GoSungrow-virtual-100_14_1_1-p13147", "3", "kWh"),
+		dashboardTestCanonicalState("sensor.two", "GoSungrow-virtual-100_14_2_1-p13147", "4", "kWh"),
+	}
+	if match = dashboardSemanticRecommendation(target, "p13147", inverters, true); match.Confident {
+		t.Fatalf("two inverters were merged: %#v", match)
+	}
+	foreign := dashboardTestCanonicalState("sensor.foreign", "GoSungrow-virtual-200-p83102", "9", "kWh")
+	if match = dashboardSemanticRecommendation(target, "p13147", []haState{copies[2], foreign}, false); len(match.Candidates) != 1 {
+		t.Fatalf("another plant was merged: %#v", match)
 	}
 }

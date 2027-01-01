@@ -324,3 +324,32 @@ func TestDailyDashboardDoesNotChooseOneInverterForMultiInverterYield(t *testing.
 		t.Fatalf("single-inverter yield became a plant default: %#v", trace)
 	}
 }
+
+func TestDailyDashboardKeepsPinnedPlantCopyWithoutReview(t *testing.T) {
+	target := dailyDashboardTarget()
+	mappingID := dashboardSourceMappingID(target)
+	states := []haState{
+		dashboardTestCanonicalState("sensor.load_detail", "GoSungrow-getPsDetail-100-p83118", "12.3", "kWh"),
+		dashboardTestCanonicalState("sensor.load_plant", "GoSungrow-virtual-100-p83118", "12.4", "kWh"),
+	}
+	for _, tt := range []struct{ name, pinned, want string }{
+		{"no pin", "", "sensor.load_plant"},
+		{"pinned copy", "sensor.load_detail", "sensor.load_detail"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			card := map[string]any{"type": dashboardSourceMappingCardType, "schema_version": 1, "matcher_version": 7, "mapping_id": mappingID}
+			if tt.pinned != "" {
+				card["pinned_defaults"] = map[string]any{"p13199": tt.pinned}
+			}
+			current := map[string]any{"views": []any{map[string]any{"cards": []any{card}}}}
+			config, _, report := composeDashboardSources(dailyDashboardTemplate(t, []haDashboardTarget{target}), current, nil, []haDashboardTarget{target}, states, "gosungrow-flow", defaultDashboardLocaleBundle)
+			assertDailyBindings(t, config, target, "p13199", tt.want)
+			if trace := dailyTrace(t, report, target.PsKey, "p13199"); trace.Resolution.NeedsReview {
+				t.Fatalf("plant copy needs review: %#v", trace.Resolution)
+			}
+			if got := anyMapToStringMap(findDashboardSourceMappingCard(config, mappingID)["recommendations"])["p13199"]; got != "" {
+				t.Fatalf("plant copy caused recommendation %q", got)
+			}
+		})
+	}
+}
