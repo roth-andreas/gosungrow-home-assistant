@@ -39,6 +39,14 @@ See [`docs/spec-change-workflow.md`](docs/spec-change-workflow.md) for an exampl
 - Test version and release decisions with `python -m unittest discover -s scripts -p 'test_*.py'`.
 - Before release, also smoke-build the app image as described in `specs/delivery.md`.
 
+## User documentation
+
+- Program behavior is specified in `specs/` first. The README is user-facing guidance only.
+- `README.md` is for people who want to know what the app does and how to install it. Keep it short and in plain language. Do not add requirement IDs, log fields, point names, matching rules or recovery details.
+- Put operating details and troubleshooting in `addon/gosungrow/DOCS.md`.
+- Change the README only when installation, a setting or something users see on the dashboard changes.
+- README screenshots show the current dashboard without names, addresses, plant IDs or other devices.
+
 ## Preparing development publications
 
 - Read the current versions with `python scripts/version.py`. The maintainer chooses the product version. Only start a new cycle with an explicitly selected newer version (`python scripts/version.py start X.Y.Z`) and only prepare a final package on explicit request (`python scripts/version.py stable`).

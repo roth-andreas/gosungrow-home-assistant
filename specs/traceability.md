@@ -47,7 +47,7 @@ Status: implemented, with Go, Node, shell, and pinned Home Assistant Core 2026.9
 | `REQ-CARD-004`–`005`, `008`–`012`, `021`; `REQ-ACC-061`–`063`, `067` | Browser/card and native-fallback tests: complete versus partial flow totals, verified direct fallback, real zero, sign compatibility, manual precedence, daily presentation across current/historical periods, warnings, and no recorder mutation. Existing battery status/route cases remain regression guards. |
 | `REQ-MQTT-023`, `026`; `REQ-DASH-038`, `041`; `REQ-XCUT-023`; `REQ-ACC-068`, `070` | Correlated sync/reconciliation diagnostic tests: operation-stage evidence, discovery reuse, missing/failed observation, original point metadata, reasons, stable identity/time correlation, deterministic limits/omitted counts, and redaction. No claim of HA discovery or browser display from publication alone. |
 
-Implementation owners are `cmd/dashboard_source_policy.go`, `cmd/dashboard_native_projection.go`, `cmd/dashboard_observer.go`, `cmd/dashboard_runtime.go`, `cmd/dashboard_source_capture.go`, the existing resolver/composition and bundled cards, and `cmdHassio/publication_receipt.go`. Their Go tests, the two Node suites, app startup tests, and `tools/ha-e2e/dashboard_resource_smoke.mjs` cover the scenarios below. User guidance is updated in `README.md` and `addon/gosungrow/DOCS.md`. Existing source-inventory patterns cover these surfaces. The change does not alter aggregation arithmetic, add energy formulas or diagnostic services, delete entities, repair recorder history, or assert verification against the reporter's live hardware.
+Implementation owners are `cmd/dashboard_source_policy.go`, `cmd/dashboard_native_projection.go`, `cmd/dashboard_observer.go`, `cmd/dashboard_runtime.go`, `cmd/dashboard_source_capture.go`, the existing resolver/composition and bundled cards, and `cmdHassio/publication_receipt.go`. Their Go tests, the two Node suites, app startup tests, and `tools/ha-e2e/dashboard_resource_smoke.mjs` cover the scenarios below. User guidance is updated in `addon/gosungrow/DOCS.md`. Existing source-inventory patterns cover these surfaces. The change does not alter aggregation arithmetic, add energy formulas or diagnostic services, delete entities, repair recorder history, or assert verification against the reporter's live hardware.
 
 | Behavioral test | Requirements and evidence |
 |---|---|
@@ -107,13 +107,13 @@ Status: implemented. Go projection/ownership tests, Node source-transaction test
 | `cmd/dashboard_entity_resolver_test.go`, `cmd/dashboard_semantic_matcher_test.go`, `cmd/dashboard_capability_pruner_test.go`, `cmd/dashboard_source_mapping_test.go` | Canonical eligibility, trusted identity, daily period, scope/confidence, pruning, source recommendations, and compatibility under the updated requirements |
 | `tools/preview/gosungrow-source-mapping-card.test.cjs` | `REQ-SRC-019`, `REQ-ACC-056`: matching-version recommendation adoption and selection/reset rejection when the fresh matcher version differs |
 
-User guidance is in `README.md` and `addon/gosungrow/DOCS.md`; release changes are recorded under 3.3.7 in `CHANGELOG.md`. These synthetic cases do not claim verification of a reporter's live hardware. Existing source-inventory patterns classify both new Go artifacts.
+User guidance is in `addon/gosungrow/DOCS.md`; release changes are recorded under 3.3.7 in `CHANGELOG.md`. These synthetic cases do not claim verification of a reporter's live hardware. Existing source-inventory patterns classify both new Go artifacts.
 
 ## Reliable plant PV aggregation
 
 The approved contract and producer-coverage amendment are derived into normalization, independent discovery, topology validation, plant-scoped aggregation, MQTT publication diagnostics, and dashboard resolution. Specifications remain the behavioral authority. Synthetic API fixtures provide regression evidence; they do not claim verification against the reporter's live plant.
 
-The artifacts below cover `REQ-DOM-005`, `017`; `REQ-DATA-011`, `022`–`026`; `REQ-API-031`–`032`; `REQ-MQTT-021`, `023`–`024`; `REQ-RES-007`, `019`–`020`; and `REQ-ACC-032`, `039`–`045`. User-facing behavior and diagnostic guidance are documented in `README.md` and `addon/gosungrow/DOCS.md`.
+The artifacts below cover `REQ-DOM-005`, `017`; `REQ-DATA-011`, `022`–`026`; `REQ-API-031`–`032`; `REQ-MQTT-021`, `023`–`024`; `REQ-RES-007`, `019`–`020`; and `REQ-ACC-032`, `039`–`045`. User-facing behavior and diagnostic guidance are documented in `addon/gosungrow/DOCS.md`.
 
 | Verification | Evidence |
 |---|---|
@@ -124,7 +124,7 @@ The artifacts below cover `REQ-DOM-005`, `017`; `REQ-DATA-011`, `022`–`026`; `
 
 ## Runtime session recovery
 
-The issue #26 requirements are derived into isolated authentication candidates, persistence before session promotion, a retained successful gateway/app-key anchor, operation-error retirement, and separate authentication and device-rediscovery obligations. Both MQTT modes use the same bounded sync cycle; cron mode serializes normal triggers and Docker-DNS deadlines and propagates fatal cycle errors. Synthetic HTTP and MQTT fixtures provide regression evidence without using a live account or the user's token store. User guidance is in `README.md` and `addon/gosungrow/DOCS.md`.
+The issue #26 requirements are derived into isolated authentication candidates, persistence before session promotion, a retained successful gateway/app-key anchor, operation-error retirement, and separate authentication and device-rediscovery obligations. Both MQTT modes use the same bounded sync cycle; cron mode serializes normal triggers and Docker-DNS deadlines and propagates fatal cycle errors. Synthetic HTTP and MQTT fixtures provide regression evidence without using a live account or the user's token store. User guidance is in `addon/gosungrow/DOCS.md`.
 
 | Test artifact | Governing requirements | Evidence |
 |---|---|---|

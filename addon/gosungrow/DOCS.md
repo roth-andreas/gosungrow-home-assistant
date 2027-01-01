@@ -59,6 +59,7 @@ Optional:
 - `mqtt_password`: optional password for the custom broker
 - `gosungrow_live_data` enables on-demand readings in the enhanced flow card (default true).
 - `install_dashboard`: create or update the managed dashboard automatically
+- `dashboard_force_update`: allow updates to replace your own changes to the managed dashboard (default true); saved source selections are kept
 - `dashboard_language`: `auto` (default) or explicit locale (`en`, `de`, `sv`, `es`)
 - `debug`: enable verbose logging
 
@@ -83,6 +84,20 @@ If the enhanced card module cannot be activated on a fresh installation, GoSungr
 The MQTT integration lists the five GoSungrow runtime controls on the **GoSungrow options - Options** device, linked to the GoSungrow service. On upgrade, starting the app replaces the older discovery messages on the same MQTT topics.
 
 If the controls were already registered and still appear under the service device after the app starts, go to **Settings > Devices & services > MQTT** and reload the MQTT integration once. The controls move to the options device and keep their existing entity IDs, including IDs you renamed.
+
+## Reading the Dashboard
+
+**Live Flow** uses two of three available columns alongside Today and fills the available width on smaller screens. It displays individual power readings below 1 kW in whole watts in both standard and live mode. All six connections stay visible, including grid power that charges the battery. A flow activates at the first displayed watt. Gray lines indicate zero or unavailable flow. The ring around the home shows which share comes from solar, battery and grid. Solar is yellow, battery green, grid import blue and feed-in violet, both in Live Flow and in the history charts. Home Assistant sensor units, history and energy totals stay unchanged.
+
+While live data connects, Live Flow shows the regular values paler with their time. Without live data its connections are calculated from the same plant readings as the circles when these fit together. Small differences are losses in the inverter.
+
+**Today** shows where the solar yield went and where the consumption came from. A gray part marks energy that the source readings do not explain. Sungrow reports battery charging and inverter output only as totals. GoSungrow therefore counts solar first when it assigns them to routes.
+
+Charts on the Overview show the time of the last change. Live Flow can be newer in live mode, so values may differ.
+
+**Energy** shows where the electricity came from and where the solar power went. **History** shows how the home was supplied and how the battery level changed. Both start with the days up to today. Use the arrows to open the current calendar week or month and earlier periods, and **Today** to return. Point at a chart to see the values at that time. The arrows end at the first day that Home Assistant has recorded. Missing values stay empty and are named as missing. This includes times in which the sensors stood still because no data arrived.
+
+Energy and History take their energy amounts from the same daily counters, so both show the same numbers for the same day. The charts in History show power, for a day as 15-minute averages, so short peaks appear lower than in the sensor history. The gear on both pages opens Data Sources, which lists the sources that need a check first.
 
 ## Correcting Dashboard Data Sources
 
