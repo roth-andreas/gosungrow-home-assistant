@@ -2,38 +2,36 @@
 
 ## 4.0.0
 
-- Redesign Live Flow for phones, tablets and wide screens. Text keeps its size, connections no longer cross, and every active connection shows its value on all screen sizes.
-- The ring around the home shows the share of solar, battery and grid. The ring around the battery shows the charge level. The grid now shows import or export as text.
-- Flow animations continue smoothly when readings change and respect the reduced motion setting.
-- Use one color per quantity in Live Flow and the history charts. Chart colors need Home Assistant 2026.6 or later. Calculations, sensors, history and source selections stay unchanged.
-- Show grid power that charges the battery as its own line in Live Flow, also in live mode. Live Flow now also shows how solar and battery supply the home together.
-- Split battery charging into solar and grid power in the regular sensors. `pv_to_load_power` no longer turns negative while the grid charges the battery, and `grid_to_battery_power` is new. The source reports only totals, so solar counts first. Recorded history stays unchanged.
-- Replace the Today tiles with a balance of solar yield and consumption. Show Power Balance, Battery and Daily Energy on the Overview in a chart card with values at any time.
-- Replace Aggregates with the Energy page. It shows per week, month, year and in total where the electricity came from and where the solar power went.
-- Replace Trends with the History page. It shows the home supply, solar allocation and battery level of a day, week or month.
-- Step through earlier days, weeks, months and years on both pages with arrows, back to the first recorded day. Missing values stay visible as gaps. Existing dashboard links keep working.
-- Show sources that need a check first in Data Sources and group all others by topic. Open it with the gear on the Energy and History pages.
-- Keep the energy summary card with the same colors for your own dashboards, with readable text and bars on phones.
-- Fix day, month and year totals counting the closing value of the previous day again. Uncertain days are checked against hourly values. Totals are corrected without changing recorded history.
-- Leave out days and hours in which the sensors stood still because no data arrived, instead of counting the last value again. Power and charge level now become unavailable in Home Assistant after 30 minutes without new data.
-- Show the same energy amounts for the same day on the Energy and History pages.
-- Draw the power charts of a day in History as steps of 15-minute averages and remove the dark outlines. Short peaks appear lower. Energy amounts stay unchanged.
-- Start Energy and History with the last 7 days, 30 days or 12 months, so that a new week, month or year is not almost empty. One step back opens the current calendar period.
-- Use the same scale for both charts on the Energy page, show each total once above its chart, and place charts beside each other on medium windows to avoid scrolling.
-- Keep the grid line visible in Power Balance when it equals consumption, and show the time of the last change above each Overview chart.
-- Translate all dashboard texts and view titles into English, German, Swedish and Spanish, also on existing dashboards, and use the same words for consumption, home and battery everywhere.
-- Fix the automatic dashboard language. It now follows the language of the Home Assistant system instead of always falling back to English. Set `dashboard_language` to keep English.
-- Keep live readings on screen while they are fresh. Live Flow no longer switches to older cloud values for a few seconds after every regular update.
-- Show the time of the regular values in Live Flow while live data connects, is interrupted or is unavailable, and show them paler while connecting.
-- Match connections and circles in the standard view by using the same plant readings for both where they are available. Sensors stay unchanged.
-- Show battery power that flows into the grid on the connection between battery and grid.
-- Calculate home consumption in live mode as solar plus battery plus grid, as iSolarCloud does for the plant. It now includes what the inverter itself draws, so circles and connections add up. Sensors stay unchanged.
-- Align the heights of Overview cards beside each other on every screen size. Charts use the additional space. A single column keeps its compact heights.
-- Fit the Overview into the window without scrolling where it stays readable. Cards use free height on larger windows, and chart legends use two columns where they fit. Phones and low windows scroll as before.
-- Fix Live Flow staying on “Connecting” or dropping readings when the browser clock differs from the Home Assistant clock. Live readings still expire after 45 seconds.
-- Use the plant readings for feed-in and home consumption today when no better source exists. Both can also be chosen in Data Sources (#24, #33, #35). Saved selections stay unchanged.
-- Treat copies of the same daily plant reading as one source, so it no longer stays empty as ambiguous.
-- Install the enhanced dashboard when Home Assistant itself uses HTTPS with a certificate for your own domain (#31). Only the check of the local dashboard file accepts this certificate, and the file must match exactly.
+**Your solar system, live.** Watch solar, home, grid and battery power change about every 10 seconds, on a dashboard rebuilt from the ground up.
+
+### ⚡ Live data
+
+- Open the dashboard and Live Flow goes live by itself. No setup needed.
+- Works for plants with one supported Sungrow hybrid inverter as the only solar producer, in all iSolarCloud regions. Other plants keep the regular updates.
+- Runs only while you watch and pauses after 30 minutes. Sensors and history stay on the regular updates. Turn it off with `gosungrow_live_data: false`.
+
+### ✨ New dashboard
+
+- **Live Flow:** See every active power flow with its value, on phones, tablets and wide screens. Now including grid to battery and battery to grid.
+- **Today:** See at a glance where your solar power went and where your electricity came from.
+- **Energy** (was Aggregates): The same balance per week, month, year and in total.
+- **History** (was Trends): Home supply, solar allocation and battery level per day, week or month.
+- Travel back through earlier periods, as far as Home Assistant has recorded data.
+- One color per quantity everywhere, fully translated into English, German, Swedish and Spanish.
+
+### When you update
+
+- The dashboard updates itself and keeps your source selections. Your own changes to it are replaced unless `dashboard_force_update` is off. Data Sources now opens with the gear on Energy and History.
+- **Check your automations:** While the grid charges the battery, `pv_to_battery_power` now counts only solar and `grid_to_load_power` only what the home uses. The rest is in the new `grid_to_battery_power`.
+- Measurements such as power and charge level become unavailable after 30 minutes without new data. Energy counters keep their value.
+- Live data uses your MQTT broker, and Home Assistant may record when the dashboard was viewed. See the documentation.
+
+### Fixes
+
+- Daily, monthly and yearly totals no longer count the previous day's value again.
+- `pv_to_load_power` no longer turns negative while the grid charges the battery.
+- The dashboard now follows the Home Assistant system language instead of always using English.
+- More sources for feed-in and home consumption today (#24, #33, #35), and support for Home Assistant with its own HTTPS certificate (#31). Please report in the issues whether this helps on your plant.
 
 ## 3.4.0
 
