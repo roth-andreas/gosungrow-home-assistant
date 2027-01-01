@@ -352,7 +352,7 @@ func TestLiveIndependentInventory(t *testing.T) {
 		return VerifyLiveInventory("p_1", BuildPlantInventories(devices, nil)["p_1"], devices, rows)
 	}
 	for _, raw := range []string{hybrid, both} {
-		if got := verify(raw, raw); !got.AC || !got.PV || !got.Grid || !got.Battery || !got.SOC {
+		if got := verify(raw, raw); !got.PV || !got.Grid || !got.Battery || !got.SOC {
 			t.Fatalf("%+v", got)
 		}
 	}

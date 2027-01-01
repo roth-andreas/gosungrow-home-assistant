@@ -399,7 +399,7 @@ func (s *liveSession) accept(snap cloud.LiveSnapshot, now time.Time) {
 		{"battery_soc", []int{13141}, b.plant, b.proof.SOC},
 		{"grid_power", []int{13149, 13121}, b.plant, b.proof.Grid},
 		{"battery_power", []int{13150, 13126}, b.plant, b.proof.Battery},
-		{"load_power", []int{13011, 13149, 13121}, b.plant, b.proof.AC && b.proof.Grid},
+		{"load_power", []int{13003, 13149, 13121, 13150, 13126}, b.plant && b.dc, b.proof.PV && b.proof.Grid && b.proof.Battery},
 	} {
 		reason := b.proof.Reason
 		ok := metric.topology || metric.alternative
@@ -451,7 +451,7 @@ func (s *liveSession) accept(snap cloud.LiveSnapshot, now time.Time) {
 }
 
 func completeStartup(points map[int]float64) bool {
-	for _, id := range []int{13003, 13011, 13149, 13121, 13126, 13150, 13141} {
+	for _, id := range []int{13003, 13149, 13121, 13126, 13150, 13141} {
 		if _, ok := points[id]; !ok {
 			return false
 		}
@@ -459,41 +459,32 @@ func completeStartup(points map[int]float64) bool {
 	return liveDiagram(points) != nil
 }
 
-// All seven inputs belong to one validated measurement. Keep the AC and DC
-// sides distinct and leave paths without an assignment absent (REQ-DATA-031).
+// All inputs belong to one validated measurement. Home is the balance of solar,
+// battery and grid, so it includes the inverter's own demand. The routes follow
+// the standard view, where solar counts before the battery (REQ-DATA-031).
 func liveDiagram(p map[int]float64) map[string]float64 {
-	pv, ac, in, out, ch, dis := p[13003], p[13011], p[13149], p[13121], p[13126], p[13150]
-	home := ac + in - out
-	if pv < 0 || in < 0 || out < 0 || ch < 0 || dis < 0 || home < 0 || math.IsInf(home, 0) || (in > 0 && out > 0) || (ch > 0 && dis > 0) {
+	pv, in, out, ch, dis := p[13003], p[13149], p[13121], p[13126], p[13150]
+	supply := pv + in + dis
+	home := supply - out - ch
+	if pv < 0 || in < 0 || out < 0 || ch < 0 || dis < 0 || home < -math.Max(50, supply*0.05) || math.IsInf(home, 0) || math.IsNaN(home) || (in > 0 && out > 0) || (ch > 0 && dis > 0) {
 		return nil
 	}
-	m := map[string]float64{"pv_power": pv / 1000, "load_power": home / 1000, "grid_power": (in - out) / 1000, "battery_power": (dis - ch) / 1000, "battery_soc": p[13141]}
-	if ac < 0 {
-		// The inverter draws power, so the grid supplies the home alone.
-		m["grid_to_load_power"] = home / 1000
-		if ch > 0 {
-			m["grid_to_battery_power"] = -ac / 1000
-			m["pv_to_battery_power"] = pv / 1000
-		}
-		return m
+	home = math.Max(0, home)
+	solarToGrid := math.Min(pv, out)
+	solarToBattery := math.Min(ch, pv-solarToGrid)
+	gridToBattery := math.Min(in, ch-solarToBattery)
+	gridToHome := math.Min(home, in-gridToBattery)
+	batteryToGrid := math.Min(dis, out-solarToGrid)
+	solarToHome := math.Min(home-gridToHome, pv-solarToGrid-solarToBattery)
+	m := map[string]float64{
+		"pv_power": pv, "load_power": home, "grid_power": in - out, "battery_power": dis - ch,
+		"pv_to_grid_power": solarToGrid, "pv_to_battery_power": solarToBattery, "pv_to_load_power": solarToHome,
+		"grid_to_battery_power": gridToBattery, "grid_to_load_power": gridToHome,
+		"battery_to_grid_power": batteryToGrid, "battery_to_load_power": home - gridToHome - solarToHome,
 	}
-	m["grid_to_load_power"] = in / 1000
-	if pv > 0 {
-		m["pv_to_battery_power"] = ch / 1000
+	for metric, watts := range m {
+		m[metric] = watts / 1000
 	}
-	switch {
-	case dis > 0:
-		// Solar supplies the shared inverter output before the battery does.
-		solar := math.Max(0, math.Min(pv, ac)-out)
-		m["pv_to_load_power"] = solar / 1000
-		m["battery_to_load_power"] = (ac - out - solar) / 1000
-		m["pv_to_grid_power"] = math.Min(pv, out) / 1000
-		if out > pv {
-			m["battery_to_grid_power"] = (out - pv) / 1000
-		}
-	case pv > 0:
-		m["pv_to_load_power"] = (ac - out) / 1000
-		m["pv_to_grid_power"] = out / 1000
-	}
+	m["battery_soc"] = p[13141]
 	return m
 }
