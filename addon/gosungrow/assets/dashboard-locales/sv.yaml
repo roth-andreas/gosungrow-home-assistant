@@ -72,8 +72,6 @@ dashboard:
   heading_daily_energy: Dagens energi
   heading_solar_allocation: Solfördelning
   name_pv_yield: PV-produktion
-  name_pv_to_load: PV till hem
-  name_pv_to_battery: PV till batteri
   name_feed_in: Inmatning
   name_grid_import: "N\u00e4timport"
   name_consumption: Förbrukning
@@ -86,7 +84,6 @@ dashboard:
   chart_period: Senaste 24 timmarna
   chart_last_change: Senaste ändring
   chart_unavailable: Historik ej tillgänglig
-  name_battery_soc: Batteri SOC
   period_day: Dag
   period_month: Månad
   period_year: År
@@ -98,6 +95,8 @@ dashboard:
   heading_home_supply: Hemmets försörjning
   period_week: Vecka
   period_total: Totalt
+  period_last_days: Senaste {count} dagarna
+  period_last_months: Senaste 12 månaderna
   period_previous: Föregående period
   period_next: Nästa period
   period_since: "Sedan {date}"

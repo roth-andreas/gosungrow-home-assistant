@@ -456,12 +456,10 @@ function mountHistoryCard(container, seriesList, unit) {
 
 function mountPageCard(container, scenario, { view, sourceState, language }) {
   const energy = view === "aggregates";
-  const metrics = energy
-    ? { production: "p13112", pv_to_home: "p13116", pv_to_battery: "p13174", feed_in: "p13173", consumption: "p13199", battery_discharge: "p13029", grid_import: "p13147" }
-    : { pv_to_load_power: "pv_to_load_power", battery_to_load_power: "battery_to_load_power", grid_to_load_power: "grid_to_load_power", pv_to_battery_power: "pv_to_battery_power", pv_to_grid_power: "pv_to_grid_power", battery_soc: "p13141" };
-  const entities = energy
-    ? { production: ENTITY_IDS.dailyPvYield, pv_to_home: ENTITY_IDS.dailyPvToLoad, pv_to_battery: ENTITY_IDS.dailyPvToBattery, feed_in: ENTITY_IDS.dailyFeedIn, consumption: ENTITY_IDS.dailyConsumption, battery_discharge: ENTITY_IDS.dailyBatteryDischarge, grid_import: ENTITY_IDS.dailyGridImport }
-    : { pv_to_load_power: ENTITY_IDS.pvToLoadPower, battery_to_load_power: ENTITY_IDS.batteryToLoadPower, grid_to_load_power: ENTITY_IDS.gridToLoadPower, pv_to_battery_power: ENTITY_IDS.pvToBatteryPower, pv_to_grid_power: ENTITY_IDS.pvToGridPower, battery_soc: ENTITY_IDS.batterySoc };
+  const counters = { production: "p13112", pv_to_home: "p13116", pv_to_battery: "p13174", feed_in: "p13173", consumption: "p13199", battery_discharge: "p13029", grid_import: "p13147" };
+  const metrics = energy ? counters : { ...counters, pv_to_load_power: "pv_to_load_power", battery_to_load_power: "battery_to_load_power", grid_to_load_power: "grid_to_load_power", pv_to_battery_power: "pv_to_battery_power", pv_to_grid_power: "pv_to_grid_power", battery_soc: "p13141" };
+  const daily = { production: ENTITY_IDS.dailyPvYield, pv_to_home: ENTITY_IDS.dailyPvToLoad, pv_to_battery: ENTITY_IDS.dailyPvToBattery, feed_in: ENTITY_IDS.dailyFeedIn, consumption: ENTITY_IDS.dailyConsumption, battery_discharge: ENTITY_IDS.dailyBatteryDischarge, grid_import: ENTITY_IDS.dailyGridImport };
+  const entities = energy ? daily : { ...daily, pv_to_load_power: ENTITY_IDS.pvToLoadPower, battery_to_load_power: ENTITY_IDS.batteryToLoadPower, grid_to_load_power: ENTITY_IDS.gridToLoadPower, pv_to_battery_power: ENTITY_IDS.pvToBatteryPower, pv_to_grid_power: ENTITY_IDS.pvToGridPower, battery_soc: ENTITY_IDS.batterySoc };
   const policy = Object.fromEntries(Object.entries(entities).map(([field, entity_id]) => [metrics[field], { entity_id, selection_origin: "automatic", verification: "verified", display_decision: "normal", reason: "Synthetic verified source" }]));
   if (energy && ["withheld", "unverified_manual"].includes(sourceState)) Object.assign(policy.p13199, { selection_origin: sourceState === "unverified_manual" ? "manual" : "automatic", verification: "unverified", display_decision: sourceState === "unverified_manual" ? "warned" : "withheld", reason: "Review Data Sources." });
   const card = document.createElement(energy ? "gosungrow-energy-balance-card-v1" : "gosungrow-energy-history-card-v1");
@@ -818,9 +816,10 @@ function buildStatisticsResponse(request, scenario, aggregates) {
   for (; at.getTime() < until; advance()) starts.push(at.getTime());
   const share = (time) => 0.72 + (new Date(time).getDate() % 7) * 0.08;
   return Object.fromEntries(request.statistic_ids.map((id) => [id, starts.map((start) => {
-    if (daily[id] !== undefined) return { start, max: Number((daily[id] * share(start)).toFixed(2)) };
+    if (daily[id] !== undefined) return { start, min: 0, max: Number((daily[id] * share(start)).toFixed(2)) };
     const time = new Date(start);
-    return { start, mean: power[id][time.getHours()] * (id === ENTITY_IDS.batterySoc ? 1 : share(start)) };
+    const mean = power[id][time.getHours()] * (id === ENTITY_IDS.batterySoc ? 1 : share(start));
+    return { start, mean, min: mean * 0.9, max: mean * 1.1 };
   })]));
 }
 

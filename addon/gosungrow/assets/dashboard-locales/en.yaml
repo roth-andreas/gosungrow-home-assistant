@@ -72,8 +72,6 @@ dashboard:
   heading_daily_energy: Daily Energy
   heading_solar_allocation: Solar Allocation
   name_pv_yield: PV Yield
-  name_pv_to_load: PV To Home
-  name_pv_to_battery: PV To Battery
   name_feed_in: Feed-in
   name_grid_import: Grid Import
   name_consumption: Consumption
@@ -86,7 +84,6 @@ dashboard:
   chart_period: Last 24 hours
   chart_last_change: Last change
   chart_unavailable: History unavailable
-  name_battery_soc: Battery SOC
   period_day: Day
   period_month: Month
   period_year: Year
@@ -98,6 +95,8 @@ dashboard:
   heading_home_supply: Home Supply
   period_week: Week
   period_total: Total
+  period_last_days: Last {count} days
+  period_last_months: Last 12 months
   period_previous: Previous period
   period_next: Next period
   period_since: "Since {date}"

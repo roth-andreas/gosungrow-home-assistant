@@ -14,7 +14,11 @@
 - Step through earlier days, weeks, months and years on both pages with arrows, back to the first recorded day. Missing values stay visible as gaps. Existing dashboard links keep working.
 - Show sources that need a check first in Data Sources and group all others by topic. Open it with the gear on the Energy and History pages.
 - Keep the energy summary card with the same colors for your own dashboards, with readable text and bars on phones.
-- Fix day, month and year totals counting the previous day again when a daily counter resets shortly after midnight. Totals are corrected without changing recorded history.
+- Fix day, month and year totals counting the closing value of the previous day again. Uncertain days are checked against hourly values. Totals are corrected without changing recorded history.
+- Leave out days and hours in which the sensors stood still because no data arrived, instead of counting the last value again. Power and charge level now become unavailable in Home Assistant after 30 minutes without new data.
+- Show the same energy amounts for the same day on the Energy and History pages.
+- Start Energy and History with the last 7 days, 30 days or 12 months, so that a new week, month or year is not almost empty. One step back opens the current calendar period.
+- Use the same scale for both charts on the Energy page, show each total once above its chart, and place charts beside each other on medium windows to avoid scrolling.
 - Keep the grid line visible in Power Balance when it equals consumption, and show the time of the last change above each Overview chart.
 - Translate all dashboard texts and view titles into English, German, Swedish and Spanish, also on existing dashboards, and use the same words for consumption, home and battery everywhere.
 - Fix the automatic dashboard language. It now follows the language of the Home Assistant system instead of always falling back to English. Set `dashboard_language` to keep English.

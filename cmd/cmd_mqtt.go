@@ -65,6 +65,9 @@ type mqttEndpointBatch struct {
 	Args      []string
 }
 
+// mqttReadingExpiry matches the freshness limit of instant dashboard sources.
+const mqttReadingExpiry = 30 * time.Minute
+
 type mqttPublishedPoint struct {
 	value, unit string
 	degraded    bool
@@ -368,6 +371,7 @@ func (c *CmdMqtt) CmdMqtt(cmd *cobra.Command, _ []string) error {
 
 func (c *CmdMqtt) CmdMqttRun(command *cobra.Command, _ []string) error {
 	c.runContext = command.Context()
+	c.Client.ReadingExpiry = mqttReadingExpiry
 	join := c.startDashboardRuntime(c.runContext)
 	defer join()
 	live, stopLive := c.startLive()
@@ -405,7 +409,9 @@ func (c *CmdMqtt) CmdMqttRun(command *cobra.Command, _ []string) error {
 func (c *CmdMqtt) CmdMqttSync(command *cobra.Command, args []string) error {
 	c.runContext = command.Context()
 	cronString := "*/5 * * * *"
-	if len(args) > 0 {
+	if len(args) == 0 {
+		c.Client.ReadingExpiry = mqttReadingExpiry
+	} else {
 		if len(args) < 5 {
 			return errors.New("cron expression requires five fields")
 		}

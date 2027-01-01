@@ -1557,18 +1557,96 @@ class GoSungrowHistoryChartCard extends GoSungrowBaseCard {
   }
 }
 
-// A counter may still report the previous day shortly after midnight. The daily
-// maximum then repeats that value and the closing state is the total.
-function goSungrowDailyTotals(rows) {
-  return rows.map(({ start, max, state, sum }, index) => {
-    if (!Number.isFinite(max)) return Number.isFinite(state) ? state : sum;
-    const previous = rows[index - 1];
-    const dayBefore = new Date(start);
-    dayBefore.setDate(dayBefore.getDate() - 1);
-    const carried = previous && new Date(previous.start).toDateString() === dayBefore.toDateString()
-      && state < max && max >= previous.state && max <= previous.state * 1.1;
-    return carried ? state : max;
+function goSungrowStatisticRows(rows) {
+  return (rows || [])
+    .map(({ start, ...row }) => ({ start: new Date(start).getTime(), ...Object.fromEntries(["min", "max", "state", "change", "sum"].map((type) => [type, goSungrowFiniteNumber(row[type])])) }))
+    .filter(({ start }) => Number.isFinite(start))
+    .sort((left, right) => left.start - right.start);
+}
+
+// The source corrects a closing value slightly after midnight.
+const goSungrowKept = (value, close) => close > 0 && value >= close && value <= close * 1.1;
+const goSungrowStood = ({ min, max }) => max > 0 && min === max;
+
+// Days whose `max` can stem from the day before.
+function goSungrowUncertainDays(rows, today) {
+  let close = Infinity, sure = false;
+  return rows.filter((row) => {
+    const { start, max } = row;
+    if (start >= today || !Number.isFinite(max)) return false;
+    const uncertain = max > 0 && !goSungrowStood(row) && (sure ? goSungrowKept(max, close) : max <= close * 1.1);
+    close = max;
+    sure = !uncertain;
+    return uncertain;
   });
+}
+
+// Energy of each day from daily rows, and from hourly rows where they exist.
+// `kept` holds the closing value that a counter may still show today.
+function goSungrowDailyTotals(daily, hourly, today) {
+  const totals = {}, kept = {}, interrupted = new Set();
+  for (const [id, rows] of Object.entries(daily)) {
+    const hours = new Map();
+    for (const hour of hourly[id] || []) {
+      const day = goSungrowPeriodStart("day", hour.start);
+      hours.set(day, [...(hours.get(day) || []), hour]);
+    }
+    totals[id] = new Map();
+    let close = 0;
+    for (const row of rows) {
+      const { start, min, max, state, change, sum } = row;
+      const day = goSungrowPeriodStart("day", start);
+      const counter = Number.isFinite(max);
+      if (day >= today) {
+        kept[id] = (counter ? min < close : change !== 0 || state < close) ? 0 : close;
+        break;
+      }
+      const own = counter && hours.get(day) || [];
+      let value = counter ? max : Number.isFinite(state) ? state : sum;
+      let last = own.length ? own[own.length - 1].max : value;
+      if (counter ? goSungrowStood(row) : change === 0 && state > 0 && state === close) value = NaN;
+      else if (own.length && goSungrowKept(max, close)) {
+        const restart = own.findIndex((hour) => hour.min < close);
+        const later = own.slice(restart + 1);
+        if (restart < 0) value = NaN;
+        else if (later.length) value = Math.max(...later.map((hour) => hour.max));
+        else value = last = own[restart].min;
+      }
+      if (Number.isNaN(value)) interrupted.add(day);
+      else totals[id].set(day, value);
+      close = last;
+    }
+    kept[id] ??= close;
+  }
+  // A counter at zero shows the interruption only through the others.
+  for (const days of Object.values(totals)) for (const day of interrupted) if (days.get(day) === 0) days.delete(day);
+  return { totals, kept };
+}
+
+// `request` reads statistics of some entities between two times.
+async function goSungrowDailyEnergy(request, entities, start, end, today) {
+  if (!entities.length) return { totals: {}, kept: {} };
+  const read = async (ids, ...range) => {
+    const response = await request(ids, ...range, ["min", "max", "state", "change", "sum"]);
+    return Object.fromEntries(ids.map((id) => [id, goSungrowStatisticRows(response?.[id])]));
+  };
+  const daily = await read(entities, goSungrowPeriodMove("day", start, -1), end, "day");
+  const months = new Map();
+  for (const [id, rows] of Object.entries(daily)) {
+    for (const row of goSungrowUncertainDays(rows, today)) {
+      const key = goSungrowPeriodStart("month", row.start);
+      const month = months.get(key) || { ids: new Set(), from: row.start, to: row.start };
+      month.ids.add(id);
+      month.from = Math.min(month.from, row.start);
+      month.to = Math.max(month.to, row.start);
+      months.set(key, month);
+    }
+  }
+  const hourly = {};
+  for (const part of await Promise.all([...months.values()].map(({ ids, from, to }) => read([...ids], from, goSungrowPeriodMove("day", to, 1), "hour")))) {
+    for (const [id, rows] of Object.entries(part)) hourly[id] = [...(hourly[id] || []), ...rows].sort((left, right) => left.start - right.start);
+  }
+  return goSungrowDailyTotals(daily, hourly, today);
 }
 
 const goSungrowStep = 300000;
@@ -1610,13 +1688,17 @@ function goSungrowPeriodMove(period, start, count) {
 
 // Shared behavior of the history and the energy page: choosing a period, moving
 // through periods, loading their statistics and fitting into the window.
+const goSungrowCounters = Object.fromEntries(Object.entries(goSungrowTodayMetrics).filter(([field]) => field !== "battery_soc"));
+const goSungrowInterruption = 6;
+const goSungrowHomeRoutes = ["pv_to_load_power", "battery_to_load_power", "grid_to_load_power"];
+
 class GoSungrowPeriodCard extends GoSungrowBaseCard {
   _period = this.constructor.periods[0];
   _extra = 0;
 
   static styles = `
-    ha-card { background: none; border: 0; box-shadow: none; padding: 20px clamp(16px, 3vw, 50px) 16px; }
-    .page { display: grid; gap: 20px; max-width: 1920px; margin: 0 auto; }
+    ha-card { background: none; border: 0; box-shadow: none; padding: 16px clamp(16px, 2vw, 50px); }
+    .page { display: grid; gap: 16px; max-width: 1920px; margin: 0 auto; }
     .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
     .periods { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--card-background-color, #1c1c1c); border: 1px solid var(--divider-color, #87919a55); }
     .periods button { min-height: 40px; padding: 0 16px; border-radius: 7px; font-size: 15px; font-weight: 500; color: var(--secondary-text-color); text-align: center; }
@@ -1628,12 +1710,17 @@ class GoSungrowPeriodCard extends GoSungrowBaseCard {
     .icon { width: 26px; fill: currentColor; }
     .plain { min-height: 40px; padding: 0 16px; border-radius: 10px; font-weight: 500; background: var(--card-background-color, #1c1c1c); border: 1px solid var(--divider-color, #87919a55); }
     .gear { margin-left: auto; color: var(--secondary-text-color); }
-    .charts { display: grid; gap: 24px 40px; }
+    .charts { display: grid; gap: 20px 40px; }
     .wide .charts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .wide .full { grid-column: 1 / -1; }
     section { min-width: 0; }
-    h2 { margin: 0 0 8px; font-size: 16px; font-weight: 500; }
-    .top { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; color: var(--secondary-text-color); }
+    .top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; min-height: 28px; font-size: 14px; color: var(--secondary-text-color); }
+    .top h2 { margin: 0; font-size: 16px; font-weight: 500; color: var(--primary-text-color); }
+    .top button .value { margin-left: 6px; font-size: 18px; }
+    .top .unit { margin-left: auto; }
+    .stacked section:not(.full) .top::before { order: 1; flex-basis: 100%; content: ""; }
+    .stacked section:not(.full) .top > :not(h2, .unit) { order: 2; }
+    .stacked section:not(.full) .top h2 { flex: 1; }
     .chart { display: block; width: 100%; margin-top: 4px; touch-action: pan-y; }
     .chart text { font-size: 13px; fill: var(--secondary-text-color); }
     .chart .none { font-size: 15px; }
@@ -1644,19 +1731,12 @@ class GoSungrowPeriodCard extends GoSungrowBaseCard {
     .legend { display: flex; flex-wrap: wrap; gap: 6px 30px; margin-top: 10px; font-size: 15px; color: var(--secondary-text-color); }
     .legend button { display: flex; align-items: center; gap: 8px; }
     .legend i { flex: none; width: 11px; height: 11px; border-radius: 3px; }
-    .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
-    .wide .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px; }
-    .tile { padding: 14px 18px; border-radius: 12px; font-size: 14px; color: var(--secondary-text-color); background: var(--card-background-color, #1c1c1c); border: 1px solid var(--divider-color, #87919a55); }
-    .tile span { display: block; }
-    .tile .value { margin: 2px 0; font-size: 25px; font-weight: 400; }
     .narrow .periods { flex: 1; }
     .narrow .periods button { flex: 1; padding: 0 4px; }
     .narrow .steps { order: 1; width: 100%; }
     .narrow .when { flex: 1; min-width: 0; }
     .narrow .legend { display: grid; }
     .narrow .legend .value { margin-left: auto; }
-    .narrow .tile { padding: 12px; }
-    .narrow .tile .value { font-size: 21px; }
   `;
 
   setConfig(config) {
@@ -1726,7 +1806,7 @@ class GoSungrowPeriodCard extends GoSungrowBaseCard {
   getCardSize() { return 12; }
   _now() { return Date.now(); }
   _width() { return this.shadowRoot?.querySelector?.(".page")?.clientWidth || 800; }
-  _wide() { return this._drawnWidth >= 900; }
+  _wide() { return this._drawnWidth >= 840; }
   _chartWidth(full) { return this._wide() && !full ? (this._drawnWidth - 40) / 2 : this._drawnWidth; }
 
   // Charts beside each other take the height that the window leaves or lacks.
@@ -1737,7 +1817,7 @@ class GoSungrowPeriodCard extends GoSungrowBaseCard {
     if (this._wide()) {
       const natural = page.height - this._extra;
       const free = Math.floor(document.documentElement.clientHeight - page.top - window.scrollY - natural - 17);
-      if (free >= this.constructor.smallest) extra = Math.min(500, free);
+      extra = Math.max(this.constructor.smallest, Math.min(500, free));
     }
     if (extra === this._extra) return;
     this._extra = extra;
@@ -1751,32 +1831,38 @@ class GoSungrowPeriodCard extends GoSungrowBaseCard {
       .filter(({ entity, metric }) => entity && goSungrowSourceDecision(this._config, metric, entity) !== "withheld");
   }
 
+  // Without a chosen time, week, month and year show the days up to today.
   _range() {
     const now = this._now();
-    if (this._period === "total") {
-      const start = this._store.oldest ?? goSungrowPeriodStart("day", now);
-      return { period: "total", key: "total", start, end: goSungrowPeriodMove("day", goSungrowPeriodStart("day", now), 1), current: true };
+    const today = goSungrowPeriodStart("day", now);
+    const tomorrow = goSungrowPeriodMove("day", today, 1);
+    const period = this._period;
+    if (period === "total") return { period, key: "total", start: this._store.oldest ?? today, end: tomorrow, latest: true };
+    const recent = { week: () => goSungrowPeriodMove("day", today, -6), month: () => goSungrowPeriodMove("day", today, -29), year: () => goSungrowPeriodMove("month", goSungrowPeriodStart("month", now), -11) }[period];
+    if (this._at === undefined && recent) {
+      const start = recent();
+      return { period, key: `${period}:latest:${start}`, start, end: tomorrow, latest: true, recent: true };
     }
     const first = goSungrowFirstWeekday(this._hass?.locale);
-    const latest = goSungrowPeriodStart(this._period, now, first);
     const at = this._at === undefined ? now : Math.max(this._at, this._store.oldest ?? this._at);
-    const start = Math.min(latest, goSungrowPeriodStart(this._period, at, first));
-    return { period: this._period, key: `${this._period}:${start}`, start, end: goSungrowPeriodMove(this._period, start, 1), current: start === latest };
+    const start = Math.min(goSungrowPeriodStart(period, now, first), goSungrowPeriodStart(period, at, first));
+    return { period, key: `${period}:${start}`, start, end: goSungrowPeriodMove(period, start, 1), latest: !recent && start === today };
   }
 
   _press(event) {
     const button = event.target.closest("button");
     if (!button) return;
     const { period, step, now, sources } = button.dataset;
+    const range = this._range();
     if (period) {
       // The other kind of period shows the same time.
-      if (!this._range().current) this._at = this._range().start;
+      if (!range.latest) this._at = range.start;
       this._period = period;
-      if (this._range().current) this._at = undefined;
+      if (this._range().latest) this._at = undefined;
     } else if (step) {
-      const range = this._range();
-      this._at = goSungrowPeriodMove(range.period, range.start, Number(step));
-      if (this._range().current) this._at = undefined;
+      // The current calendar period comes before the days up to today.
+      this._at = range.recent ? this._now() : goSungrowPeriodMove(range.period, range.start, Number(step));
+      if (this._at > this._now() || this._range().latest) this._at = undefined;
     } else if (now !== undefined) this._at = undefined;
     else if (sources !== undefined) {
       history.pushState(null, "", `/${location.pathname.split("/")[1]}/${this._config.sources_path}`);
@@ -1825,10 +1911,9 @@ class GoSungrowPeriodCard extends GoSungrowBaseCard {
   // The first day with statistics: first its month, then the day itself.
   _findOldest(store) {
     store.search ||= (async () => {
-      const { types } = this.constructor;
       const first = (response) => Math.min(...Object.values(response || {}).flat().map(({ start }) => new Date(start).getTime()).filter(Number.isFinite));
-      const month = first(await this._statistics(0, this._now(), "month", types));
-      const day = Number.isFinite(month) ? first(await this._statistics(month, month + 32 * 24 * goSungrowHour, "day", types)) : NaN;
+      const month = first(await this._statistics(this._entities(), 0, this._now(), "month", ["max", "state"]));
+      const day = Number.isFinite(month) ? first(await this._statistics(this._entities(), month, month + 32 * 24 * goSungrowHour, "day", ["max", "state"])) : NaN;
       store.oldest = goSungrowPeriodStart("day", Number.isFinite(day) ? day : this._now());
       if (store === this._store) this._render();
       return store.oldest;
@@ -1837,12 +1922,14 @@ class GoSungrowPeriodCard extends GoSungrowBaseCard {
     return store.search;
   }
 
-  _statistics(start, end, period, types) {
+  _entities(fields = this._fields()) { return [...new Set(fields.map(({ entity }) => entity))]; }
+
+  _statistics(ids, start, end, period, types) {
     return this._hass.callWS({
       type: "recorder/statistics_during_period",
       start_time: new Date(start).toISOString(),
       end_time: new Date(end).toISOString(),
-      statistic_ids: [...new Set(this._fields().map(({ entity }) => entity))],
+      statistic_ids: ids,
       period,
       types,
       units: { energy: "kWh", power: "kW" },
@@ -1860,7 +1947,8 @@ class GoSungrowPeriodCard extends GoSungrowBaseCard {
     return `${name.charAt(0).toLocaleUpperCase(this._locale())}${name.slice(1)}, ${this._date(at, day)}`;
   }
 
-  _periodName({ period, start, end }) {
+  _periodName({ period, start, end, recent }) {
+    if (recent) return period === "year" ? this._label("last_months", "Last 12 months") : this._label("last_days", "Last {count} days").replace("{count}", { week: 7, month: 30 }[period]);
     if (period === "day") return this._dayName(start);
     if (period === "month") return this._date(start, { month: "long", year: "numeric" });
     if (period === "year") return this._date(start, { year: "numeric" });
@@ -1879,8 +1967,8 @@ class GoSungrowPeriodCard extends GoSungrowBaseCard {
         <div class="steps">
           ${step(-1, "previous", "Previous period", "back", total || range.start <= this._store.oldest)}
           <span class="when" aria-live="polite">${this._escape(this._periodName(range))}</span>
-          ${step(1, "next", "Next period", "forward", total || range.current)}
-          ${range.current ? "" : `<button type="button" class="plain" data-now>${this._escape(this._label("today", "Today"))}</button>`}
+          ${step(1, "next", "Next period", "forward", range.latest)}
+          ${range.latest ? "" : `<button type="button" class="plain" data-now>${this._escape(this._label("today", "Today"))}</button>`}
         </div>
         ${this._config.sources_path ? `<button type="button" class="round gear" data-sources aria-label="${this._escape(this._label("sources", "Data Sources"))}" title="${this._escape(this._label("sources", "Data Sources"))}">${goSungrowIcon("sources")}</button>` : ""}
       </div>`;
@@ -1894,12 +1982,12 @@ class GoSungrowPeriodCard extends GoSungrowBaseCard {
     const { body, incomplete } = this._content(range, entry.data);
     const note = (text) => `<div class="note" role="status">${this._escape(text)}</div>`;
     this._paint(`
-      <div class="page${this._wide() ? " wide" : this._drawnWidth < 600 ? " narrow" : ""}">
+      <div class="page${this._wide() ? " wide" : this._drawnWidth < 600 ? " narrow" : ""}${this._chartWidth() < 640 ? " stacked" : ""}">
         ${this._tools(range)}
         ${this._notices()}
         ${entry.failed ? note(this._label("failed", "Statistics unavailable")) : ""}
-        ${body}
         ${incomplete ? note(this._label("incomplete", "Some values are missing in this period.")) : ""}
+        ${body}
       </div>`);
   }
 
@@ -1928,11 +2016,12 @@ class GoSungrowPeriodCard extends GoSungrowBaseCard {
     this._render();
   }
 
-  _section(title, top, unit, chart, parts, full = false) {
+  _section(title, head, unit, chart, parts, full = false) {
+    const { entity, name = "", value = "", note = "" } = head;
+    const total = `<span>${this._escape(name)}</span>${value ? `<span class="value">${this._escape(value)}</span>` : ""}`;
     return `
       <section${full ? ` class="full"` : ""}>
-        <h2>${this._escape(title)}</h2>
-        <div class="top"><span>${this._escape(top)}</span><span>${this._escape(unit)}</span></div>
+        <div class="top"><h2>${this._escape(title)}</h2>${entity ? `<button type="button" data-entity="${this._escape(entity)}">${total}</button>` : `<span>${total}</span>`}${note ? `<span>${this._escape(note)}</span>` : ""}<span class="unit">${this._escape(unit)}</span></div>
         ${chart}
         ${parts.length ? `<div class="legend">${parts.map(({ entity, color, label, text }) => `<button type="button" ${entity ? `data-entity="${this._escape(entity)}"` : "disabled"}><i style="background:${color}"></i><span>${this._escape(label)}</span><span class="value">${this._escape(text)}</span></button>`).join("")}</div>` : ""}
       </section>`;
@@ -1944,7 +2033,7 @@ class GoSungrowPeriodCard extends GoSungrowBaseCard {
     const digits = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
     const ticks = Array.from({ length: Math.round(high / step) + 1 }, (_, index) => index * step);
     const texts = ticks.map((tick) => this._number(tick, digits));
-    const left = Math.ceil(Math.max(...texts.map((text) => text.length)) * 7.4 + 10), right = Math.floor(width - 6);
+    const left = Math.ceil(Math.max(3, ...texts.map((text) => text.length)) * 7.4 + 10), right = Math.floor(width - 6);
     const x = (ratio) => left + ratio * (right - left);
     const y = (value) => bottom - value / high * (bottom - top);
     const axis = ticks.map((tick, index) => `<path class="grid" d="M${left} ${y(tick).toFixed(1)}H${right}"></path><text x="${left - 8}" y="${(y(tick) + 4).toFixed(1)}" text-anchor="end">${this._escape(texts[index])}</text>`).join("");
@@ -1955,13 +2044,90 @@ class GoSungrowPeriodCard extends GoSungrowBaseCard {
         ${empty ? `<text class="none" x="${x(0.5).toFixed(1)}" y="${(top + bottom) / 2}" text-anchor="middle">${this._escape(this._label("no_data", "No values in this period"))}</text>` : draw(x, y, top, bottom)}
       </svg>`;
   }
+
+  // Energy of the daily counters, the same on every page.
+  _daily(range) {
+    const now = this._now();
+    const counters = this._fields().filter(({ field }) => field in goSungrowCounters);
+    return goSungrowDailyEnergy((...request) => this._statistics(...request), this._entities(counters), range.start, Math.min(range.end, now), goSungrowPeriodStart("day", now));
+  }
+
+  _live(entity, kept) {
+    const state = this._hass.states?.[entity];
+    const value = goSungrowFiniteNumber(state?.state) * { Wh: 0.001, kWh: 1, MWh: 1000 }[state?.attributes?.unit_of_measurement];
+    return value >= 0 && !goSungrowKept(value, kept) ? value : NaN;
+  }
+
+  _balances() {
+    const { solar, battery, gridImport, gridExport } = goSungrowColors;
+    return [
+      { total: "consumption", name: this._label("consumption", "Consumption"), parts: [
+        ["pv_to_home", "pv_to_load_power", this._label("solar_to_home", "Direct From Solar"), solar],
+        ["battery_discharge", "battery_to_load_power", this._label("battery_discharge", "Out Of Battery"), battery],
+        ["grid_import", "grid_to_load_power", this._label("grid_import", "Grid Import"), gridImport],
+      ] },
+      { total: "production", name: this._label("production", "PV Yield"), parts: [
+        ["pv_to_home", "pv_to_load_power", this._label("pv_to_home", "Direct To Home"), solar],
+        ["pv_to_battery", "pv_to_battery_power", this._label("pv_to_battery", "Into Battery"), battery],
+        ["feed_in", "pv_to_grid_power", this._label("feed_in", "Feed-in"), gridExport],
+      ] },
+    ].map((balance) => ({ ...balance, rest: `${balance.total}_rest`, parts: balance.parts
+      .map(([field, power, label, color]) => ({ field, power, label, color, entity: this._config.entities[power] || this._config.entities[field] }))
+      .filter(({ entity }) => entity) }))
+      .filter(({ parts, total }) => parts.length || this._config.entities[total]);
+  }
+
+  // Every day of the period up to today with its values and remainders.
+  _days(range, daily) {
+    if (!daily) return [];
+    const today = goSungrowPeriodStart("day", this._now());
+    const counters = this._fields().filter(({ field }) => field in goSungrowCounters);
+    const days = [];
+    for (let at = range.start; at < range.end && at <= today; at = goSungrowPeriodMove("day", at, 1)) {
+      const values = Object.fromEntries(counters.map(({ field, entity }) => [field, at === today ? this._live(entity, daily.kept[entity]) : daily.totals[entity]?.get(at) ?? NaN]));
+      for (const { total, rest, parts } of this._balances()) {
+        const value = values[total] - parts.reduce((sum, { field }) => sum + values[field], 0);
+        values[rest] = value >= 0.05 ? value : NaN;
+      }
+      days.push({ at, completed: at < today, values });
+    }
+    return days;
+  }
+
+  _sum(days, field) {
+    const values = days.map((day) => day.values[field]).filter(Number.isFinite);
+    return values.length ? values.reduce((sum, value) => sum + value, 0) : NaN;
+  }
+
+  _amount(value) { return Number.isFinite(value) ? this._energy(value) : "–"; }
+
+  // Total of the period and its average over completed days.
+  _total({ name, total }, days) {
+    const completed = days.filter((day) => day.completed && Number.isFinite(day.values[total]));
+    return {
+      entity: this._config.entities[total], name, value: this._amount(this._sum(days, total)),
+      note: completed.length > 1 ? this._label("average", "Ø {value} per day").replace("{value}", this._energy(this._sum(completed, total) / completed.length)) : "",
+    };
+  }
+
+  _parts({ parts, rest }, days, shown = days) {
+    return [...parts, { field: rest, label: this._label("not_assigned", "Not assigned"), color: "var(--secondary-text-color)" }]
+      .filter(({ entity, field }) => entity || Number.isFinite(this._sum(days, field)))
+      .map((part) => ({ ...part, text: this._amount(this._sum(shown, part.field)) }));
+  }
+
+  // Nothing is missing before the first recorded day.
+  _gaps(days) {
+    const counters = this._fields().filter(({ field }) => field in goSungrowCounters);
+    return days.some(({ values }) => Object.values(values).some(Number.isFinite))
+      && days.some(({ at, completed, values }) => completed && at >= (this._store.oldest ?? 0) && counters.some(({ field }) => !Number.isFinite(values[field])));
+  }
 }
 
 class GoSungrowEnergyHistoryCard extends GoSungrowPeriodCard {
   static periods = ["day", "week", "month"];
-  static metrics = Object.fromEntries(["pv_to_load_power", "battery_to_load_power", "grid_to_load_power", "pv_to_battery_power", "pv_to_grid_power", "battery_soc"].map((field) => [field, goSungrowFlowMetrics[field]]));
-  static types = ["mean"];
-  static smallest = -150;
+  static metrics = Object.fromEntries(["pv_to_load_power", "battery_to_load_power", "grid_to_load_power", "pv_to_battery_power", "pv_to_grid_power", "battery_soc"].map((field) => [field, goSungrowFlowMetrics[field]]).concat(Object.entries(goSungrowCounters)));
+  static smallest = -165;
 
   static getStubConfig() {
     return {
@@ -1971,29 +2137,59 @@ class GoSungrowEnergyHistoryCard extends GoSungrowPeriodCard {
   }
 
   async _load(range) {
-    const end = Math.min(range.end, this._now());
-    const [hours, steps] = await Promise.all([
-      this._statistics(range.start, end, "hour", ["mean"]),
-      range.period === "day" ? this._statistics(range.start, end, "5minute", ["mean"]) : {},
+    const now = this._now(), margin = goSungrowInterruption * goSungrowHour;
+    const end = Math.min(range.end, now);
+    const entities = this._entities(this._curves());
+    const [hours, steps, daily] = await Promise.all([
+      entities.length ? this._statistics(entities, range.start - margin, Math.min(range.end + margin, now), "hour", ["mean", "min", "max"]) : {},
+      entities.length && range.period === "day" ? this._statistics(entities, range.start, end, "5minute", ["mean"]) : {},
+      this._daily(range),
     ]);
-    return this._slots(range.start, end, hours, steps);
+    return { slots: this._slots(range.start, end, hours, steps), daily };
+  }
+
+  _curves() { return this._fields().filter(({ field }) => !(field in goSungrowCounters)); }
+
+  // Home Assistant repeats the last value while GoSungrow is interrupted. Home
+  // use never stands still in all its routes for that long.
+  _interrupted(hours) {
+    const times = new Map();
+    for (const { field, entity } of this._curves().filter(({ field }) => goSungrowHomeRoutes.includes(field))) {
+      for (const row of hours?.[entity] || []) {
+        const at = new Date(row.start).getTime();
+        times.set(at, [...(times.get(at) || []), { field, min: row.min, max: row.max }]);
+      }
+    }
+    const interrupted = new Set();
+    let run = [], last;
+    for (const [at, routes] of [...times].sort(([left], [right]) => left - right)) {
+      const still = routes.every(({ min, max }) => Number.isFinite(min) && min === max) && routes.some(({ max }) => max > 0);
+      const values = still ? JSON.stringify(routes) : undefined;
+      if (!still || values !== last || at !== run[run.length - 1] + goSungrowHour) run = [];
+      last = values;
+      if (still) run.push(at);
+      if (run.length >= goSungrowInterruption) run.forEach((hour) => interrupted.add(hour));
+    }
+    return interrupted;
   }
 
   // Averages in time order. An hour uses its 5-minute values where they exist.
   _slots(start, end, hours, steps) {
-    const fields = this._fields();
+    const fields = this._curves();
     const read = (response) => Object.fromEntries(fields.map(({ field, entity }) => [field, new Map((response?.[entity] || [])
       .map((row) => [new Date(row.start).getTime(), goSungrowFiniteNumber(row.mean)]))]));
     const hourly = read(hours), fine = read(steps);
+    const interrupted = this._interrupted(hours);
     const slots = [];
     for (let hour = Math.floor(start / goSungrowHour) * goSungrowHour; hour < end; hour += goSungrowHour) {
       const times = Array.from({ length: 12 }, (_, index) => hour + index * goSungrowStep);
       const detailed = new Set(fields.map(({ field }) => field).filter((field) => times.some((at) => fine[field].has(at))));
+      const missing = interrupted.has(hour);
       for (const at of detailed.size ? times : [hour]) {
         const slot = { start: Math.max(start, at), end: at + (detailed.size ? goSungrowStep : goSungrowHour), values: {} };
         if (slot.end <= start || slot.start >= end) continue;
         for (const { field } of fields) {
-          const value = (detailed.has(field) ? fine[field].get(at) : hourly[field].get(hour)) ?? NaN;
+          const value = missing ? NaN : (detailed.has(field) ? fine[field].get(at) : hourly[field].get(hour)) ?? NaN;
           slot.values[field] = field === "battery_soc" ? value : Math.max(0, value);
         }
         slots.push(slot);
@@ -2011,49 +2207,39 @@ class GoSungrowEnergyHistoryCard extends GoSungrowPeriodCard {
     return this._slotsShown.reduce((best, slot, index) => slot.start <= at ? index : best, 0);
   }
 
-  _content(range, slots = []) {
-    const { solar, battery, gridImport, gridExport } = goSungrowColors;
+  _content(range, { slots = [], daily } = {}) {
     this._shown = range;
     this._slotsShown = slots;
     this._count = slots.length;
     const slot = slots[this._cursor];
+    const days = this._days(range, daily);
     const duration = (list) => list.reduce((sum, { start, end }) => sum + end - start, 0);
     const known = (field) => slots.filter(({ values }) => Number.isFinite(values[field]));
-    const energy = (field) => known(field).length ? known(field).reduce((sum, { start, end, values }) => sum + values[field] * (end - start) / goSungrowHour, 0) : NaN;
     const time = { hour: "2-digit", minute: "2-digit" };
     const when = slot && this._date(slot.start, range.period === "day" ? time : { weekday: "short", day: "numeric", ...time });
-    const stacked = (key, title, totalKey, total, list) => {
-      const parts = list.map(([field, labelKey, label, color]) => ({ field, label: this._label(labelKey, label), color, entity: this._config.entities[field] })).filter(({ entity }) => entity);
-      if (!parts.length) return "";
-      const values = parts.map(({ field }) => slot ? slot.values[field] : energy(field));
-      const format = (value) => !Number.isFinite(value) ? "–" : slot ? goSungrowPower(value, "kW", this._locale()) : this._energy(value);
-      const finite = values.filter(Number.isFinite);
-      const sum = finite.length ? finite.reduce((result, value) => result + value, 0) : NaN;
-      const text = `${slot ? `${when} · ` : ""}${this._label(totalKey, total)} ${slot || !finite.length ? "" : "≈ "}${format(sum)}`;
-      parts.forEach((part, index) => { part.text = format(values[index]); });
-      const name = this._label(key, title);
-      return this._section(name, text, "kW", this._area(range, parts, `${name}, ${this._periodName(range)}, ${text}`), parts);
-    };
+    const power = (value) => Number.isFinite(value) ? goSungrowPower(value, "kW", this._locale()) : "–";
+    const supply = this._balances().map((balance) => {
+      const title = balance.total === "consumption" ? this._label("home_supply", "Home Supply") : this._label("solar_allocation", "Solar Allocation");
+      const curves = balance.parts.filter((part) => this._config.entities[part.power]).map((part) => ({ ...part, field: part.power }));
+      if (!curves.length) return "";
+      const finite = slot ? curves.map(({ field }) => slot.values[field]).filter(Number.isFinite) : [];
+      const head = slot ? { name: `${when} · ${balance.name}`, value: power(finite.length ? finite.reduce((sum, value) => sum + value, 0) : NaN) } : this._total(balance, days);
+      const parts = slot ? curves.map((part) => ({ ...part, text: power(slot.values[part.field]) })) : this._parts(balance, days);
+      return this._section(title, head, "kW", this._area(range, curves, `${title}, ${this._periodName(range)}, ${head.name} ${head.value}`), parts);
+    });
     const level = this._config.entities.battery_soc;
     const levels = known("battery_soc").map(({ values }) => values.battery_soc);
     const percent = (value) => Number.isFinite(value) ? `${this._number(value, 0)} %` : "–";
     const levelName = this._label("battery_level", "Battery Level");
     const levelText = slot ? `${when} · ${percent(slot.values.battery_soc)}`
       : levels.length ? this._label("between", "Between {low} and {high} %").replace("{low}", this._number(Math.min(...levels), 0)).replace("{high}", this._number(Math.max(...levels), 0)) : "–";
+    const expected = slots.filter(({ end }) => end > (this._store.oldest ?? 0));
+    const curves = this._curves();
     return {
-      incomplete: this._fields().some(({ field }) => known(field).length) && this._fields().some(({ field }) => duration(slots) - duration(known(field)) >= 0.05 * duration(slots)),
+      incomplete: this._gaps(days) || curves.some(({ field }) => known(field).length) && curves.some(({ field }) => duration(expected) - duration(known(field)) >= 0.05 * duration(expected)),
       body: `<div class="charts">${[
-        stacked("home_supply", "Home Supply", "consumption", "Consumption", [
-          ["pv_to_load_power", "solar_to_home", "Direct From Solar", solar],
-          ["battery_to_load_power", "battery_to_home", "Out Of Battery", battery],
-          ["grid_to_load_power", "grid_to_home", "Grid Import", gridImport],
-        ]),
-        stacked("solar_allocation", "Solar Allocation", "production", "PV Yield", [
-          ["pv_to_load_power", "pv_to_home", "Direct To Home", solar],
-          ["pv_to_battery_power", "pv_to_battery", "Into Battery", battery],
-          ["pv_to_grid_power", "feed_in", "Feed-in", gridExport],
-        ]),
-        level ? this._section(levelName, levelText, "%", this._area(range, [{ field: "battery_soc", color: battery }], `${levelName}, ${this._periodName(range)}, ${levelText}`, true), [], true) : "",
+        ...supply,
+        level ? this._section(levelName, { name: levelText }, "%", this._area(range, [{ field: "battery_soc", color: goSungrowColors.battery }], `${levelName}, ${this._periodName(range)}, ${levelText}`, true), [], true) : "",
       ].join("")}</div>`,
     };
   }
@@ -2080,7 +2266,7 @@ class GoSungrowEnergyHistoryCard extends GoSungrowPeriodCard {
 
   _area(range, parts, name, level = false) {
     const width = this._chartWidth(level);
-    const height = this._wide() ? Math.round(level ? 170 + this._extra * 0.4 : 250 + this._extra * 0.6) : level ? 170 : 210;
+    const height = this._wide() ? Math.round(level ? 170 + this._extra * 0.4 : 250 + this._extra * 0.6) : level ? 150 : 200;
     const runs = [];
     let run = null;
     this._slotsShown.forEach((slot) => {
@@ -2100,12 +2286,14 @@ class GoSungrowEnergyHistoryCard extends GoSungrowPeriodCard {
         const points = (slots, sums) => [[slots[0].start, sums[0]], ...slots.map((slot, index) => [(slot.start + slot.end) / 2, sums[index]]), [slots[slots.length - 1].end, sums[sums.length - 1]]]
           .map(([at, sum]) => `${position(at)} ${y(sum).toFixed(1)}`);
         const areas = [], lines = [];
+        // Lines between the parts would cover the narrow peaks of a long period.
+        const separate = !level && width * goSungrowHour / (range.end - range.start) >= 4;
         for (const slots of runs) {
           let base = slots.map(() => 0);
           for (const part of parts) {
             const sums = slots.map((slot, index) => base[index] + value(slot, part));
             const edge = points(slots, sums).join("L");
-            areas.push(`<path class="${level ? "" : "part"}" style="fill:${part.color};fill-opacity:${level ? 0.16 : 0.85}" d="M${edge}L${points(slots, base).reverse().join("L")}Z"></path>`);
+            areas.push(`<path class="${separate ? "part" : ""}" style="fill:${part.color};fill-opacity:${level ? 0.16 : 0.85}" d="M${edge}L${points(slots, base).reverse().join("L")}Z"></path>`);
             if (level) lines.push(`<path class="level" style="stroke:${part.color}" d="M${edge}"></path>`);
             base = sums;
           }
@@ -2119,9 +2307,8 @@ class GoSungrowEnergyHistoryCard extends GoSungrowPeriodCard {
 
 class GoSungrowEnergyBalanceCard extends GoSungrowPeriodCard {
   static periods = ["week", "month", "year", "total"];
-  static metrics = Object.fromEntries(Object.entries(goSungrowTodayMetrics).filter(([field]) => field !== "battery_soc"));
-  static types = ["max", "state", "sum"];
-  static smallest = -180;
+  static metrics = goSungrowCounters;
+  static smallest = -200;
 
   static getStubConfig() {
     return {
@@ -2130,62 +2317,7 @@ class GoSungrowEnergyBalanceCard extends GoSungrowPeriodCard {
     };
   }
 
-  // Totals of completed days by the start of the day.
-  async _load(range) {
-    const response = await this._statistics(goSungrowPeriodMove("day", range.start, -1), Math.min(range.end, this._now()), "day", this.constructor.types);
-    const days = new Map();
-    for (const { field, entity } of this._fields()) {
-      const rows = (response?.[entity] || [])
-        .map(({ start, max, state, sum }) => ({ start: new Date(start).getTime(), max: goSungrowFiniteNumber(max), state: goSungrowFiniteNumber(state), sum: goSungrowFiniteNumber(sum) }))
-        .filter(({ start }) => Number.isFinite(start))
-        .sort((left, right) => left.start - right.start);
-      goSungrowDailyTotals(rows).forEach((value, index) => {
-        const day = goSungrowPeriodStart("day", rows[index].start);
-        if (!Number.isFinite(value)) return;
-        if (!days.has(day)) days.set(day, {});
-        days.get(day)[field] = value;
-      });
-    }
-    return days;
-  }
-
-  _live(entity) {
-    const state = this._hass.states?.[entity];
-    const value = goSungrowFiniteNumber(state?.state) * { Wh: 0.001, kWh: 1, MWh: 1000 }[state?.attributes?.unit_of_measurement];
-    return value >= 0 ? value : NaN;
-  }
-
-  _balances() {
-    const { solar, battery, gridImport, gridExport } = goSungrowColors;
-    return [
-      { total: "consumption", name: this._label("consumption", "Consumption"), title: this._label("consumption_sources", "Where did the electricity come from?"), parts: [
-        ["pv_to_home", this._label("solar_to_home", "Direct From Solar"), solar],
-        ["battery_discharge", this._label("battery_discharge", "Out Of Battery"), battery],
-        ["grid_import", this._label("grid_import", "Grid Import"), gridImport],
-      ] },
-      { total: "production", name: this._label("production", "PV Yield"), title: this._label("solar_use", "Where did the solar power go?"), parts: [
-        ["pv_to_home", this._label("pv_to_home", "Direct To Home"), solar],
-        ["pv_to_battery", this._label("pv_to_battery", "Into Battery"), battery],
-        ["feed_in", this._label("feed_in", "Feed-in"), gridExport],
-      ] },
-    ];
-  }
-
-  // Every day of the period up to today with its values and remainders.
-  _days(range, data) {
-    const today = goSungrowPeriodStart("day", this._now());
-    const fields = this._fields();
-    const days = [];
-    for (let at = range.start; at < range.end && at <= today; at = goSungrowPeriodMove("day", at, 1)) {
-      const values = Object.fromEntries(fields.map(({ field, entity }) => [field, at === today ? this._live(entity) : data.get(at)?.[field] ?? NaN]));
-      for (const { total, parts } of this._balances()) {
-        const rest = values[total] - parts.reduce((sum, [field]) => sum + values[field], 0);
-        values[`${total}_rest`] = rest >= 0.05 ? rest : NaN;
-      }
-      days.push({ at, completed: at < today, values });
-    }
-    return days;
-  }
+  _load(range) { return this._daily(range); }
 
   _buckets(range, days) {
     const unit = { year: "month", total: "year" }[range.period] || "day";
@@ -2197,48 +2329,36 @@ class GoSungrowEnergyBalanceCard extends GoSungrowPeriodCard {
     return buckets;
   }
 
-  _sum(days, field) {
-    const values = days.map((day) => day.values[field]).filter(Number.isFinite);
-    return values.length ? values.reduce((sum, value) => sum + value, 0) : NaN;
-  }
-
   _pick(ratio) { return Math.min(this._count - 1, Math.floor(ratio * this._count)); }
 
-  _content(range, data) {
-    const days = data ? this._days(range, data) : [];
+  _content(range, daily) {
+    const days = this._days(range, daily);
     const buckets = this._buckets(range, days);
     this._count = buckets.length;
     const bucket = buckets[this._cursor];
     const shown = bucket ? bucket.days : days;
-    const format = (value) => Number.isFinite(value) ? this._energy(value) : "–";
-    const name = bucket && (bucket.unit === "day" ? this._dayName(bucket.at) : this._date(bucket.at, bucket.unit === "month" ? { month: "long" } : { year: "numeric" }));
+    const when = bucket && (bucket.unit === "day" ? this._dayName(bucket.at) : this._date(bucket.at, bucket.unit === "month" ? { month: "long", ...this._year(bucket.at) } : { year: "numeric" }));
     const per = { year: ["per_month", "kWh per month"], total: ["per_year", "kWh per year"] }[range.period] || ["per_day", "kWh per day"];
-    const balances = this._balances().map((balance) => ({
-      ...balance,
-      parts: balance.parts.map(([field, label, color]) => ({ field, label, color, entity: this._config.entities[field] })).filter(({ entity }) => entity)
-        .concat({ field: `${balance.total}_rest`, label: this._label("not_assigned", "Not assigned"), color: "var(--secondary-text-color)" })
-        .map((part) => ({ ...part, text: format(this._sum(shown, part.field)) }))
-        .filter(({ entity, field }) => entity || Number.isFinite(this._sum(days, field))),
-    })).filter(({ parts, total }) => parts.length || this._config.entities[total]);
-    const tiles = balances.filter(({ total }) => this._config.entities[total]).map(({ total, name: label }) => {
-      const completed = days.filter((day) => day.completed && Number.isFinite(day.values[total]));
-      const average = completed.length ? this._label("average", "Ø {value} per day").replace("{value}", this._energy(this._sum(completed, total) / completed.length)) : "–";
-      return `<button type="button" class="tile" data-entity="${this._escape(this._config.entities[total])}"><span>${this._escape(label)}</span><span class="value">${this._escape(format(this._sum(days, total)))}</span><span>${this._escape(average)}</span></button>`;
+    const balances = this._balances().map((balance) => {
+      const parts = this._parts(balance, days, shown);
+      return { ...balance, parts, stacks: buckets.map(({ days: own }) => parts.map(({ field, color }) => ({ color, value: this._sum(own, field) })).filter(({ value }) => value > 0)) };
     });
+    // Equal heights stand for equal amounts in both charts.
+    const highest = Math.max(0, ...balances.flatMap(({ stacks }) => stacks.map((stack) => stack.reduce((sum, { value }) => sum + value, 0))));
     return {
-      incomplete: days.some((day) => Object.values(day.values).some(Number.isFinite)) && days.some((day) => day.completed && this._fields().some(({ field }) => !Number.isFinite(day.values[field]))),
-      body: `<div class="tiles">${tiles.join("")}</div><div class="charts">${balances.map((balance) => {
-        const text = `${name ? `${name} · ` : ""}${balance.name} ${format(this._sum(shown, balance.total))}`;
-        return this._section(balance.title, text, this._label(...per), this._bars(buckets, balance.parts, `${balance.title} ${this._periodName(range)}, ${text}`, Boolean(data)), balance.parts);
+      incomplete: this._gaps(days),
+      body: `<div class="charts">${balances.map((balance) => {
+        const title = balance.total === "consumption" ? this._label("consumption_sources", "Where did the electricity come from?") : this._label("solar_use", "Where did the solar power go?");
+        const head = bucket ? { entity: this._config.entities[balance.total], name: `${when} · ${balance.name}`, value: this._amount(this._sum(shown, balance.total)) } : this._total(balance, days);
+        const empty = daily && !days.some(({ values }) => balance.parts.some(({ field }) => Number.isFinite(values[field])));
+        return this._section(title, head, this._label(...per), this._bars(buckets, balance.stacks, highest, `${title} ${this._periodName(range)}, ${head.name} ${head.value}`, empty), balance.parts);
       }).join("")}</div>`,
     };
   }
 
-  _bars(buckets, parts, name, loaded) {
+  _bars(buckets, stacks, highest, name, empty) {
     const width = this._chartWidth();
     const height = this._wide() ? 380 + this._extra : 230;
-    const stacks = buckets.map(({ days }) => parts.map((part) => ({ ...part, value: this._sum(days, part.field) })).filter(({ value }) => value > 0));
-    const highest = Math.max(0, ...stacks.map((stack) => stack.reduce((sum, { value }) => sum + value, 0)));
     const { high, step } = goSungrowAxis(0, highest || 1);
     const space = (width - 50) / buckets.length;
     const label = ({ at, unit }) => {
@@ -2250,7 +2370,7 @@ class GoSungrowEnergyBalanceCard extends GoSungrowPeriodCard {
     };
     const every = buckets.length > 12 ? Math.ceil(24 / space) : 1;
     return this._plot({
-      width, height, high, step, name, empty: loaded && !buckets.some(({ days }) => parts.some(({ field }) => Number.isFinite(this._sum(days, field)))),
+      width, height, high, step, name, empty,
       labels: buckets.map((bucket, index) => ({ ratio: (index + 0.5) / buckets.length, text: label(bucket) })).filter((_, index) => index % every === 0),
       draw: (x, y) => stacks.map((stack, index) => {
         const slot = x(1 / buckets.length) - x(0);
@@ -2929,18 +3049,30 @@ class GoSungrowEnergySummaryCard extends HTMLElement {
   }
 
   _headlineStatValue(period, entityID) {
-    const cache = this._statsCache[this._cacheKey(period)] || {};
-    const entry = cache.headline?.[entityID];
-    if (!entry) {
-      return this._dayValue(entityID);
-    }
-    return entry;
+    const key = this._bucketKey(period, this._now());
+    return { value: this._currentBuckets(period).find((bucket) => bucket.key === key)?.values[entityID] ?? NaN, unit: this._dayValue(entityID).unit };
+  }
+
+  // Completed days with today's live value.
+  _currentBuckets(period) {
+    const { buckets, kept } = this._statsCache[this._cacheKey(period)] || {};
+    if (!buckets) return [];
+    const current = this._bucketKey(period, this._now());
+    return buckets.map((bucket) => {
+      if (bucket.key !== current) return bucket;
+      const values = { ...bucket.values };
+      for (const entityID of Object.keys(kept)) {
+        const { value } = this._dayValue(entityID);
+        if (value < kept[entityID]) kept[entityID] = 0;
+        if (Number.isFinite(value) && !goSungrowKept(value, kept[entityID])) values[entityID] = (values[entityID] ?? 0) + value;
+      }
+      return { ...bucket, values };
+    });
   }
 
   _chartDisplay(period, metrics) {
     metrics = metrics.filter((metric) => this._sourceDecision(metric.key) !== "withheld");
-    const cache = this._statsCache[this._cacheKey(period)];
-    const buckets = this._localizedBuckets(period, this._populatedBuckets(cache?.buckets || []));
+    const buckets = this._localizedBuckets(period, this._populatedBuckets(this._currentBuckets(period)));
     const series = metrics
       .map((metric) => {
         const entityID = this._entity(metric.key);
@@ -2956,7 +3088,7 @@ class GoSungrowEnergySummaryCard extends HTMLElement {
         };
       })
       .filter(Boolean);
-    if (series.length === 0) {
+    if (series.length === 0 && period === "day") {
       return this._liveChartDisplay(period, metrics);
     }
     return { buckets, series };
@@ -3011,6 +3143,9 @@ class GoSungrowEnergySummaryCard extends HTMLElement {
     if (this._pendingKey === key) {
       return "";
     }
+    if (this._statsCache[key]?.failed) {
+      return this._label("statistics_unavailable", "Statistics unavailable");
+    }
     if (this._hasLiveMetricValues()) {
       return "";
     }
@@ -3034,31 +3169,32 @@ class GoSungrowEnergySummaryCard extends HTMLElement {
     const period = this._period;
     const generation = this._sourceGeneration;
     const key = this._cacheKey(period);
-    if (this._statsCache[key] || this._pendingKey === key) {
+    const cache = this._statsCache[key];
+    if (this._pendingKey === key || cache && !(cache.failed && this._now().getTime() - cache.at >= 60000)) {
       return;
     }
 
-    const range = this._statisticsRange(period);
+    const range = this._periodRange(period);
     const entityIDs = [...new Set(this._metricDefinitions().filter((metric) => this._sourceDecision(metric.key) !== "withheld").map((metric) => this._entity(metric.key)).filter(Boolean))];
     if (entityIDs.length === 0) {
       return;
     }
 
     this._pendingKey = key;
-    this._hass
-      .callWS({
-        type: "recorder/statistics_during_period",
-        start_time: range.start.toISOString(),
-        end_time: range.end.toISOString(),
-        statistic_ids: entityIDs,
-        period: "day",
-        types: ["max", "state", "sum"],
-      })
-      .then((response) => {
-        if (generation === this._sourceGeneration) this._statsCache[key] = this._parseStatistics(response, entityIDs, period);
+    const request = (ids, start, end, unit, types) => this._hass.callWS({
+      type: "recorder/statistics_during_period",
+      start_time: new Date(start).toISOString(),
+      end_time: new Date(end).toISOString(),
+      statistic_ids: ids,
+      period: unit,
+      types,
+    });
+    goSungrowDailyEnergy(request, entityIDs, range.start.getTime(), range.end.getTime(), goSungrowPeriodStart("day", range.end))
+      .then((daily) => {
+        if (generation === this._sourceGeneration) this._statsCache[key] = this._parseStatistics(daily, entityIDs, period);
       })
       .catch(() => {
-        if (generation === this._sourceGeneration) this._statsCache[key] = {};
+        if (generation === this._sourceGeneration) this._statsCache[key] = { failed: true, at: this._now().getTime() };
       })
       .finally(() => {
         if (generation === this._sourceGeneration && this._pendingKey === key) {
@@ -3085,13 +3221,6 @@ class GoSungrowEnergySummaryCard extends HTMLElement {
     return { start, end: now };
   }
 
-  _statisticsRange(period) {
-    const range = this._periodRange(period);
-    const start = new Date(range.start);
-    start.setDate(start.getDate() - 1);
-    return { start, end: range.end };
-  }
-
   _cacheKey(period) {
     const range = this._periodRange(period);
     return `${this._sourceGeneration || 0}:${period}:${this._bucketCount(period)}:${range.start.toISOString().slice(0, 10)}`;
@@ -3106,70 +3235,16 @@ class GoSungrowEnergySummaryCard extends HTMLElement {
     return defaults[period] || 12;
   }
 
-  _parseStatistics(response, entityIDs, period) {
+  _parseStatistics({ totals, kept }, entityIDs, period) {
     const buckets = this._emptyBuckets(period);
     const bucketByKey = Object.fromEntries(buckets.map((bucket) => [bucket.key, bucket]));
-    const headline = {};
-    const todayKey = this._bucketKey("day", this._now());
-
-    entityIDs.forEach((entityID) => {
-      const rows = Array.isArray(response?.[entityID]) ? response[entityID] : [];
-      const numericRows = rows
-        .map((row) => ({
-          start: row?.start,
-          max: goSungrowFiniteNumber(row?.max),
-          sum: goSungrowFiniteNumber(row?.sum),
-          state: goSungrowFiniteNumber(row?.state),
-        }))
-        .filter((row) => this._isValidStatisticStart(row.start) && (Number.isFinite(row.max) || Number.isFinite(row.state) || Number.isFinite(row.sum)))
-        .sort((a, b) => this._timeForStatisticStart(a.start) - this._timeForStatisticStart(b.start));
-
-      if (numericRows.length > 0) {
-        const bucketRows = goSungrowDailyTotals(numericRows);
-        numericRows.forEach((row, rowIndex) => {
-          if (this._bucketKeyForStart("day", row.start) === todayKey) {
-            return;
-          }
-          const bucketKey = this._bucketKeyForStart(period, row.start);
-          const bucket = bucketByKey[bucketKey];
-          if (!bucket) {
-            return;
-          }
-          const value = bucketRows[rowIndex];
-          if (!Number.isFinite(value)) {
-            return;
-          }
-          const current = bucket.values[entityID];
-          bucket.values[entityID] = Number.isFinite(current) ? current + value : value;
-        });
+    for (const entityID of entityIDs) {
+      for (const [day, value] of totals[entityID]) {
+        const bucket = bucketByKey[this._bucketKey(period, new Date(day))];
+        if (bucket && Number.isFinite(value)) bucket.values[entityID] = (bucket.values[entityID] ?? 0) + value;
       }
-
-      this._injectLiveValue(period, buckets, entityID);
-      const currentBucket = bucketByKey[this._bucketKey(period, this._now())];
-      const currentValue = currentBucket?.values?.[entityID];
-      if (Number.isFinite(currentValue)) {
-        headline[entityID] = {
-          value: currentValue,
-          unit: this._dayValue(entityID).unit || "kWh",
-        };
-      }
-    });
-
-    return { headline, buckets };
-  }
-
-  _injectLiveValue(period, buckets, entityID) {
-    const source = this._dayValue(entityID);
-    if (!Number.isFinite(source.value)) {
-      return;
     }
-    const bucketKey = this._bucketKey(period, this._now());
-    const bucket = buckets.find((candidate) => candidate.key === bucketKey);
-    if (!bucket) {
-      return;
-    }
-    const current = bucket.values[entityID];
-    bucket.values[entityID] = Number.isFinite(current) ? current + source.value : source.value;
+    return { buckets, kept };
   }
 
   _emptyBuckets(period) {
@@ -3195,25 +3270,6 @@ class GoSungrowEnergySummaryCard extends HTMLElement {
       });
     }
     return buckets;
-  }
-
-  _bucketKeyForStart(period, value) {
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) {
-      return "";
-    }
-    return this._bucketKey(period, date);
-  }
-
-  _isValidStatisticStart(value) {
-    return Number.isFinite(this._timeForStatisticStart(value));
-  }
-
-  _timeForStatisticStart(value) {
-    if (typeof value !== "string" && typeof value !== "number") {
-      return NaN;
-    }
-    return new Date(value).getTime();
   }
 
   _bucketKey(period, date) {

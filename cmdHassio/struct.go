@@ -46,6 +46,9 @@ type Mqtt struct {
 	MqttDevices    map[string]Device
 	Prefix         string
 	UserOptions    Options
+	// ReadingExpiry limits how long Home Assistant keeps an instant reading
+	// without an update. Zero keeps it until the next one.
+	ReadingExpiry time.Duration `json:"-"`
 
 	token    mqtt.Token
 	firstRun bool

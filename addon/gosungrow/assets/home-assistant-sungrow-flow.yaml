@@ -108,7 +108,7 @@ views:
             refresh_interval: 120
             entities:
               - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13141
-                name: Battery SOC
+                name: Battery Level
                 color: "#16a765"
                 fill: true
 
@@ -134,11 +134,11 @@ views:
                 color: "#e8a200"
                 fill: true
               - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13116
-                name: PV To Home
+                name: Direct To Home
                 color: "#b86e00"
                 dotted: true
               - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13174
-                name: PV To Battery
+                name: Into Battery
                 color: "#16a765"
               - entity: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13173
                 name: Feed-in
@@ -158,8 +158,10 @@ views:
           period_month: Month
           period_year: Year
           period_total: Total
+          last_months: Last 12 months
           previous: Previous period
           next: Next period
+          last_days: Last {count} days
           today: Today
           sources: Data Sources
           production: PV Yield
@@ -202,6 +204,7 @@ views:
           period_month: Month
           previous: Previous period
           next: Next period
+          last_days: Last {count} days
           today: Today
           sources: Data Sources
           home_supply: Home Supply
@@ -211,8 +214,10 @@ views:
           production: PV Yield
           between: Between {low} and {high} %
           solar_to_home: Direct From Solar
-          battery_to_home: Out Of Battery
-          grid_to_home: Grid Import
+          battery_discharge: Out Of Battery
+          grid_import: Grid Import
+          not_assigned: Not assigned
+          average: Ø {value} per day
           pv_to_home: Direct To Home
           pv_to_battery: Into Battery
           feed_in: Feed-in
@@ -226,6 +231,13 @@ views:
           pv_to_battery_power: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_pv_to_battery_power
           pv_to_grid_power: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_pv_to_grid_power
           battery_soc: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13141
+          production: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13112
+          pv_to_home: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13116
+          pv_to_battery: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13174
+          feed_in: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13173
+          consumption: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13199
+          battery_discharge: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13029
+          grid_import: sensor.gosungrow_virtual_YOUR_ESS_PS_KEY_p13147
 
   - title: Data Sources
     path: data-sources

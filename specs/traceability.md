@@ -280,3 +280,7 @@ REQ-CARD-035 to REQ-CARD-037 and REQ-ACC-291 to REQ-ACC-293: `addon/gosungrow/as
 REQ-CARD-038 to REQ-CARD-041, REQ-SRC-035, REQ-ACC-294 to REQ-ACC-298 and REQ-ACC-300: `addon/gosungrow/assets/gosungrow-energy-flow-card-v2.js`, covered by `tools/test_energy_summary_card.mjs`, `tools/preview/gosungrow-source-mapping-card.test.cjs` and responsive review.
 
 REQ-DASH-008, REQ-DASH-010, REQ-DASH-016, REQ-DASH-032 and REQ-ACC-299: `addon/gosungrow/assets/home-assistant-sungrow-flow.yaml`, `cmd/dashboard_i18n.go`, `cmd/dashboard_pages.go` and `cmd/dashboard_asset_lifecycle.go`, covered by `cmd/dashboard_pages_test.go` and `cmd/dashboard_i18n_test.go`.
+
+REQ-CARD-009, REQ-CARD-010, REQ-CARD-012, REQ-ACC-284 and REQ-ACC-301 to REQ-ACC-303: `addon/gosungrow/assets/gosungrow-energy-flow-card-v2.js` and `addon/gosungrow/assets/home-assistant-sungrow-flow.yaml`, covered by `tools/test_energy_summary_card.mjs` and responsive review.
+
+REQ-MQTT-031, REQ-HA-004 and REQ-ACC-304: `cmd/cmd_mqtt.go` and `cmdHassio/sensors.go`, covered by `cmdHassio/sensors_expiry_test.go` and `cmd/mqtt_expiry_test.go`.

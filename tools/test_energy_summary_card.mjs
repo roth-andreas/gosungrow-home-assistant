@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const assetPath = path.join(repoRoot, "addon", "gosungrow", "assets", "gosungrow-energy-flow-card-v2.js");
 const registry = new Map();
+const flush = () => new Promise((resolve) => setImmediate(resolve));
 const sandbox = {
   console,
   CustomEvent: class CustomEvent { constructor(type, options = {}) { this.type = type; this.detail = options.detail; this.bubbles = Boolean(options.bubbles); this.composed = Boolean(options.composed); } },
@@ -138,7 +139,7 @@ test("automatic unverified daily values are withheld from totals, history and to
   Object.assign(policy, { verification: "unverified", display_decision: "withheld", reason: "Daily meaning not verified" });
   card._hass.states[metricEntities.consumption].attributes.unit_of_measurement = "MWh";
   for (const period of ["day", "month", "year"]) {
-    card._statsCache[card._cacheKey(period)] = card._parseStatistics({ [metricEntities.production]: [stateRow("2026-05-16", 3)], [metricEntities.consumption]: [stateRow("2026-05-16", 1234)] }, Object.values(metricEntities), period);
+    card._statsCache[card._cacheKey(period)] = card._parseStatistics(dailyTotals(card, { [metricEntities.production]: [stateRow("2026-05-16", 3)], [metricEntities.consumption]: [stateRow("2026-05-16", 1234)] }), [metricEntities.production, metricEntities.consumption], period);
     const metrics = card._metricDefinitions();
     const consumption = card._metricDisplay(metrics.find((metric) => metric.key === "consumption"), period);
     assert.equal(consumption.available, false);
@@ -817,8 +818,13 @@ function timestampRow(date, sum) {
   return { start: new Date(`${date}T00:00:00.000Z`).getTime(), sum };
 }
 
+function dailyTotals(card, daily, hourly = {}) {
+  const clean = (rows) => Object.fromEntries(Object.entries(rows).map(([id, list]) => [id, sandbox.goSungrowStatisticRows(list)]));
+  return sandbox.goSungrowDailyTotals(clean(daily), clean(hourly), sandbox.goSungrowPeriodStart("day", card._now()));
+}
+
 function chartFor(card, period, rows = []) {
-  const cache = card._parseStatistics({ [entityID]: rows }, [entityID], period);
+  const cache = card._parseStatistics(dailyTotals(card, { [entityID]: rows }), [entityID], period);
   card._statsCache[card._cacheKey(period)] = cache;
   return card._chartDisplay(period, card._metricDefinitions());
 }
@@ -834,12 +840,38 @@ function bucketKeys(chart) {
 test("fresh install shows one live bucket for day, month, and year", () => {
   const card = createCard("2026-05-16T12:00:00.000Z", 7);
 
+  assert.deepEqual(values(card._chartDisplay("day", card._metricDefinitions())), [7]);
   for (const period of ["day", "month", "year"]) {
-    const chart = card._chartDisplay(period, card._metricDefinitions());
+    const chart = chartFor(card, period);
     assert.equal(chart.buckets.length, 1);
     assert.deepEqual(values(chart), [7]);
     assert.equal(card._headlineStatValue(period, entityID).value, 7);
   }
+});
+
+test("a failed request never shows today's value as a month or year", async () => {
+  const card = createCard("2026-05-16T12:00:00.000Z", 7);
+  let fail = true, requests = 0;
+  card._render = () => {};
+  card._hass.callWS = async () => { requests += 1; if (fail) throw new Error("offline"); return { [entityID]: [stateRow("2026-05-15", 5)] }; };
+  card._period = "month";
+  card._ensureStatistics();
+  await flush();
+  const metric = card._metricDefinitions()[0];
+  assert.equal(card._metricDisplay(metric, "month").available, false);
+  assert.equal(card._chartDisplay("month", [metric]).series.length, 0);
+  assert.equal(card._statisticsStatus("month"), "Statistics unavailable");
+  card._ensureStatistics();
+  await flush();
+  assert.equal(requests, 1);
+  fail = false;
+  card._now = () => new Date("2026-05-16T12:01:00.000Z");
+  card._ensureStatistics();
+  await flush();
+  assert.equal(card._headlineStatValue("month", entityID).value, 12);
+  card._hass.states[entityID].state = "9";
+  assert.equal(card._headlineStatValue("month", entityID).value, 14);
+  assert.deepEqual(values(card._chartDisplay("month", [metric])), [14]);
 });
 
 test("daily bucket labels follow Home Assistant language date ordering", () => {
@@ -993,18 +1025,55 @@ test("daily recorder max is preferred for accumulating daily sensors", () => {
   assert.equal(card._headlineStatValue("month", entityID).value, 27);
 });
 
+// Rows in the form that Home Assistant returns for daily counters. A counter of
+// the class `measurement` has no state, one of the class `total` no max.
+const counterDay = (date, min, max) => ({ start: Date.parse(`${date}T00:00:00Z`), min, max });
+const counterHours = (date, ...hours) => hours.map(([min, max], index) => ({ start: Date.parse(`${date}T00:00:00Z`) + index * 3600000, min, max }));
+const totalDay = (date, state, change) => ({ start: Date.parse(`${date}T00:00:00Z`), state, change, sum: 100 });
+
 test("a value carried over midnight does not replace the day's own total", () => {
-  const day = (date, max, state) => ({ ...maxRow(date, max), state });
-  const total = (...rows) => values(chartFor(createCard("2026-05-18T12:00:00.000Z", 3), "day", rows));
-  assert.deepEqual(total(day("2026-05-16", 1.9, 1.9), day("2026-05-17", 1.9, 1.2)), [1.9, 1.2, 3]);
-  assert.deepEqual(total(day("2026-05-16", 1.9, 1.9), day("2026-05-17", 2, 0)), [1.9, 0, 3], "late increment and an empty day");
-  assert.deepEqual(total(day("2026-05-16", 1.9, 1.9), day("2026-05-17", 5, 5)), [1.9, 5, 3]);
-  assert.deepEqual(total(day("2026-05-15", 1.9, 1.9), day("2026-05-17", 1.9, 1.2)), [1.9, 1.9, 3], "no preceding day");
-  assert.deepEqual(total(day("2026-05-16", 8, 0.1), day("2026-05-17", 6, 0.1)), [8, 6, 3], "reset before midnight");
-  assert.deepEqual(total(maxRow("2026-05-16", 1.9), maxRow("2026-05-17", 1.9)), [1.9, 1.9, 3], "no closing state");
-  const card = createCard("2026-05-18T12:00:00.000Z", 3);
-  const rows = [day("2026-05-16", 1.9, 1.9), day("2026-05-17", 1.9, 1.2)];
-  for (const period of ["month", "year"]) assert.equal(values(chartFor(card, period, rows))[0].toFixed(1), "6.1");
+  const card = createCard("2026-12-24T12:00:00.000Z", 3);
+  const totals = (daily, hourly = []) => Array.from(dailyTotals(card, { a: daily }, { a: hourly }).totals.a.values());
+  // Each day starts with the closing value of the day before.
+  const daily = [counterDay("2026-12-20", 0, 3), counterDay("2026-12-21", 0, 3), counterDay("2026-12-22", 0, 0.7), counterDay("2026-12-23", 0, 0.9)];
+  const hourly = [...counterHours("2026-12-20", [0, 0.7], [0, 0], [0, 3]), ...counterHours("2026-12-21", [0, 3], [0, 0], [0, 0.7]), ...counterHours("2026-12-22", [0, 0.7], [0, 0], [0, 0.3])];
+  assert.deepEqual(totals(daily, hourly), [3, 0.7, 0.3, 0.9]);
+  assert.deepEqual(Array.from(sandbox.goSungrowUncertainDays(sandbox.goSungrowStatisticRows(daily), Date.parse("2026-12-24T00:00:00Z")), ({ start }) => new Date(start).getUTCDate()), [20, 21, 22]);
+  assert.deepEqual(totals([counterDay("2026-12-20", 0, 1.9), counterDay("2026-12-21", 0, 2)], counterHours("2026-12-21", [0, 2], [0, 0])), [1.9, 0], "late correction and an empty day");
+  assert.deepEqual(totals([counterDay("2026-12-20", 0, 1.9), counterDay("2026-12-21", 0, 1.9)], counterHours("2026-12-21", [0, 0.1], [0.1, 1.9])), [1.9, 1.9], "the same total on two days");
+  assert.deepEqual(totals([counterDay("2026-12-20", 0, 1.9), counterDay("2026-12-21", 0, 5)]), [1.9, 5]);
+  assert.deepEqual(totals([counterDay("2026-12-20", 0, 1.9), counterDay("2026-12-22", 0, 1.9)], counterHours("2026-12-22", [0, 0.1], [0.1, 1.9])), [1.9, 1.9], "a missing day before");
+  assert.deepEqual(totals([counterDay("2026-12-20", 0, 1.9), counterDay("2026-12-21", 0, 1.9)]), [1.9, 1.9], "no hourly rows");
+  assert.deepEqual(totals([totalDay("2026-12-20", 1.9, 1.9), totalDay("2026-12-21", 1.2, 1.2)]), [1.9, 1.2]);
+});
+
+test("counters that stood still during an interruption have no value", () => {
+  const card = createCard("2026-11-19T12:00:00.000Z", 3);
+  const still = (...dates) => dates.map((date) => counterDay(date, 5.7, 5.7));
+  const { totals } = dailyTotals(card, {
+    consumption: [counterDay("2026-11-02", 0, 9), counterDay("2026-11-03", 0, 9), ...still("2026-11-04", "2026-11-16"), counterDay("2026-11-17", 3.2, 5.7), counterDay("2026-11-18", 0, 8)],
+    feed_in: [counterDay("2026-11-02", 0, 0), counterDay("2026-11-03", 0, 0), counterDay("2026-11-04", 0, 0), counterDay("2026-11-16", 0, 0), counterDay("2026-11-17", 0, 0), counterDay("2026-11-18", 0, 0)],
+    discharge: [totalDay("2026-11-03", 0.6, 0.6), totalDay("2026-11-04", 0.6, 0), totalDay("2026-11-16", 0.6, 0), totalDay("2026-11-17", 1, 1), totalDay("2026-11-18", 1, 1)],
+  }, {
+    consumption: [...counterHours("2026-11-03", [0, 9], [0, 2], [2, 5.7]), ...counterHours("2026-11-17", [5.7, 5.7], [5.7, 5.7], [3.2, 5.7], [3.2, 4.1], [4.1, 4.8])],
+  });
+  const read = (id) => Object.fromEntries(Array.from(totals[id], ([day, value]) => [new Date(day).getUTCDate(), value]));
+  assert.deepEqual(read("consumption"), { 2: 9, 3: 5.7, 17: 4.8, 18: 8 });
+  assert.deepEqual(read("feed_in"), { 2: 0, 3: 0, 17: 0, 18: 0 });
+  assert.deepEqual(read("discharge"), { 3: 0.6, 17: 1, 18: 1 });
+});
+
+test("today counts only after its counter started anew", () => {
+  const card = createCard("2026-12-24T00:20:00.000Z", 3);
+  const show = (today = []) => { card._statsCache = {}; return chartFor(card, "day", [counterDay("2026-12-23", 0, 3), ...today]); };
+  assert.deepEqual(values(show()), [3], "still the value of yesterday");
+  assert.deepEqual(values(show([counterDay("2026-12-24", 3, 3)])), [3], "interrupted since yesterday");
+  assert.deepEqual(values(show([counterDay("2026-12-24", 0, 3)])), [3, 3]);
+  show();
+  card._hass.states[entityID].state = "0.1";
+  assert.deepEqual(values(card._chartDisplay("day", card._metricDefinitions())), [3, 0.1]);
+  card._hass.states[entityID].state = "3";
+  assert.deepEqual(values(card._chartDisplay("day", card._metricDefinitions())), [3, 3]);
 });
 
 test("aggregate bars stay readable and axis values are localized", () => {
@@ -1073,7 +1142,7 @@ test("recorder requests use daily statistics for every view", () => {
   card._ensureStatistics();
 
   assert.equal(request.period, "day");
-  assert.deepEqual(Array.from(request.types), ["max", "state", "sum"]);
+  assert.deepEqual(Array.from(request.types), ["min", "max", "state", "change", "sum"]);
 });
 
 test("rendered bars expose bucket metadata and keyboard focus", () => {
@@ -1846,7 +1915,6 @@ test("drawings lose height without touching their text", () => {
 
 const HistoryPage = registry.get("gosungrow-energy-history-card-v1");
 const EnergyPage = registry.get("gosungrow-energy-balance-card-v1");
-const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 function inTimeZone(zone, run) {
   const before = process.env.TZ;
@@ -1870,23 +1938,48 @@ const legend = (body, label) => body.match(new RegExp(`<span>${label}</span><spa
 test("pages move through local periods and stop at both ends", () => {
   inTimeZone("Europe/Berlin", () => {
     const card = pageCard(HistoryPage, "2027-01-01T12:00:00+01:00");
-    const shown = () => { const { start, end, current } = card._range(); return [new Date(start).toDateString(), (end - start) / 3600000, current]; };
+    const name = () => card._periodName(card._range());
+    const shown = () => { const { start, end, latest } = card._range(); return [new Date(start).toDateString(), (end - start) / 3600000, latest]; };
     assert.deepEqual(shown(), ["Fri Jan 01 2027", 24, true]);
-    assert.equal(card._periodName(card._range()), "Today, January 1");
+    assert.equal(name(), "Today, January 1");
     press(card, { step: "-1" });
-    assert.equal(card._periodName(card._range()), "Yesterday, December 31");
+    assert.equal(name(), "Yesterday, December 31");
     press(card, { step: "-1" });
-    assert.match(card._periodName(card._range()), /Wed.*December 30.*2026/);
+    assert.match(name(), /Wed.*December 30.*2026/);
     press(card, { period: "week" });
-    assert.deepEqual(shown(), ["Mon Dec 28 2026", 168, true]);
+    assert.deepEqual(shown(), ["Mon Dec 28 2026", 168, false]);
     press(card, { step: "-1" });
     press(card, { period: "month" });
     assert.deepEqual(shown(), ["Tue Dec 01 2026", 744, false]);
+
+    // The days up to today come after the current calendar period.
     press(card, { now: "" });
-    assert.deepEqual(shown(), ["Fri Jan 01 2027", 744, true]);
-    card._hass.locale = { language: "en-US", first_weekday: "sunday" };
+    assert.deepEqual(shown(), ["Thu Dec 03 2026", 720, true]);
+    assert.equal(name(), "Last 30 days");
+    press(card, { step: "-1" });
+    assert.equal(name(), "January 2027");
+    press(card, { step: "-1" });
+    assert.equal(name(), "December 2026");
+    press(card, { step: "1" });
+    assert.equal(name(), "January 2027");
+    press(card, { step: "1" });
+    assert.deepEqual(shown(), ["Thu Dec 03 2026", 720, true]);
     press(card, { period: "week" });
+    assert.deepEqual(shown(), ["Sat Dec 26 2026", 168, true]);
+    assert.equal(name(), "Last 7 days");
+    card._hass.locale = { language: "en-US", first_weekday: "sunday" };
+    press(card, { step: "-1" });
     assert.equal(shown()[0], "Sun Dec 27 2026");
+    press(card, { now: "" });
+    press(card, { period: "day" });
+    assert.equal(name(), "Today, January 1");
+
+    const energy = pageCard(EnergyPage, "2027-01-01T12:00:00+01:00");
+    press(energy, { period: "year" });
+    assert.equal(new Date(energy._range().start).toDateString(), "Sun Feb 01 2026");
+    assert.equal(energy._buckets(energy._range(), []).length, 12);
+    press(energy, { step: "-1" });
+    assert.equal(energy._periodName(energy._range()), "2027");
 
     for (const [day, hours] of [["2026-03-29T12:00:00+02:00", 23], ["2026-10-25T12:00:00+01:00", 25]]) assert.equal((({ start, end }) => (end - start) / 3600000)(pageCard(HistoryPage, day)._range()), hours);
 
@@ -1902,24 +1995,28 @@ test("pages move through local periods and stop at both ends", () => {
   });
 });
 
-test("history page sums averages by duration, falls back to hours and keeps gaps", () => {
+test("history page draws hours without detail, keeps gaps and takes amounts from the counters", () => {
   const start = Date.parse("2026-07-20T00:00:00Z"), hour = 3600000;
-  const card = pageCard(HistoryPage, start + 6 * hour);
-  const hourly = (values) => values.flatMap((mean, index) => mean === null ? [] : [{ start: start + index * hour, mean }]);
+  const states = Object.fromEntries(Object.entries({ consumption: 9.7, pv_to_home: 1, battery_discharge: 0.5, grid_import: 8.1 }).map(([field, value]) => [`sensor.${field}`, { state: String(value), attributes: { unit_of_measurement: "kWh" } }]));
+  const card = pageCard(HistoryPage, start + 6 * hour, { states });
+  const hourly = (values) => values.flatMap((mean, index) => mean === null ? [] : [{ start: start + index * hour, mean, min: mean - 1, max: mean + 1 }]);
   const hours = { "sensor.pv_to_load_power": hourly([1, 1, null, 0, 1, 1]), "sensor.battery_to_load_power": hourly([-0.5, 0, null, 0, 0, 0]), "sensor.battery_soc": hourly([50, 40, null, 30, 20, 10]) };
   const steps = { "sensor.pv_to_load_power": Array.from({ length: 6 }, (_, index) => ({ start: start + hour + index * 300000, mean: 2 })) };
   const slots = card._slots(start, start + 6 * hour, hours, steps);
   assert.equal(slots.length, 5 + 12);
   assert.ok(Number.isNaN(slots[8].values.pv_to_load_power) && slots[8].values.battery_soc === 40);
   const range = card._range();
-  card._store.periods.set(range.key, { data: slots, at: 0 });
+  card._store.periods.set(range.key, { data: { slots, daily: { totals: {}, kept: {} } }, at: 0 });
   let body = render(card);
-  assert.equal(legend(body, "Direct From Solar"), "4.00 kWh");
-  assert.equal(legend(body, "Out Of Battery"), "0.00 kWh");
-  assert.equal(legend(body, "Grid Import"), "–");
-  assert.match(body, /Consumption ≈ 4\.00 kWh/);
+  assert.match(body, /Consumption<\/span><span class="value">9\.70 kWh/);
+  assert.equal(legend(body, "Direct From Solar"), "1.00 kWh");
+  assert.equal(legend(body, "Out Of Battery"), "0.50 kWh");
+  assert.equal(legend(body, "Grid Import"), "8.10 kWh");
+  assert.equal(legend(body, "Not assigned"), "0.10 kWh");
+  assert.equal(legend(body, "Feed-in"), "–");
+  assert.doesNotMatch(body, /≈/);
   assert.match(body, /Between 10 and 50 %/);
-  assert.match(body, /Some values are missing/);
+  assert.ok(body.indexOf("Some values are missing") < body.indexOf("Home Supply"));
   assert.equal(body.match(/class="level"/g).length, 2);
 
   card._key({ key: "End", preventDefault() {}, target: { closest: () => true } });
@@ -1930,8 +2027,40 @@ test("history page sums averages by duration, falls back to hours and keeps gaps
 
   const plain = pageCard(HistoryPage, start, { fields: ["pv_to_load_power", "grid_to_load_power", "pv_to_grid_power"] });
   assert.doesNotMatch(render(plain), /Battery/);
-  plain._store.periods.set(plain._range().key, { data: [], at: 0 });
+  plain._store.periods.set(plain._range().key, { data: { slots: [], daily: { totals: {}, kept: {} } }, at: 0 });
   assert.match(render(plain), /No values in this period/);
+});
+
+test("history page leaves out the constant values of an interruption", async () => {
+  const hour = 3600000, from = Date.parse("2026-11-03T16:00:00Z"), until = Date.parse("2026-11-17T12:00:00Z");
+  const frozen = { pv_to_load_power: 2.259, battery_to_load_power: 0, grid_to_load_power: 0.137, pv_to_battery_power: 0.141, pv_to_grid_power: 0, battery_soc: 86 };
+  const answer = (lost) => async ({ start_time, end_time, period, statistic_ids }) => period !== "hour" ? {} : Object.fromEntries(statistic_ids.filter((id) => id !== lost).map((id) => {
+    const rows = [], field = id.slice(7);
+    for (let start = Date.parse(start_time); start < Date.parse(end_time); start += hour) {
+      const value = frozen[field], still = start >= from && start < until;
+      rows.push(still ? { start, mean: value + 1e-9, min: value, max: value } : { start, mean: 0.5, min: 0.4, max: 0.6 });
+    }
+    return [id, rows];
+  }));
+  const show = async (at, options) => {
+    const card = pageCard(HistoryPage, "2026-12-01T12:00:00Z", options);
+    card._at = Date.parse(at);
+    const { slots } = await card._load(card._range());
+    return slots.filter(({ values }) => Number.isFinite(values.pv_to_load_power) || Number.isFinite(values.battery_soc)).length;
+  };
+  for (const lost of [undefined, "sensor.battery_to_load_power"]) {
+    assert.equal(await show("2026-11-10T00:00:00Z", { answer: answer(lost) }), 0);
+    assert.equal(await show("2026-11-03T00:00:00Z", { answer: answer(lost) }), 16);
+    assert.equal(await show("2026-11-17T00:00:00Z", { answer: answer(lost) }), 12);
+  }
+
+  const card = pageCard(HistoryPage, "2026-12-01T12:00:00Z");
+  const routes = (count, values) => Object.fromEntries(Object.entries(values).map(([field, value]) => [`sensor.${field}`, Array.from({ length: count }, (_, index) => ({ start: from + index * hour, min: value, max: value + (field === "moving" ? index : 0) }))]));
+  assert.equal(card._interrupted(routes(5, frozen)).size, 0);
+  assert.equal(card._interrupted(routes(6, frozen)).size, 6);
+  assert.equal(card._interrupted(routes(30, { pv_to_load_power: 0, battery_to_load_power: 0, grid_to_load_power: 0 })).size, 0);
+  const moving = { ...routes(30, { pv_to_load_power: 0, battery_to_load_power: 0 }), "sensor.grid_to_load_power": Array.from({ length: 30 }, (_, index) => ({ start: from + index * hour, min: 0.2, max: 0.3 })) };
+  assert.equal(card._interrupted(moving).size, 0);
 });
 
 test("energy page keeps the daily totals, follows today and explains the rest", async () => {
@@ -1939,21 +2068,22 @@ test("energy page keeps the daily totals, follows today and explains the rest", 
   const states = {};
   const live = (values) => Object.entries(values).forEach(([field, value]) => { states[`sensor.${field}`] = { state: String(value), attributes: { unit_of_measurement: field === "grid_import" ? "Wh" : "kWh" } }; });
   live({ consumption: 4, pv_to_home: 1, battery_discharge: 1, grid_import: 2000, production: 5, pv_to_battery: 3, feed_in: 1 });
-  const totals = { consumption: [9, 10, 10, 8], pv_to_home: [1, 4, 4, 3], battery_discharge: [1, 3, 3, 3], grid_import: [1, 2, 3, 2], production: [5, 9, 9, 9], pv_to_battery: [1, 5, 5, 5], feed_in: [1, 0, 0, 0] };
-  const answer = async ({ statistic_ids, period }) => period === "day" ? Object.fromEntries(statistic_ids.map((id) => [id, totals[id.slice(7)].map((max, index) => ({ start: day(19 + index), max }))])) : {};
+  const totals = { consumption: [9, 10, 11, 8], pv_to_home: [1, 4, 4, 3], battery_discharge: [1, 3, 3, 3], grid_import: [1, 2, 3, 1], production: [5, 9, 9, 9], pv_to_battery: [1, 5, 5, 5], feed_in: [1, 0, 0, 0] };
+  const answer = async ({ statistic_ids, period }) => period === "day" ? Object.fromEntries(statistic_ids.map((id) => [id, totals[id.slice(7)].map((max, index) => ({ start: day(19 + index), min: 0, max }))])) : {};
   const card = pageCard(EnergyPage, now, { states, answer });
+  card._at = card._now();
   await card._fetch(card._range());
   const request = card.requests.find(({ period }) => period === "day");
   assert.equal(request.start_time, "2026-07-19T00:00:00.000Z");
-  assert.deepEqual([...request.types], ["max", "state", "sum"]);
+  assert.deepEqual([...request.types], ["min", "max", "state", "change", "sum"]);
   assert.equal(request.units.energy, "kWh");
   let body = render(card);
-  assert.match(body, /Consumption<\/span><span class="value">32\.0 kWh<\/span><span>Ø 9\.33 kWh per day/);
+  assert.match(body, /Consumption<\/span><span class="value">33\.0 kWh<\/span><\/button><span>Ø 9\.67 kWh per day/);
   assert.equal(legend(body, "Direct From Solar"), "12.0 kWh");
-  assert.equal(legend(body, "Grid Import"), "9.00 kWh");
-  assert.equal(legend(body, "Not assigned"), "1.00 kWh");
+  assert.equal(legend(body, "Grid Import"), "8.00 kWh");
+  assert.equal(legend(body, "Not assigned"), "3.00 kWh");
   live({ consumption: 6 });
-  assert.match(render(card), /class="value">34\.0 kWh/);
+  assert.match(render(card), /class="value">35\.0 kWh/);
   card._point(0);
   body = render(card);
   assert.match(body, /July 20 · Consumption 10\.0 kWh/);
@@ -1964,7 +2094,7 @@ test("energy page keeps the daily totals, follows today and explains the rest", 
   await card._fetch(card._range());
   body = render(card);
   assert.match(body, /Statistics unavailable/);
-  assert.match(body, /class="value">34\.0 kWh/);
+  assert.match(body, /class="value">35\.0 kWh/);
   press(card, { period: "month" });
   await card._fetch(card._range());
   body = render(card);
@@ -1973,10 +2103,10 @@ test("energy page keeps the daily totals, follows today and explains the rest", 
 });
 
 test("energy page applies the shared rule for values carried over midnight", async () => {
-  const rows = [{ start: Date.parse("2026-07-20T00:00:00Z"), max: 1.9, state: 1.9 }, { start: Date.parse("2026-07-21T00:00:00Z"), max: 1.9, state: 1.2 }];
+  const rows = [totalDay("2026-07-20", 1.9, 1.9), totalDay("2026-07-21", 1.2, 1.2)];
   const card = pageCard(EnergyPage, "2026-07-23T12:00:00Z", { fields: ["production"], answer: async () => ({ "sensor.production": rows }) });
   const data = await card._load(card._range());
-  assert.deepEqual([...data.values()].map(({ production }) => production), [1.9, 1.2]);
+  assert.deepEqual([...data.totals["sensor.production"].values()], [1.9, 1.2]);
 });
 
 test("pages load visible periods once, renew the current one and drop replaced sources", async () => {
@@ -2008,11 +2138,14 @@ test("pages load visible periods once, renew the current one and drop replaced s
   await flush();
   assert.equal(card.requests.length, 4);
   press(card, { step: "-1" });
+  press(card, { step: "-1" });
   await flush();
+  assert.ok(card._range().end <= now);
+  const loaded = card.requests.length;
   now += 3600000;
   card._schedule();
   await flush();
-  assert.equal(card.requests.length, 5);
+  assert.equal(card.requests.length, loaded);
 
   const store = card._store;
   const pending = card._fetch({ ...card._range(), key: "week:old" });

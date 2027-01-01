@@ -72,8 +72,6 @@ dashboard:
   heading_daily_energy: Energía diaria
   heading_solar_allocation: Distribución solar
   name_pv_yield: Rendimiento FV
-  name_pv_to_load: FV a Casa
-  name_pv_to_battery: FV a Batería
   name_feed_in: Inyección a la red
   name_grid_import: Importación de red
   name_consumption: Consumo
@@ -86,7 +84,6 @@ dashboard:
   chart_period: Últimas 24 horas
   chart_last_change: Último cambio
   chart_unavailable: Historial no disponible
-  name_battery_soc: Carga de batería (SOC)
   period_day: Día
   period_month: Mes
   period_year: Año
@@ -98,6 +95,8 @@ dashboard:
   heading_home_supply: Suministro de la casa
   period_week: Semana
   period_total: Total
+  period_last_days: Últimos {count} días
+  period_last_months: Últimos 12 meses
   period_previous: Período anterior
   period_next: Período siguiente
   period_since: "Desde el {date}"

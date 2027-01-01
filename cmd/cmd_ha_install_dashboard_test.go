@@ -1234,7 +1234,7 @@ func TestBundledDashboardTemplateRendersSwedishAndInjectsCardLabels(t *testing.T
 	if !strings.Contains(text, "\"heading\":\"Liveflöde\"") {
 		t.Fatal("expected swedish localized heading")
 	}
-	if !strings.Contains(text, "\"name\":\"PV till hem\"") {
+	if !strings.Contains(text, "\"name\":\"Direkt till hemmet\"") {
 		t.Fatal("expected swedish localized tile label")
 	}
 	if !strings.Contains(text, "\"labels\":{\"node_battery\":\"Batteri\"") && !strings.Contains(text, "\"node_battery\":\"Batteri\"") {

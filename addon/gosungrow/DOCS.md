@@ -159,7 +159,7 @@ When GoSungrow classifies the startup failure as Docker DNS, Docker's internal r
 
 A failed regional-gateway search may also contain a later `127.0.0.11:53` message. In that case, GoSungrow keeps the earlier login or gateway failure, reports the first failure and terminal stop reason, and uses normal remote recovery instead of claiming a general Docker-DNS outage. Check the complete ordered summary to distinguish credentials or regional-server selection from a direct DNS failure.
 
-After MQTT has initialized, GoSungrow keeps MQTT connected and retries iSolarCloud after 15, 30, 60, 120, and then every 300 seconds. Existing Home Assistant entities retain their last published values. Normal syncing resumes automatically when DNS recovers. If DNS is already unavailable during startup, the app wrapper keeps retrying initialization with a capped delay.
+After MQTT has initialized, GoSungrow keeps MQTT connected and retries iSolarCloud after 15, 30, 60, 120, and then every 300 seconds. Power and charge level become unavailable in Home Assistant after 30 minutes without new data, so that charts show a gap. Energy counters retain their last published values. Normal syncing resumes automatically when DNS recovers. If DNS is already unavailable during startup, the app wrapper keeps retrying initialization with a capped delay.
 
 Suggested checks:
 

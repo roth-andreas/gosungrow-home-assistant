@@ -43,7 +43,7 @@ func (m *Mqtt) SensorPublishConfigWithReceipt(config EntityConfig) (SensorPublic
 			DeviceClass:            DeviceClass(config.DeviceClass),
 			Qos:                    0,
 			ForceUpdate:            true,
-			ExpireAfter:            0,
+			ExpireAfter:            Integer(m.readingExpiry(config).Seconds()),
 			Encoding:               "utf-8",
 			EnabledByDefault:       true,
 			LastResetValueTemplate: String(config.LastResetValueTemplate),
@@ -61,6 +61,15 @@ func (m *Mqtt) SensorPublishConfigWithReceipt(config EntityConfig) (SensorPublic
 	}
 
 	return receipt, m.err
+}
+
+// readingExpiry applies to instant readings only. An energy counter stays true
+// until its next value.
+func (m *Mqtt) readingExpiry(config EntityConfig) time.Duration {
+	if config.StateClass != "measurement" || config.DeviceClass == "energy" {
+		return 0
+	}
+	return m.ReadingExpiry
 }
 
 func (m *Mqtt) SensorPublishValue(config EntityConfig) error {

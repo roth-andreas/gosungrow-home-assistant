@@ -72,8 +72,6 @@ dashboard:
   heading_daily_energy: Tagesenergie
   heading_solar_allocation: Solarverteilung
   name_pv_yield: PV-Ertrag
-  name_pv_to_load: PV zu Haus
-  name_pv_to_battery: PV zu Batterie
   name_feed_in: Einspeisung
   name_grid_import: Netzbezug
   name_consumption: Verbrauch
@@ -86,7 +84,6 @@ dashboard:
   chart_period: Letzte 24 Stunden
   chart_last_change: Letzte Änderung
   chart_unavailable: Verlauf nicht verfügbar
-  name_battery_soc: Batterie-SOC
   period_day: Tag
   period_month: Monat
   period_year: Jahr
@@ -98,6 +95,8 @@ dashboard:
   heading_home_supply: Hausversorgung
   period_week: Woche
   period_total: Gesamt
+  period_last_days: Letzte {count} Tage
+  period_last_months: Letzte 12 Monate
   period_previous: Vorheriger Zeitraum
   period_next: Nächster Zeitraum
   period_since: "Seit {date}"

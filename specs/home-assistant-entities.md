@@ -8,7 +8,7 @@ Scope: MQTT discovery payloads, IDs, device hierarchy, metadata, and state paylo
 - **REQ-HA-001** — Topic segments are joined with `/`; spaces and `:` inside segments become `_`. IDs join non-empty trimmed components with `-`, replacing runs of `/`, space, `:`, or `.` with `-`.
 - **REQ-HA-002** — Sensor discovery/state topics MUST be `homeassistant/sensor/GoSungrow/<id>/config|state`; binary sensors use `binary_sensor`; select options use `select` and add `cmd`.
 - **REQ-HA-003** — Entity object ID and unique ID MUST be the same stable ID derived from `GoSungrow` plus the complete normalized endpoint path. Entity identity MUST NOT depend on localized display names.
-- **REQ-HA-004** — Discovery payloads and state payloads MUST be retained at QoS 0. Sensors and binary sensors MUST set force-update true, enabled-by-default true, UTF-8 encoding, and no expiry.
+- **REQ-HA-004** — Discovery payloads and state payloads MUST be retained at QoS 0. Sensors and binary sensors MUST set force-update true, enabled-by-default true and UTF-8 encoding. Their expiry follows REQ-MQTT-031.
 
 - **REQ-HA-023** — An equivalent plant-detail measurement carried forward under REQ-DATA-027 MUST retain its normalized publication path, object ID, discovery unique ID, and discovery and state topics. A plant-detail response that omits an individual measurement MUST NOT cause deletion of its entity, retained state, or recorder history.
 
