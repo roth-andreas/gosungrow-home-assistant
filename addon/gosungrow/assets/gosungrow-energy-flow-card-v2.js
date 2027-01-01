@@ -109,7 +109,7 @@ class GoSungrowLiveChannel {
     const age = sent - at;
     if (!(at > this.last && at <= received && received <= sent && age < goSungrowLiveMaxAge)) return;
     const required = ["pv_power","grid_power","battery_power","battery_soc","load_power"];
-    const routes = ["pv_to_load_power","pv_to_grid_power","pv_to_battery_power","grid_to_load_power","grid_to_battery_power","battery_to_load_power"];
+    const routes = ["pv_to_load_power","pv_to_grid_power","pv_to_battery_power","grid_to_load_power","grid_to_battery_power","battery_to_load_power","battery_to_grid_power"];
     if (!required.every(key => Number.isFinite(msg.metrics?.[key])) ||
         !Object.entries(msg.metrics).every(([key,n]) => (required.includes(key) || routes.includes(key)) &&
           Number.isFinite(n) && (n >= 0 || key === "battery_power" || key === "grid_power")) ||
@@ -183,6 +183,8 @@ const goSungrowFlowStyles = `
     .route-pill text { fill: color-mix(in srgb, var(--flow-color) 55%, var(--primary-text-color)); }
   }
 
+  .waiting .node-value, .waiting .route-pill text, .waiting .edge-active, .waiting .edge-flow, .waiting .ring-share { opacity: 0.65; }
+
   .node-button[data-entity] { cursor: pointer; }
   .node-ring { fill: var(--flow-surface); stroke: var(--divider-color, #87919a); stroke-width: 3; }
   .node-button[data-node="home"] .node-ring, .node-button[data-node="battery"] .node-ring { stroke-width: 5; }
@@ -193,7 +195,7 @@ const goSungrowFlowStyles = `
   .node-label { font-size: 15px; font-weight: 500; }
   .node-status { font-size: 14px; }
 
-  .live-strip { display: flex; flex-wrap: wrap; min-height: 40px; align-items: center; justify-content: center; gap: 4px 10px; font-size: 14px; }
+  .live-strip { display: flex; flex-wrap: wrap; min-height: 40px; align-items: center; justify-content: center; gap: 4px 10px; font-size: 14px; line-height: 20px; text-align: center; }
   .live-restart { font: inherit; border: 1px solid currentColor; border-radius: 14px; padding: 5px 10px; color: var(--primary-color); background: transparent; cursor: pointer; }
   .live-restart:disabled { opacity: 0.55; cursor: default; }
 `;
@@ -312,11 +314,11 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
           !(policy.source_kind === "device" || policy.source_kind === "plant_direct" ||
             (node === "solar" && policy.source_kind === "plant_canonical"))) return null;
       const direct = this._entityDisplay(key);
-      const state = this._hass.states[entity];
-      if (!direct.available || (soc ? direct.unit !== "%" : !this._validPowerDisplay(direct)) ||
-          Date.parse(state.last_updated || state.last_changed) > channel.last) return null;
+      if (!direct.available || (soc ? direct.unit !== "%" : !this._validPowerDisplay(direct))) return null;
       nodes[node] = this._displayFromValue(value, soc ? "%" : "kW", null, true);
     }
+    const exported = channel.data.battery_to_grid_power;
+    if (Number.isFinite(exported)) flows.battery_to_grid_power = this._displayFromValue(exported, "kW", null, true);
     nodes.batteryStatus = this._batteryDirectionStatus({}, nodes.battery);
     return {nodes, flows};
   }
@@ -325,12 +327,21 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
     const c = this._live;
     if (!c) return "";
     const status = c.pause ? "pause" : c.data ? (this._showLive ? "live" : "standard") : c.status;
-    const time = this._showLive ? " · " + new Date(c.last).toLocaleTimeString(this._locale()) : "";
+    const time = this._showLive ? " · " + new Date(c.last).toLocaleTimeString(this._locale()) : c.pause ? "" : this._valuesFrom();
     const label = this._escape(this._label("live_" + status, status) + time);
     const button = c.pause ? `<button type="button" class="live-restart" ${Date.now() < c.pause ? "disabled" : ""}>${this._escape(this._label("live_restart", "Restart live data"))}</button>` : "";
     return `<div class="live-strip"><span role="status" title="${this._showLive ? this._escape(this._label("live_calculated", "Calculated home and flows")) : ""}">${this._showLive ? "• " : ""}${label}</span>${button}</div>`;
   }
 
+
+  // Home Assistant keeps the time of the last change of a regular value.
+  _valuesFrom() {
+    const times = ["solar_power", "load_power", "grid_power", "battery_power"].filter((key) => this._entityDisplay(key).available)
+      .map((key) => Date.parse(this._hass.states[this._config.entities[key]].last_updated)).filter(Number.isFinite);
+    if (!times.length) return "";
+    const time = new Intl.DateTimeFormat(this._locale(), { hour: "2-digit", minute: "2-digit" }).format(Math.max(...times));
+    return ` · ${this._label("live_values_from", "Values from")} ${time}`;
+  }
 
   static getStubConfig() {
     return {
@@ -392,9 +403,13 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
     const layout = this._layout(this._renderedWidth);
     const live = this._liveDiagram();
     this._showLive = Boolean(live);
-    const flows = live?.flows ?? this._flowDisplays();
+    const flows = live?.flows ?? this._plantFlows() ?? this._flowDisplays();
     const nodes = live?.nodes ?? this._nodeDisplays(flows);
-    const edges = Object.entries(layout.edges);
+    // Battery and grid share one connection, the active direction is drawn.
+    const exporting = this._activeWatts(flows.battery_to_grid_power) > 0;
+    const edges = Object.entries(layout.edges).map(([key, edge]) => exporting && key === "grid_to_battery_power"
+      ? ["battery_to_grid_power", layout.batteryToGrid] : [key, edge]);
+    const waiting = !live && this._live?.status === "connecting";
 
     const markup = `
       <style>${goSungrowFlowStyles}</style>
@@ -402,7 +417,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
         ${this._config.title ? `<div class="title">${this._escape(this._config.title)}</div>` : ""}
         ${Object.entries(this._config.source_policy?.metrics || {}).filter(([, policy]) => policy.display_decision !== "normal").map(([metric, policy]) => `<div class="title" role="note">${this._escape(this._label(`source_metric_${metric}`, "Data Sources"))}: ${this._escape(this._label(policy.display_decision === "warned" ? "source_manual_unverified" : "source_withheld", policy.display_decision === "warned" ? "Unverified manual source. Review Data Sources." : "Source withheld. Review Data Sources."))}</div>`).join("")}
         ${this._liveIndicator()}
-        <div class="shell${layout.compact ? " compact" : ""}">
+        <div class="shell${layout.compact ? " compact" : ""}${waiting ? " waiting" : ""}">
           <svg class="stage" viewBox="0 0 ${layout.width} ${layout.height}">
             ${edges.map(([key, edge]) => this._renderEdge(key, edge, flows[key])).join("")}
             ${Object.entries(layout.nodes).map(([key, node]) => this._renderNode(key, node, nodes, flows, layout)).join("")}
@@ -482,9 +497,9 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
     const drop = compact ? 33 : 102;
     const inset = compact ? 24 : Math.min(220, spread * 0.65);
     const reach = (r + gap) * 0.9, dip = (r + gap) * 0.436;
-    const below = edge("import",
+    const below = [
       [grid.x + reach, baseline + dip], [grid.x + reach + inset, baseline + drop],
-      [battery.x - reach - inset, baseline + drop], [battery.x - reach, baseline + dip]);
+      [battery.x - reach - inset, baseline + drop], [battery.x - reach, baseline + dip]];
 
     return {
       compact, width, height,
@@ -494,9 +509,10 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
         pv_to_load_power: straight("solar", [solar.x, solar.y + r + gap], [home.x, home.y - homeRadius - gap]),
         pv_to_battery_power: fromSolar("battery", 1, battery),
         grid_to_load_power: toHome("import", -1, grid),
-        grid_to_battery_power: below,
+        grid_to_battery_power: edge("import", ...below),
         battery_to_load_power: toHome("battery", 1, battery),
       },
+      batteryToGrid: edge("export", ...[...below].reverse()),
     };
   }
 
@@ -556,6 +572,44 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
     }
     if (eligible) return direct;
     return { formatted: "--", numericValue: NaN, available: false, numericValid: false, unit: "" };
+  }
+
+  // Plant totals and route sensors come from different requests. Routes derived
+  // from the totals match the nodes (REQ-CARD-034).
+  _plantFlows() {
+    const entities = this._config.entities, source = this._config.source_policy?.metrics || {};
+    const automatic = (key) => source[goSungrowFlowMetrics[key]]?.selection_origin === "automatic" &&
+      (!this._config.automatic_entities?.[key] || this._config.automatic_entities[key].toLowerCase() === entities[key].toLowerCase()) &&
+      goSungrowSourceDecision(this._config, goSungrowFlowMetrics[key], entities[key], true) === "normal";
+    const routes = Object.keys(goSungrowFlowMetrics).filter((key) => key.includes("_to_") && entities[key]);
+    if (!routes.every(automatic)) return null;
+    const watts = (key) => {
+      const kind = source[goSungrowFlowMetrics[key]]?.source_kind;
+      const display = this._entityDisplay(key);
+      const plant = kind === "plant_direct" || (key === "solar_power" && kind === "plant_canonical");
+      return entities[key] && automatic(key) && plant && this._validPowerDisplay(display) ? goSungrowWatts(display.numericValue, display.unit) : NaN;
+    };
+    const solar = watts("solar_power"), home = watts("load_power"), grid = watts("grid_power");
+    const battery = entities.battery_power ? watts("battery_power") : 0;
+    const gap = Math.abs(solar + grid + battery - home);
+    if (!(solar >= 0 && home >= 0 && gap <= Math.max(50, home * 0.05))) return null;
+
+    const exported = Math.max(0, -grid), imported = Math.max(0, grid), charge = Math.max(0, -battery), discharge = Math.max(0, battery);
+    const solarToGrid = Math.min(solar, exported);
+    const solarToBattery = Math.min(charge, solar - solarToGrid);
+    const gridToBattery = Math.min(imported, charge - solarToBattery);
+    const gridToHome = Math.min(home, imported - gridToBattery);
+    const rest = home - gridToHome;
+    const solarToHome = discharge ? Math.min(rest, solar - solarToGrid - solarToBattery) : solar ? rest : 0;
+    return Object.fromEntries(Object.entries({
+      pv_to_grid_power: solarToGrid,
+      pv_to_load_power: solarToHome,
+      pv_to_battery_power: solarToBattery,
+      grid_to_load_power: gridToHome,
+      grid_to_battery_power: gridToBattery,
+      battery_to_load_power: discharge ? rest - solarToHome : 0,
+      battery_to_grid_power: Math.min(discharge, exported - solarToGrid),
+    }).map(([key, value]) => [key, this._displayFromValue(value, "W", null, true)]));
   }
 
   _flowDisplays() {
@@ -802,6 +856,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
       en: {
         live_connecting: "Connecting …",
         live_live: "Live",
+        live_values_from: "Values from",
         live_calculated: "Home consumption and flows are calculated",
         live_standard: "Standard",
         live_stale: "Standard · Live interrupted",
@@ -825,6 +880,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
       sv: {
         live_connecting: "Ansluter …",
         live_live: "Live",
+        live_values_from: "Värden från",
         live_calculated: "Husförbrukning och energiflöden beräknas",
         live_standard: "Standard",
         live_stale: "Standard · Live avbruten",
@@ -848,6 +904,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
       de: {
         live_connecting: "Verbinde …",
         live_live: "Live",
+        live_values_from: "Werte von",
         live_calculated: "Hausverbrauch und Energieflüsse sind berechnet",
         live_standard: "Standard",
         live_stale: "Standard · Live unterbrochen",
@@ -871,6 +928,7 @@ class GoSungrowEnergyFlowCard extends HTMLElement {
       es: {
         live_connecting: "Conectando …",
         live_live: "En vivo",
+        live_values_from: "Valores de las",
         live_calculated: "Consumo del hogar y flujos calculados",
         live_standard: "Estándar",
         live_stale: "Estándar · En vivo interrumpido",

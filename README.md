@@ -115,6 +115,8 @@ Live Flow uses two of three available columns alongside Today and fills the avai
 
 Today shows where the solar yield went and where the consumption came from. A gray part marks energy that the source readings do not explain. Sungrow reports battery charging and inverter output only as totals. GoSungrow therefore counts solar first when it assigns them to routes.
 
+While live data connects, Live Flow shows the regular values paler with their time. Without live data its connections are calculated from the same plant readings as the circles when these fit together. Small differences are losses in the inverter.
+
 Charts on the Overview show the time of the last change. Live Flow can be newer in live mode, so values may differ. In Aggregates, select a value to show only that series. Phones show the latest periods when not all bars fit.
 
 ## Battery power in Live Flow

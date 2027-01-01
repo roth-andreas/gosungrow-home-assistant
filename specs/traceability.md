@@ -272,3 +272,5 @@ REQ-DASH-015, REQ-DASH-016 and REQ-ACC-282: `cmd/dashboard_ha_locale.go`, `cmd/d
 REQ-CARD-010, REQ-ACC-284, REQ-ACC-285 and REQ-ACC-286: `addon/gosungrow/assets/gosungrow-energy-flow-card-v2.js`, covered by `tools/test_energy_summary_card.mjs` and responsive review.
 
 REQ-DASH-055 and REQ-ACC-287: `cmd/dashboard_i18n.go`, `cmd/dashboard_target_discovery.go` and `addon/gosungrow/assets/dashboard-locales/`, covered by `cmd/dashboard_i18n_test.go`.
+
+REQ-CARD-034, REQ-LIVE-040 and REQ-ACC-288 to REQ-ACC-290: `addon/gosungrow/assets/gosungrow-energy-flow-card-v2.js` and `cmd/dashboard_live_session.go`, covered by `tools/test_energy_summary_card.mjs` and `cmd/dashboard_live_test.go`.

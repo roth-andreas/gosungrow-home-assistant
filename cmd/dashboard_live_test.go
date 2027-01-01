@@ -70,6 +70,8 @@ func TestLiveDiagram(t *testing.T) {
 		{"night", 0, 100, 50, 0, 0, 110, .15, map[string]float64{"battery_to_load_power": .1, "grid_to_load_power": .05}},
 		{"grid charging", 70, -960, 3130, 0, 1010, 0, 2.17, map[string]float64{"grid_to_load_power": 2.17, "grid_to_battery_power": .96, "pv_to_battery_power": .07}},
 		{"inverter standby", 0, -40, 100, 0, 0, 0, .06, map[string]float64{"grid_to_load_power": .06}},
+		{"battery export", 0, 1265, 0, 5, 0, 1270, 1.26, map[string]float64{"pv_to_grid_power": 0, "battery_to_grid_power": .005, "battery_to_load_power": 1.26}},
+		{"solar and battery export", 3000, 8000, 0, 6000, 0, 5000, 2, map[string]float64{"pv_to_grid_power": 3, "battery_to_grid_power": 3, "battery_to_load_power": 2, "pv_to_load_power": 0}},
 		{"solar and battery", 200, 300, 0, 0, 0, 110, .3, map[string]float64{"pv_to_load_power": .2, "battery_to_load_power": .1, "pv_to_grid_power": 0}},
 		{"battery exports", 100, 900, 0, 400, 0, 800, .5, map[string]float64{"pv_to_load_power": 0, "battery_to_load_power": .5}},
 		{"solar charging with import", 300, 100, 50, 0, 200, 0, .15, map[string]float64{"pv_to_load_power": .1, "pv_to_battery_power": .2, "grid_to_load_power": .05}},

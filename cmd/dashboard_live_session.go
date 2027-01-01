@@ -487,8 +487,9 @@ func liveDiagram(p map[int]float64) map[string]float64 {
 		solar := math.Max(0, math.Min(pv, ac)-out)
 		m["pv_to_load_power"] = solar / 1000
 		m["battery_to_load_power"] = (ac - out - solar) / 1000
-		if out <= pv {
-			m["pv_to_grid_power"] = out / 1000
+		m["pv_to_grid_power"] = math.Min(pv, out) / 1000
+		if out > pv {
+			m["battery_to_grid_power"] = (out - pv) / 1000
 		}
 	case pv > 0:
 		m["pv_to_load_power"] = (ac - out) / 1000

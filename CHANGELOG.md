@@ -14,6 +14,10 @@
 - Keep the grid line visible in Power Balance when it equals consumption, and show the time of the last change above each Overview chart.
 - Translate all dashboard texts and view titles into English, German, Swedish and Spanish, also on existing dashboards, and use the same words for consumption, home and battery everywhere.
 - Fix the automatic dashboard language. It now follows the language of the Home Assistant system instead of always falling back to English. Set `dashboard_language` to keep English.
+- Keep live readings on screen while they are fresh. Live Flow no longer switches to older cloud values for a few seconds after every regular update.
+- Show the time of the regular values in Live Flow while live data connects, is interrupted or is unavailable, and show them paler while connecting.
+- Match connections and circles in the standard view by using the same plant readings for both where they are available. Sensors stay unchanged.
+- Show battery power that flows into the grid on the connection between battery and grid.
 - Fix Live Flow staying on “Connecting” or dropping readings when the browser clock differs from the Home Assistant clock. Live readings still expire after 45 seconds.
 
 ## 3.4.0

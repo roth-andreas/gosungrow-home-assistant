@@ -1461,6 +1461,152 @@ test("grid charging is an operand and a labeled route only where it is configure
   }
 });
 
+const plantKinds = { solar_power: "pv_power", load_power: "load_power", grid_power: "grid_power", battery_power: "battery_power" };
+const routeKeys = ["pv_to_load_power", "pv_to_grid_power", "pv_to_battery_power", "grid_to_load_power", "grid_to_battery_power", "battery_to_load_power"];
+
+// Plant totals and route sensors with their own values, as in a managed dashboard.
+function plantCard(nodes, { units = {}, stamp } = {}) {
+  const values = { ...nodes, battery_soc: 50, ...Object.fromEntries(routeKeys.map((key) => [key, 0.111])) };
+  const metrics = {}, entities = {}, states = {};
+  for (const [key, value] of Object.entries(values)) {
+    const metric = key === "battery_soc" ? "p13141" : plantKinds[key] || key;
+    entities[key] = `sensor.${key}`;
+    metrics[metric] = { entity_id: entities[key], selection_origin: "automatic", verification: "verified", display_decision: "normal", source_kind: key.includes("_to_") ? "device" : "plant_direct", reason: "verified" };
+    states[entities[key]] = { state: String(value), last_updated: stamp, attributes: { unit_of_measurement: key === "battery_soc" ? "%" : units[key] || "kW" } };
+  }
+  const card = new FlowCard();
+  card._config = { entities, source_policy: { mapping_id: "source-0123456789ab", metrics } };
+  card._hass = { locale: { language: "en-US" }, states };
+  return card;
+}
+const plantWatts = (card) => Object.fromEntries(Object.entries(card._plantFlows()).map(([key, { numericValue }]) => [key, Math.round(numericValue)]));
+
+test("standard routes follow the plant readings shown in the nodes", () => {
+  const routes = (solar, home, grid, battery) => {
+    const all = plantWatts(plantCard({ solar_power: solar, load_power: home, grid_power: grid, battery_power: battery }));
+    return Object.fromEntries(Object.entries(all).filter(([, watts]) => watts));
+  };
+  assert.deepEqual(routes(0, 1.26, -0.005, 1.27), { battery_to_load_power: 1260, battery_to_grid_power: 5 });
+  assert.deepEqual(routes(5, 1, -2, -2), { pv_to_grid_power: 2000, pv_to_battery_power: 2000, pv_to_load_power: 1000 });
+  assert.deepEqual(routes(1, 2, 3, -2), { pv_to_battery_power: 1000, grid_to_battery_power: 1000, grid_to_load_power: 2000 });
+  assert.deepEqual(routes(3, 2, -6, 5), { pv_to_grid_power: 3000, battery_to_grid_power: 3000, battery_to_load_power: 2000 });
+  const mixed = plantCard({ solar_power: 800, load_power: 1, grid_power: 0.2, battery_power: 0 }, { units: { solar_power: "W" } });
+  assert.equal(plantWatts(mixed).pv_to_load_power, 800);
+  const noBattery = plantCard({ solar_power: 2, load_power: 0.5, grid_power: -1.5 });
+  assert.equal(plantWatts(noBattery).pv_to_load_power, 500);
+
+  let seed = 7;
+  const random = (limit) => (seed = seed * 16807 % 2147483647) % limit;
+  for (let round = 0; round < 2000; round += 1) {
+    const solar = random(2) * random(8000), battery = (random(3) - 1) * random(5000), loss = random(50);
+    const home = random(6000), grid = home + loss - solar - battery;
+    const card = plantCard({ solar_power: solar / 1000, load_power: home / 1000, grid_power: grid / 1000, battery_power: battery / 1000 });
+    const flows = card._plantFlows();
+    const sum = (...keys) => keys.reduce((total, key) => total + flows[key].numericValue, 0);
+    assert.ok(Object.values(flows).every(({ numericValue }) => numericValue >= 0));
+    const supplied = sum("pv_to_load_power", "grid_to_load_power", "battery_to_load_power");
+    // Without solar and discharge nothing but a loss can remain unexplained.
+    assert.ok(Math.abs(supplied - home) < 0.01 || (!solar && battery <= 0 && home - supplied <= 50), JSON.stringify({ solar, battery, home, grid, supplied }));
+  }
+});
+
+test("standard routes keep their sensors when the plant readings cannot explain them", () => {
+  const nodes = { solar_power: 0, load_power: 1, grid_power: 1, battery_power: 0 };
+  const changes = {
+    "contradicting balance": (card) => { card._hass.states["sensor.load_power"].state = "1.3"; },
+    "manual route": (card) => { card._config.source_policy.metrics.pv_to_load_power.selection_origin = "manual"; },
+    "manual node": (card) => { card._config.source_policy.metrics.load_power.selection_origin = "manual"; },
+    "changed automatic source": (card) => { card._config.automatic_entities = { grid_to_load_power: "sensor.other" }; },
+    "withheld route": (card) => { Object.assign(card._config.source_policy.metrics.pv_to_load_power, { verification: "unverified", display_decision: "withheld" }); },
+    "missing reading": (card) => { card._hass.states["sensor.battery_power"].state = "unavailable"; },
+    "device reading": (card) => { card._config.source_policy.metrics.grid_power.source_kind = "device"; },
+  };
+  assert.ok(plantCard(nodes)._plantFlows());
+  for (const [name, change] of Object.entries(changes)) {
+    const card = plantCard(nodes);
+    change(card);
+    assert.equal(card._plantFlows(), null, name);
+  }
+});
+
+test("battery export uses the shared connection in the opposite direction", () => {
+  for (const width of [390, 1100]) {
+    const card = plantCard({ solar_power: 0, load_power: 1, grid_power: -2, battery_power: 3 });
+    card.shadowRoot = { innerHTML: "", querySelectorAll: () => [] };
+    card._width = () => width;
+    card._render();
+    const html = card.shadowRoot.innerHTML, layout = card._layout(width);
+    assert.match(html, /class="flow-export" data-edge="battery_to_grid_power"/);
+    assert.ok(!html.includes('data-edge="grid_to_battery_power"'));
+    assert.ok(html.includes("2.00 kW"));
+    assert.equal(new Set(html.match(/data-edge="\w+"/g)).size, 6);
+    const ends = (path) => path.match(/[\d.]+ [\d.]+/g);
+    assert.deepEqual([...ends(layout.batteryToGrid.path)].reverse(), [...ends(layout.edges.grid_to_battery_power.path)]);
+  }
+});
+
+test("opening, live, regular updates and interruption never mix or drop a fresh view", async () => {
+  const start = Date.parse("2027-01-01T12:00:00Z"), timers = new Map();
+  let now = start;
+  const saved = { Date: sandbox.Date, performance: sandbox.performance, setTimeout: sandbox.setTimeout, clearTimeout: sandbox.clearTimeout, setInterval: sandbox.setInterval, clearInterval: sandbox.clearInterval, document: sandbox.document, crypto: sandbox.crypto };
+  Object.assign(sandbox, {
+    Date: class extends Date { static now() { return now; } },
+    performance: { now: () => now },
+    crypto: { getRandomValues: (bytes) => bytes.fill(9) },
+    document: { visibilityState: "visible", addEventListener() {}, removeEventListener() {} },
+    setInterval: () => 0, clearInterval() {},
+    setTimeout(fn, ms) { timers.set(fn, now + ms); return fn; }, clearTimeout: (fn) => timers.delete(fn),
+  });
+  const advance = (ms) => { now += ms; for (const [fn, due] of [...timers]) if (due <= now) { timers.delete(fn); fn(); } };
+  const iso = (at) => new Date(at).toISOString();
+  const card = plantCard({ solar_power: 0, load_power: 0.8, grid_power: 0, battery_power: 0.8 }, { stamp: iso(start - 240000) });
+  const { _config: config, _hass: base } = card, events = {};
+  config.live_data = { schema: 1, enabled: true };
+  base.locale.language = "de";
+  base.states["sensor.battery_to_load_power"].state = "0.65";
+  card.isConnected = true;
+  card.connectedCallback();
+  card._visible = true;
+  card.setConfig(config);
+  card.hass = { ...base, user: { is_admin: true }, services: { mqtt: { publish: {} } }, async callService() {},
+    connection: { async subscribeMessage(fn, { topic }) { events[topic.split("/").pop()] = fn; return () => {}; } } };
+  await new Promise((resolve) => setImmediate(resolve));
+  const html = () => card.shadowRoot.innerHTML;
+  const shown = (key) => { const live = card._liveDiagram(); const flows = live?.flows ?? card._plantFlows(); return [(live?.nodes ?? card._nodeDisplays(flows)).home.formatted, flows[key].formatted]; };
+  const packet = (home) => events.data({ topic: "GoSungrow/live/v1/source-0123456789ab/data", payload: JSON.stringify({ schema: 2, measured_at: iso(now - 2000), received_at: iso(now), sent_at: iso(now),
+    metrics: { battery_soc: 1, pv_power: 0, load_power: home, grid_power: -0.005, battery_power: home + 0.01, battery_to_load_power: home, battery_to_grid_power: 0.005, grid_to_load_power: 0 } }) });
+  const regular = (key, value) => { base.states[`sensor.${key}`] = { ...base.states[`sensor.${key}`], state: String(value), last_updated: iso(now) }; card.hass = { ...card._hass, states: { ...base.states } }; };
+
+  const time = new Intl.DateTimeFormat("de", { hour: "2-digit", minute: "2-digit" }).format(start - 240000);
+  assert.ok(html().includes(`Verbinde … · Werte von ${time}`));
+  assert.match(html(), /class="shell[^"]* waiting"/);
+  assert.deepEqual(shown("battery_to_load_power"), ["800 W", "800 W"]);
+
+  advance(5000);
+  packet(1.26);
+  assert.match(html(), /• Live/);
+  assert.doesNotMatch(html(), / waiting"|Werte von/);
+  for (const [key, value] of [["load_power", 0.9], ["battery_power", 0.9], ["battery_to_load_power", 0.7]]) {
+    advance(1000);
+    regular(key, value);
+    assert.match(html(), /• Live/, key);
+    assert.deepEqual(shown("battery_to_load_power"), ["1,26 kW", "1,26 kW"]);
+  }
+  packet(1.3);
+  assert.deepEqual(shown("battery_to_load_power"), ["1,30 kW", "1,30 kW"]);
+
+  advance(43000);
+  assert.match(html(), /Live unterbrochen · Werte von/);
+  assert.doesNotMatch(html(), / waiting"/);
+  assert.deepEqual(shown("battery_to_load_power"), ["900 W", "900 W"]);
+  for (const [language, text] of [["en", "Values from"], ["sv", "Värden från"], ["es", "Valores de las"]]) {
+    card._hass.locale = { language };
+    assert.ok(card._liveIndicator().includes(text), language);
+  }
+  card.disconnectedCallback();
+  Object.assign(sandbox, saved);
+});
+
 const TodayCard = registry.get("gosungrow-energy-today-card-v1");
 const ChartCard = registry.get("gosungrow-history-chart-card-v1");
 const render = (card) => { let body = ""; card.shadowRoot = {}; card._paint = (markup) => { body = markup; }; card._render(); return body; };
